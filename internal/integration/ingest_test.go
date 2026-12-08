@@ -95,9 +95,14 @@ func readingCount(s *server, ts series) int {
 }
 
 // lines makes an NDJSON body of n readings, one a minute going back from now.
+// ingestNow is the time of the newest reading ingestLines writes. It is fixed
+// once per test binary: the tests send the same lines twice to see a replay
+// or a dedupe, and two calls that read the clock can fall in two seconds.
+var ingestNow = time.Now().UTC().Truncate(time.Second)
+
 func ingestLines(n int, device string) string {
 	var sb strings.Builder
-	now := time.Now().UTC().Truncate(time.Second)
+	now := ingestNow
 	for i := range n {
 		fmt.Fprintf(&sb, `{"At":%q,"Device":%q,"Value":%d}`+"\n", now.Add(-time.Duration(i)*time.Minute).Format(time.RFC3339), device, i)
 	}
