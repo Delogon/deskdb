@@ -3007,4 +3007,11 @@ export const de: Messages = {
   notFoundBody: 'Die gewünschte Seite existiert nicht oder wurde verschoben.',
   notFoundHome: 'Zur Startseite',
   chartPreview: 'Diagrammvorschau',
+  // UX-F
+  adminGroupOverview: 'Übersicht',
+  adminGroupPeople: 'Personen',
+  adminGroupData: 'Datensicherheit',
+  adminGroupAi: 'KI',
+  adminGroupSystem: 'System',
+  scShowDone: 'Bestanden oder übersprungen ({count})',
 }

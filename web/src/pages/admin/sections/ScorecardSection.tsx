@@ -53,11 +53,20 @@ export function ScorecardSection() {
   const update = useUpdateScorecardSettings()
   const reindex = useStartCollationReindex()
   const [kitOpen, setKitOpen] = useState(false)
+  const [showDone, setShowDone] = useState(false)
 
   if (card.isPending) return <p className="text-sm text-[var(--db-text-muted)]">{t.loading}</p>
   if (card.error || !card.data) return <ErrorNote error={card.error} />
   const report = card.data
   const sum = report.summary
+
+  const rank = { failing: 0, warning: 1, pass: 2, skipped: 3 } as const
+  const sorted = [...report.checks].sort((a, b) => rank[a.status] - rank[b.status])
+  // A skipped check that offers an action (turning update checks on) stays in view.
+  const isOpen = (r: ScorecardRow) =>
+    r.status === 'failing' || r.status === 'warning' || (r.status === 'skipped' && r.fix.action)
+  const open = sorted.filter(isOpen)
+  const done = sorted.filter((r) => !isOpen(r))
 
   const actionFor = (row: ScorecardRow) => {
     const failedToPass = row.status === 'pass'
@@ -112,7 +121,7 @@ export function ScorecardSection() {
         aria-label={t.scTable}
         className="divide-y divide-[var(--db-border-subtle)] rounded-xl border border-[var(--db-border)]"
       >
-        {report.checks.map((row) => {
+        {[...open, ...(showDone ? done : [])].map((row) => {
           const { color, Icon } = statusStyle[row.status]
           const sectionKey = row.fix.section ? sectionLabels[row.fix.section] : undefined
           const action = actionFor(row)
@@ -155,6 +164,17 @@ export function ScorecardSection() {
           )
         })}
       </ul>
+
+      {done.length > 0 ? (
+        <button
+          type="button"
+          className={buttonClass}
+          aria-expanded={showDone}
+          onClick={() => setShowDone((v) => !v)}
+        >
+          {fill(t.scShowDone, { count: done.length })}
+        </button>
+      ) : null}
 
       {kitOpen ? (
         <section aria-label={t.scKitTitle} className="max-w-2xl space-y-3">

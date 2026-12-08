@@ -2934,6 +2934,13 @@ export const en = {
   notFoundBody: 'The page you asked for does not exist or has moved.',
   notFoundHome: 'Go to the start page',
   chartPreview: 'Chart preview',
+  // UX-F
+  adminGroupOverview: 'Overview',
+  adminGroupPeople: 'People',
+  adminGroupData: 'Data safety',
+  adminGroupAi: 'AI',
+  adminGroupSystem: 'System',
+  scShowDone: 'Passed or skipped ({count})',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }
