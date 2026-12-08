@@ -170,6 +170,16 @@ func (f *summaryFixture) settle(id uuid.UUID, what string, cond func() bool) {
 	})
 }
 
+// idle waits until no refresh job of the summary is queued, running or due
+// for a retry.
+func (f *summaryFixture) idle(id uuid.UUID) {
+	f.c.t.Helper()
+	testutil.Eventually(f.c.t, 30*time.Second, "the refresh jobs of the summary", func() bool {
+		return f.s.count(`SELECT count(*) FROM deskdb.jobs WHERE kind = $1 AND state IN ('queued', 'running', 'failed') AND payload->>'summaryId' = $2`,
+			manage.KindSummaryRefresh, id.String()) == 0
+	})
+}
+
 func (f *summaryFixture) state(id uuid.UUID) manage.SummaryState {
 	var st manage.SummaryState
 	f.c.ok(http.MethodGet, retentionURL(id, f.base.ID, "/summary"), nil, &st)
@@ -272,7 +282,9 @@ func TestSummaryAnswersLikeTheRecords(t *testing.T) {
 	if fromSummary.Source != "summary" || len(fromSummary.Groups) != 1 {
 		t.Fatalf("aligned %+v", fromSummary)
 	}
-	// Compare with the records by turning the summary off for a moment.
+	// Compare with the records by turning the summary off for a moment. A
+	// refresh job still queued from the writes would turn it back on.
+	f.idle(made.ID)
 	if _, err := f.s.owner().Exec(context.Background(), `UPDATE deskdb.summaries SET state = 'failed' WHERE table_id = $1`, made.ID); err != nil {
 		t.Fatal(err)
 	}
