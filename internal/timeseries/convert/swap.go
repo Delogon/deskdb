@@ -90,7 +90,7 @@ func (s *Service) swap(ctx context.Context, c Conversion) error {
 		if cur.Phase != PhaseVerify {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "base:"+c.baseID.String()); err != nil {
+		if err := db.LockBaseSchema(ctx, tx, c.baseID); err != nil {
 			return err
 		}
 		t, err := s.o.Tables.LoadWithSchemaLock(ctx, tx, c.TableID)

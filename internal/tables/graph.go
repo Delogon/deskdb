@@ -331,11 +331,7 @@ func (g *Graph) refs(changed Field) []fieldtypes.FieldRef {
 // before any table row is locked, so every path takes locks in the same
 // order.
 func lockBase(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) error {
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
-		"base:"+baseID.String()); err != nil {
-		return fmt.Errorf("tables: lock base: %w", err)
-	}
-	return nil
+	return db.LockBaseSchema(ctx, tx, baseID)
 }
 
 // baseOfTable reads the base of a table without locking anything. A table
