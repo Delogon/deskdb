@@ -6,6 +6,8 @@ Open the address your administrator gave you and enter your email address and pa
 
 The person who installs DeskDB creates the first account on the `/setup` page, with a setup token from the server. After that, the page is closed.
 
+Setup has three steps, marked "Step 1 of 3" and so on: the administrator account (the password needs at least 12 characters), a second factor with its recovery codes, and the recovery kit. Messages such as "The authenticator app is on." disappear when setup moves to the next step.
+
 Your account page (**Account** in the menu behind your initials in the header) shows the ways you can sign in, and lets you link or unlink a provider and set up [two-factor authentication](../TWO_FACTOR.md). Two-factor means you need a second proof, such as a code from an app, next to your password. Turn it on. Some workspaces require it.
 
 ## How things are organised

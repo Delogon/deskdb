@@ -1677,7 +1677,7 @@ export const en = {
   offsiteCopyFailed: 'Copy to {name} failed: {error}',
   // Admin sign-in defaults
   setupFactorTitle: 'Protect the admin account',
-  setupFactorSubtitle: 'Step 2 of 3: a second factor',
+  setupFactorSubtitle: 'A second factor',
   setupFactorIntro:
     'Administrators sign in with a second factor. Set up an authenticator app or a passkey, then save the recovery codes: they are shown only once.',
   setupFactorWaiting:
@@ -2945,6 +2945,9 @@ export const en = {
   adminGroupAi: 'AI',
   adminGroupSystem: 'System',
   scShowDone: 'Passed or skipped ({count})',
+  // UX-G
+  setupStepOf: 'Step {n} of 3',
+  setupPasswordRule: 'Use at least {n} characters.',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }
