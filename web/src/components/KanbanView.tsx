@@ -33,20 +33,20 @@ function MoveMenu({ title, lanes, current, onMove }: MoveMenuProps) {
   const trigger = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!open) return
-    const outside = (event: PointerEvent) => {
+    const dismissOutside = (event: PointerEvent) => {
       if (event.target instanceof Node && !ref.current?.contains(event.target)) setOpen(false)
     }
-    const escape = (event: KeyboardEvent) => {
+    const dismissOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setOpen(false)
         trigger.current?.focus()
       }
     }
-    window.addEventListener('pointerdown', outside)
-    window.addEventListener('keydown', escape)
+    window.addEventListener('pointerdown', dismissOutside)
+    window.addEventListener('keydown', dismissOnEscape)
     return () => {
-      window.removeEventListener('pointerdown', outside)
-      window.removeEventListener('keydown', escape)
+      window.removeEventListener('pointerdown', dismissOutside)
+      window.removeEventListener('keydown', dismissOnEscape)
     }
   }, [open])
   return (
