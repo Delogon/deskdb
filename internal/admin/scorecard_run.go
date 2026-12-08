@@ -194,10 +194,11 @@ func (o *Ops) alertFailing(ctx context.Context, rows []scorecard.ScorecardRow) e
 // alertDeadJobs raises "jobs.dead" while jobs are dead and clears it when the
 // admin has retried or discarded them all.
 func (o *Ops) alertDeadJobs(ctx context.Context) error {
-	var dead int
-	if err := o.pool.QueryRow(ctx, `SELECT count(*) FROM deskdb.jobs WHERE state = 'dead'`).Scan(&dead); err != nil {
+	counts, err := jobs.Counts(ctx, o.pool)
+	if err != nil {
 		return err
 	}
+	dead := counts[jobs.StateDead]
 	if dead == 0 {
 		return o.alerts.Clear(ctx, alerts.KeyJobsDead)
 	}

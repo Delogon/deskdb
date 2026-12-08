@@ -142,13 +142,11 @@ func firstLine(s string) string {
 func (l *loader) run(ctx context.Context) error {
 	l.skippedSide = map[string]bool{}
 	l.noVector = !l.e.vectorTarget(ctx)
-	for _, s := range []string{
-		"SET LOCAL statement_timeout = 0",
-		"SET LOCAL idle_in_transaction_session_timeout = 0",
-	} {
-		if err := l.exec(ctx, s); err != nil {
-			return err
-		}
+	if err := db.SetLocalTimeouts(ctx, l.tx, 0, db.KeepTimeout); err != nil {
+		return fmt.Errorf("restore: set timeouts: %w", err)
+	}
+	if err := l.exec(ctx, "SET LOCAL idle_in_transaction_session_timeout = 0"); err != nil {
+		return err
 	}
 	if err := l.prepare(ctx); err != nil {
 		return err
