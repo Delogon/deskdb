@@ -32,7 +32,7 @@ The **Bases** page lists the bases of your workspace. Use **Filter bases** to na
 
 The base opens on its **Base overview**: its tables, their views, and the trash of this base. To change the name, icon or colour later, use the base's edit action on the **Bases** page.
 
-The **Base actions** menu next to **New table** holds **Automations**, **Webhooks** and **Snapshots** (for those who may use them) and **Export as template**. A base can be exported as a template (**Export as template**) with or without its records. The file holds the structure. It leaves out members, personal views and published links. See [Templates](../TEMPLATES.md).
+The **More** menu next to **New table** holds **Automations**, **Webhooks** and **Snapshots** (for those who may use them) and **Export as template**. A base can be exported as a template (**Export as template**) with or without its records. The file holds the structure. It leaves out members, personal views and published links. See [Templates](../TEMPLATES.md).
 
 ## Make a table
 

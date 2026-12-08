@@ -40,7 +40,7 @@ An export is written to the [audit log](../AUDIT.md), so owners and admins can s
 
 ## Export a base as a template
 
-On the base overview, **Base actions** > **Export as template** downloads a file with the structure of the base: tables, fields and views, optionally with the records. Use it to start a new base with **Import a template file** on the Bases page. Members, personal views, shared links and comments are not in a template. See [Templates](../TEMPLATES.md).
+On the base overview, **More** > **Export as template** downloads a file with the structure of the base: tables, fields and views, optionally with the records. Use it to start a new base with **Import a template file** on the Bases page. Members, personal views, shared links and comments are not in a template. See [Templates](../TEMPLATES.md).
 
 ## A copy of a base with everything
 

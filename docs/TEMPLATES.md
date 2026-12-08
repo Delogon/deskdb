@@ -18,7 +18,7 @@ workspace; anyone else gets `404`, as everywhere. The export answers with a
 `Content-Disposition` header, so a browser stores it as `<name>.deskdb-template.json`.
 
 The web app has the starters in the create-base dialog, an *Import a template file* field
-in the same dialog (`useImportBase`), and an *Export as template* item (two, in fact) in the *Base actions* menu of the base
+in the same dialog (`useImportBase`), and an *Export as template* item (two, in fact) in the *More* menu of the base
 overview (`useExportTemplate`) that offers the structure alone or
 with the records.
 

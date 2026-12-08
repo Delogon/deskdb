@@ -2990,7 +2990,7 @@ export const de: Messages = {
   tablePicker: 'Tabellen dieser Basis',
   // UX-C
   baseCardActions: 'Aktionen für {name}',
-  baseActions: 'Aktionen der Base',
+  baseActions: 'Mehr Aktionen der Base',
   baseActionsShort: 'Mehr',
   viewSettings: 'Ansichtseinstellungen',
   viewMore: 'Weitere Aktionen der Werkzeugleiste',
