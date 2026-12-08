@@ -1,0 +1,12 @@
+{
+  "name": "DeskDB",
+  "short_name": "DeskDB",
+  "start_url": "/",
+  "background_color": "#0f1116",
+  "theme_color": "#2457e6",
+  "icons": [
+    { "src": "/favicon.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/icon-512.png", "type": "image/png", "sizes": "512x512" }
+  ]
+}
