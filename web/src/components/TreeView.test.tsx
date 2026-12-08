@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as generated from '../lib/api/generated'
 import { I18nProvider } from '../lib/i18n'
 import { TreeView, type TreeViewProps } from './TreeView'
-import { type Fake, installFake, NAME, NOTE, type Row } from './treeNetworkFixture'
+import { CREATED, type Fake, installFake, NAME, NOTE, type Row } from './treeNetworkFixture'
 
 vi.mock('../lib/api/generated', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/api/generated')>()
@@ -96,6 +96,20 @@ describe('TreeView', () => {
     expect(row('Solo').getAttribute('aria-expanded')).toBeNull()
     expect(row('HQ').getAttribute('aria-expanded')).toBe('false')
     expect(row('HQ').getAttribute('aria-level')).toBe('1')
+  })
+
+  it('shows system times formatted, not as raw ISO text', async () => {
+    fake = installFake([{ id: 'a', name: 'Alpha', created: '2026-12-08T21:48:56.520818Z' }])
+    mount({
+      fields: [
+        ...columns,
+        { id: CREATED.id, name: 'Created', type: 'createdTime', readOnly: true },
+      ],
+    })
+    await screen.findByText('Alpha')
+    const cell = await within(row('Alpha')).findByText(/2026/)
+    expect(cell.textContent).not.toContain('T21:48')
+    expect(cell.textContent).toMatch(/Dec/)
   })
 
   it('expands on demand, one branch at a time, and folds again', async () => {

@@ -53,7 +53,7 @@ The toolbar of a grid view has **Filters**, **Sort**, **Group** and **Fields**. 
 
 ## Kanban
 
-Drag a card to another stack to change its value. Without a mouse, use **Move … to another stack** on the card. **Add card** in a stack creates a record that already belongs to it. Cards without a value sit under **Uncategorized**.
+Drag a card to another stack to change its value. Without a mouse, use the **Move to…** button on the card (its label names the card) and choose the stack from the list. Cards show their fields the way the grid does: stars for a rating, a checkbox, numbers with separators, coloured chips for choices, formatted dates and people. They are read-only; open the record to edit. Fields with no value are left out of the card. **Add card** in a stack creates a record that already belongs to it. Cards without a value sit under **Uncategorized**, a stack that appears only when it holds a card (or while you drag one).
 
 ## Calendar
 
@@ -61,7 +61,7 @@ Choose the **Start date field** and optionally an **End date field** for events 
 
 ## Gallery
 
-Each record is a card. Choose how the cover image fits: **Fill card** or **Show full image**.
+Each record is a card that shows its fields the way the grid does and leaves out empty ones. The list view shows records the same way, one line each. Choose how the cover image fits: **Fill card** or **Show full image**.
 
 ## Large tables
 
