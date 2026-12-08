@@ -1677,7 +1677,7 @@ export const en = {
   offsiteCopyFailed: 'Copy to {name} failed: {error}',
   // Admin sign-in defaults
   setupFactorTitle: 'Protect the admin account',
-  setupFactorSubtitle: 'Step 2 of 3: a second factor',
+  setupFactorSubtitle: 'A second factor',
   setupFactorIntro:
     'Administrators sign in with a second factor. Set up an authenticator app or a passkey, then save the recovery codes: they are shown only once.',
   setupFactorWaiting:
@@ -2910,6 +2910,44 @@ export const en = {
     'Days, weeks and months in charts and sums by time begin and end in this time zone, unless a chart or a request names its own. Charts that are already saved keep their zone.',
   workspaceTimeZoneSaved: 'Time zone saved',
   workspaceTimeZoneAdminsOnly: 'Only an owner or admin can change the time zone.',
+  // UX-A
+  kanbanMoveTo: 'Move to…',
+  // UX-B
+  workspaceMenu: 'Workspace menu',
+  menu: 'Menu',
+  tablePicker: 'Tables of this base',
+  // UX-C
+  baseCardActions: 'Actions for {name}',
+  baseActions: 'More base actions',
+  baseActionsShort: 'More',
+  viewSettings: 'View settings',
+  viewMore: 'More toolbar actions',
+  // UX-D
+  alertsFailingCheck: 'Setup check failing: {name}',
+  alertsFailingChecks: 'Setup check failing: {name} and {count} more',
+  calendarNoRecordsShowing: 'No records in {from}; showing {to}',
+  calendarBackToToday: 'Back to today',
+  networkStartsFromFirst:
+    'Showing the network of the first {count} records of the view. Add a start record to choose where it starts.',
+  networkNoRecords: 'This table has no records yet, so there is no network to draw.',
+  notFoundTitle: 'Page not found',
+  notFoundBody: 'The page you asked for does not exist or has moved.',
+  notFoundHome: 'Go to the start page',
+  chartPreview: 'Chart preview',
+  // UX-E
+  formChooseOption: 'Choose an option',
+  formRatingOption: '{value} of {max}',
+  formRatingClear: 'Clear rating',
+  // UX-F
+  adminGroupOverview: 'Overview',
+  adminGroupPeople: 'People',
+  adminGroupData: 'Data safety',
+  adminGroupAi: 'AI',
+  adminGroupSystem: 'System',
+  scShowDone: 'Passed or skipped ({count})',
+  // UX-G
+  setupStepOf: 'Step {n} of 3',
+  setupPasswordRule: 'Use at least {n} characters.',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

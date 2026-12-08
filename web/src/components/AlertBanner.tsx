@@ -6,12 +6,36 @@ import {
   useAcknowledgeAlert,
   useAdminAlerts,
 } from '../lib/api/adminAlerts'
-import { useI18n } from '../lib/i18n'
+import { fill, useI18n } from '../lib/i18n'
 
 /** The admin section a path such as /admin/backups opens, if it is one. */
 export function adminSectionOf(path: string | undefined): string | undefined {
   const m = path?.match(/^\/admin\/([a-z0-9-]+)$/)
   return m?.[1]
+}
+
+/**
+ * What the banner says. The scorecard alert only counts its failing checks, so
+ * the banner names the first one, from the list the alert carries, and counts
+ * the rest. Any other alert shows its own title.
+ */
+export function alertHeadline(
+  alert: AlertView,
+  locale: string,
+  t: { alertsFailingCheck: string; alertsFailingChecks: string },
+): string {
+  if (alert.key !== 'scorecard.failing') return alert.title
+  const args = (alert.args ?? {}) as Record<string, unknown>
+  const items = args[locale === 'de' ? 'items_de' : 'items'] ?? args.items
+  const lines = typeof items === 'string' ? items.split('\n').filter((line) => line.trim()) : []
+  const first = lines[0]
+    ?.replace(/^[*-]\s+/, '')
+    .split(': ')[0]
+    ?.trim()
+  if (!first) return alert.title
+  return lines.length > 1
+    ? fill(t.alertsFailingChecks, { name: first, count: lines.length - 1 })
+    : fill(t.alertsFailingCheck, { name: first })
 }
 
 function Fix({ alert }: { alert: AlertView }) {
@@ -40,7 +64,7 @@ function Fix({ alert }: { alert: AlertView }) {
  * alert appears without a reload.
  */
 export function AlertBanner({ isAdmin }: { isAdmin: boolean }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const alerts = useAdminAlerts(isAdmin)
   const acknowledge = useAcknowledgeAlert()
   if (!isAdmin) return null
@@ -60,7 +84,7 @@ export function AlertBanner({ isAdmin }: { isAdmin: boolean }) {
           }`}
         >
           <TriangleAlert aria-hidden="true" className="h-4 w-4 shrink-0" />
-          <span className="min-w-0 flex-1 font-medium">{alert.title}</span>
+          <span className="min-w-0 flex-1 font-medium">{alertHeadline(alert, locale, t)}</span>
           <Fix alert={alert} />
           <button
             type="button"

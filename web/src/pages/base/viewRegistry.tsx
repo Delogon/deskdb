@@ -1,6 +1,4 @@
 import { lazy, type ReactNode, Suspense } from 'react'
-import { CalendarView } from '../../components/CalendarView'
-import { FormView } from '../../components/FormView'
 import { KanbanView } from '../../components/KanbanView'
 import { GalleryView, ListView } from '../../components/RecordCollectionViews'
 import type { View } from '../../lib/api/queries'
@@ -9,7 +7,13 @@ import { useI18n } from '../../lib/i18n'
 import { GridBody } from './GridBody'
 import type { ViewContext } from './viewContext'
 
-// The chart, tree and network views load as their own chunks.
+// The calendar, form, chart, tree and network views load as their own chunks.
+const CalendarView = lazy(() =>
+  import('../../components/CalendarView').then((m) => ({ default: m.CalendarView })),
+)
+const FormView = lazy(() =>
+  import('../../components/FormView').then((m) => ({ default: m.FormView })),
+)
 const ChartView = lazy(() => import('../../components/ChartView'))
 const TreeView = lazy(() => import('../../components/TreeView'))
 const NetworkView = lazy(() => import('../../components/NetworkView'))
@@ -83,35 +87,38 @@ const calendar: ViewKind = {
   render: (ctx) => {
     const { start, end } = ctx.calendar
     return (
-      <CalendarView
-        key={`calendar-${ctx.scroll.key}`}
-        name={ctx.view.name}
-        rows={ctx.rows}
-        primary={ctx.columns.find((column) => column.isPrimary)}
-        availableFields={ctx.calendar.fields}
-        startField={start}
-        endField={end}
-        layout={ctx.calendar.layout}
-        focus={ctx.calendar.focus}
-        days={ctx.calendar.days}
-        locked={ctx.view.locked}
-        onSettingsChange={(calendar) => ctx.save((config) => ({ ...config, calendar }))}
-        onFocusChange={ctx.calendar.setFocus}
-        onAdd={
-          ctx.canWrite
-            ? (date) => {
-                if (start) ctx.addAndOpen({ [start.id]: dateValue(dayStart(date), start.type) })
-              }
-            : undefined
-        }
-        onOpen={ctx.openRecord}
-        onMove={ctx.calendar.moveRecord}
-        initialScroll={ctx.scroll.initial}
-        onScroll={ctx.scroll.onChange}
-        hasMore={ctx.paging.hasMore}
-        loadingMore={ctx.paging.loadingMore}
-        onLoadMore={ctx.paging.loadMore}
-      />
+      <Loading>
+        <CalendarView
+          key={`calendar-${ctx.scroll.key}`}
+          name={ctx.view.name}
+          rows={ctx.rows}
+          primary={ctx.columns.find((column) => column.isPrimary)}
+          availableFields={ctx.calendar.fields}
+          startField={start}
+          endField={end}
+          layout={ctx.calendar.layout}
+          focus={ctx.calendar.focus}
+          days={ctx.calendar.days}
+          jump={ctx.calendar.jump}
+          locked={ctx.view.locked}
+          onSettingsChange={(calendar) => ctx.save((config) => ({ ...config, calendar }))}
+          onFocusChange={ctx.calendar.setFocus}
+          onAdd={
+            ctx.canWrite
+              ? (date) => {
+                  if (start) ctx.addAndOpen({ [start.id]: dateValue(dayStart(date), start.type) })
+                }
+              : undefined
+          }
+          onOpen={ctx.openRecord}
+          onMove={ctx.calendar.moveRecord}
+          initialScroll={ctx.scroll.initial}
+          onScroll={ctx.scroll.onChange}
+          hasMore={ctx.paging.hasMore}
+          loadingMore={ctx.paging.loadingMore}
+          onLoadMore={ctx.paging.loadMore}
+        />
+      </Loading>
     )
   },
 }
@@ -257,21 +264,23 @@ const form: ViewKind = {
   grouping: false,
   gridToolbar: false,
   render: (ctx) => (
-    <FormView
-      key={`form-${ctx.view.id}`}
-      name={ctx.view.name}
-      fields={ctx.fieldColumns}
-      settings={ctx.config.form}
-      users={ctx.users}
-      locked={ctx.view.locked}
-      onConfigure={async (form) => {
-        await ctx.save((config) => ({ ...config, form }), false)
-      }}
-      onCreate={ctx.createFormRecord}
-      onUpload={(recordId, fieldId, file) =>
-        ctx.uploadAttachments({ tableId: ctx.tableId, recordId, fieldId }, [file])
-      }
-    />
+    <Loading>
+      <FormView
+        key={`form-${ctx.view.id}`}
+        name={ctx.view.name}
+        fields={ctx.fieldColumns}
+        settings={ctx.config.form}
+        users={ctx.users}
+        locked={ctx.view.locked}
+        onConfigure={async (form) => {
+          await ctx.save((config) => ({ ...config, form }), false)
+        }}
+        onCreate={ctx.createFormRecord}
+        onUpload={(recordId, fieldId, file) =>
+          ctx.uploadAttachments({ tableId: ctx.tableId, recordId, fieldId }, [file])
+        }
+      />
+    </Loading>
   ),
 }
 

@@ -101,6 +101,22 @@ describe('AdminPage', () => {
     expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe('Setup scorecard')
   })
 
+  it('groups the sidebar under headings', () => {
+    asAdmin(true)
+    renderPage()
+    const nav = screen.getByRole('navigation', { name: 'Administration sections' })
+    const groups = Array.from(nav.querySelectorAll('fieldset'))
+    expect(groups.map((g) => g.querySelector('legend')?.textContent)).toEqual([
+      'Overview',
+      'People',
+      'Data safety',
+      'AI',
+      'System',
+    ])
+    expect(groups[3]?.querySelectorAll('a').length).toBe(2)
+    expect(nav.querySelectorAll('a').length).toBe(adminSections.length)
+  })
+
   it('opens the section the address names', () => {
     asAdmin(true)
     renderPage('workspaces')

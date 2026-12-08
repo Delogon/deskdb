@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Impact } from '../lib/api/generated'
 import { useTableImpact } from '../lib/api/queries'
 import { I18nProvider } from '../lib/i18n'
+import { cleanupMenus, openMenu } from '../test/menu'
 import { TableActions } from './TableActions'
 
 vi.mock('../lib/api/queries', () => ({ useTableImpact: vi.fn() }))
@@ -19,7 +20,6 @@ function renderActions(overrides: Partial<Parameters<typeof TableActions>[0]> = 
   const props = {
     tableId: 'table-1',
     name: 'Tasks',
-    layout: 'menu' as const,
     onRename: vi.fn(async () => {}),
     onDuplicate: vi.fn(async () => {}),
     onTrash: vi.fn(async () => {}),
@@ -34,6 +34,8 @@ function renderActions(overrides: Partial<Parameters<typeof TableActions>[0]> = 
 }
 
 describe('TableActions', () => {
+  afterEach(cleanupMenus)
+
   beforeAll(() => {
     if (typeof HTMLDialogElement !== 'undefined') {
       if (!HTMLDialogElement.prototype.showModal) {
@@ -54,41 +56,46 @@ describe('TableActions', () => {
     mockImpact({ direct: [], transitive: [], total: 0 })
   })
 
-  it('lists the actions under one button and closes on Escape', () => {
-    renderActions()
+  it('lists the actions under one button and closes on Escape', async () => {
+    renderActions({ onMoveUp: vi.fn(), onMoveDown: vi.fn() })
 
     const trigger = screen.getByRole('button', { name: 'Actions for Tasks' })
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('menu')).toBeNull()
-    fireEvent.click(trigger)
-    const menu = screen.getByRole('menu', { name: 'Actions for Tasks' })
+    openMenu('Actions for Tasks')
+    const menu = await screen.findByRole('menu', { name: 'Actions for Tasks' })
     expect(
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['Rename table', 'Duplicate table', 'Convert table', 'Move table to trash'])
+    ).toEqual([
+      'Move table up',
+      'Move table down',
+      'Rename table',
+      'Duplicate table',
+      'Convert table',
+      'Move table to trash',
+    ])
     expect(trigger.getAttribute('aria-expanded')).toBe('true')
 
-    fireEvent.keyDown(window, { key: 'Escape' })
-    expect(screen.queryByRole('menu')).toBeNull()
+    fireEvent.keyDown(menu, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('closes when another part of the page is touched', () => {
+  it('leaves out the moves that no callback is given for', async () => {
     renderActions()
-    fireEvent.click(screen.getByRole('button', { name: 'Actions for Tasks' }))
-    expect(screen.getByRole('menu')).toBeTruthy()
-    fireEvent.pointerDown(document.body)
-    expect(screen.queryByRole('menu')).toBeNull()
+    openMenu('Actions for Tasks')
+    await screen.findByRole('menu')
+    expect(screen.queryByRole('menuitem', { name: 'Move table up' })).toBeNull()
   })
 
   it('renames through a dialog, and leaves the table alone when it is cancelled', async () => {
     const props = renderActions()
-    fireEvent.click(screen.getByRole('button', { name: 'Actions for Tasks' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename table' }))
+    openMenu('Actions for Tasks')
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename table' }))
 
     const dialog = await screen.findByRole('dialog')
-    expect(screen.queryByRole('menu')).toBeNull()
     const input = within(dialog).getByLabelText('Table name') as HTMLInputElement
     expect(input.value).toBe('Tasks')
     // A rename needs a name.
@@ -103,8 +110,8 @@ describe('TableActions', () => {
 
   it('lets the server choose the name of a copy when the field is emptied', async () => {
     const props = renderActions()
-    fireEvent.click(screen.getByRole('button', { name: 'Actions for Tasks' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate table' }))
+    openMenu('Actions for Tasks')
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate table' }))
     const dialog = await screen.findByRole('dialog')
     fireEvent.change(within(dialog).getByLabelText('Table name'), { target: { value: '' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
@@ -116,8 +123,8 @@ describe('TableActions', () => {
       throw new Error('Other tables link to this one.')
     })
     renderActions({ onTrash })
-    fireEvent.click(screen.getByRole('button', { name: 'Actions for Tasks' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Move table to trash' }))
+    openMenu('Actions for Tasks')
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Move table to trash' }))
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Move table to trash' }))
 
@@ -145,8 +152,8 @@ describe('TableActions', () => {
       total: 1,
     })
     const { onTrash } = renderActions()
-    fireEvent.click(screen.getByRole('button', { name: 'Actions for Tasks' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Move table to trash' }))
+    openMenu('Actions for Tasks')
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Move table to trash' }))
     const dialog = await screen.findByRole('dialog')
     expect(useTableImpact).toHaveBeenLastCalledWith('table-1')
     expect(within(dialog).getByText('"Related tasks" in "Planning"')).toBeTruthy()

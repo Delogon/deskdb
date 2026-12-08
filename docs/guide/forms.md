@@ -12,6 +12,13 @@ A form view lets people add records to a table by filling in a page, without see
    - The order. Drag a field by its handle, or use **Move up** and **Move down**. They work with the keyboard too.
 3. Under **Form settings** choose the **Theme** (**Match the app**, **Light** or **Dark**), an **Accent colour** and an optional **Cover image address**.
 
+### How some fields look on the form
+
+- A **Rating** field is a row of icon buttons (stars, hearts and so on, as set on the field), up to its maximum. Choose a button to set the rating. Choose the same one again, or **Clear rating**, to remove it. Each button is named like "3 of 5" and works with the keyboard and screen readers.
+- A **Single select** field starts on **Choose an option**. Pick a value from the list, or go back to **Choose an option** to leave it empty. A required question cannot be sent while it is empty.
+
+The public form uses the same fields.
+
 ### Show a question only when it applies
 
 Choose **Show only under a condition** on a field and say when it should appear, for example "Type is Bug". The conditions are **is**, **is not**, **is empty**, **is not empty**, and for checkboxes **ticked** and **not ticked**. A hidden question is not asked, not required and not saved. The server enforces this too, so nobody can sneak a value into a hidden field. Details are in [Forms](../FORMS.md).

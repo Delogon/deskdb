@@ -80,4 +80,24 @@ describe('AlertBanner', () => {
     expect(adminSectionOf('/bases/x')).toBeUndefined()
     expect(adminSectionOf(undefined)).toBeUndefined()
   })
+
+  it('names the first failing setup check and counts the rest', () => {
+    setup([
+      alert({
+        key: 'scorecard.failing',
+        severity: 'warning',
+        title: 'Setup checks are failing: 2',
+        args: { items: '* Data checksums are off: enable them\n* Backups: none' },
+        path: '/admin/scorecard',
+      }),
+    ])
+    expect(screen.getByRole('status').textContent).toContain(
+      'Setup check failing: Data checksums are off and 1 more',
+    )
+  })
+
+  it('renders nothing for a non-admin', () => {
+    const { container } = setup([alert({})], false)
+    expect(container.textContent).toBe('')
+  })
 })

@@ -33,7 +33,7 @@ const maxAPIBody = 2 << 20
 const apiDescription = `The DeskDB API is what the web app uses, and it is open to scripts and other programs.
 
 **Authentication.** Create a personal access token in the web app under *API tokens*
-(the key icon in the header). Give it a name, an expiry and, for each workspace it may
+(in the account menu of the header). Give it a name, an expiry and, for each workspace it may
 reach, read or write access. The token is shown once. Send it as
 ` + "`Authorization: Bearer dsk_…`" + `. A token acts for you, never with more rights than
 your current role in the workspace allows: lowering your role or removing you from the

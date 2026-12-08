@@ -20,7 +20,7 @@ If your role is read-only in a base, a badge near its name says **Read-only** or
 
 ## Invite people
 
-Open **Members** in the header. Owners and admins see **Invite people**.
+Open the **Workspace menu** in the header and choose **Members**. Owners and admins see **Invite people**.
 
 **By email.** Enter the **Email address to invite**, choose a **Role** and choose **Invite**. DeskDB sends a mail with a link. Only the person with that address can accept it. It works once, for seven days unless your administrator chose another time. This needs e-mail to be set up on your server.
 
@@ -64,4 +64,4 @@ Workspace owners can require two-factor authentication for every member (**Membe
 
 ## Webhooks
 
-Owners and admins can have DeskDB call a web address when records, tables or fields change: **Webhooks** on the base overview. This is for developers. See [Webhooks](../WEBHOOKS.md).
+Owners and admins can have DeskDB call a web address when records, tables or fields change: **Webhooks** in the **More** menu of the base overview. This is for developers. See [Webhooks](../WEBHOOKS.md).

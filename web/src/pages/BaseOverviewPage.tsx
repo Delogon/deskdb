@@ -1,9 +1,9 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import {
-  ArrowDown,
-  ArrowUp,
   Camera,
+  Download,
   LockKeyhole,
+  MoreHorizontal,
   Plus,
   RotateCcw,
   Table2,
@@ -15,8 +15,8 @@ import {
 import { useEffect, useId, useMemo, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import { AutomationsModal } from '../components/AutomationsModal'
-import { BaseTemplateMenu } from '../components/BaseTemplateMenu'
 import type { PaletteCommand } from '../components/CommandPalette'
+import { type OverflowItem, OverflowMenu } from '../components/OverflowMenu'
 import { SnapshotsModal } from '../components/SnapshotsModal'
 import { TableActions } from '../components/TableActions'
 import { TableCreateDialog } from '../components/TableCreateDialog'
@@ -45,8 +45,6 @@ import { useBaseRealtime } from '../lib/realtime-context'
 
 const actionButton =
   'inline-flex min-h-7 items-center gap-1 rounded-md border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1 text-xs font-medium transition-colors hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-40'
-const iconButton =
-  'inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-40'
 const newTableButton =
   'inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--db-accent)] px-3.5 py-2 text-sm font-medium text-[var(--db-accent-text)] shadow-xs transition hover:bg-[var(--db-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
 
@@ -165,6 +163,54 @@ export function BaseOverviewPage({
       .catch((error: unknown) => notify(describeError(error), 'error'))
   }
 
+  const exportBase = async (includeRecords: boolean) => {
+    try {
+      await exportTemplate.mutateAsync({ baseId, includeRecords })
+      notify(t.templateExported)
+    } catch (error) {
+      notify(describeError(error), 'error')
+    }
+  }
+  const baseActions: OverflowItem[] = [
+    ...(permissions.can('automations.manage')
+      ? [
+          {
+            key: 'automations',
+            label: t.automations,
+            Icon: Workflow,
+            onSelect: () => setAutomationsOpen(true),
+          },
+        ]
+      : []),
+    ...(permissions.can('webhooks.manage')
+      ? [
+          {
+            key: 'webhooks',
+            label: t.webhooks,
+            Icon: Webhook,
+            onSelect: () => setWebhooksOpen(true),
+          },
+        ]
+      : []),
+    ...(permissions.can('snapshots.manage')
+      ? [
+          {
+            key: 'snapshots',
+            label: t.snapshots,
+            Icon: Camera,
+            onSelect: () => setSnapshotsOpen(true),
+          },
+        ]
+      : []),
+    { key: 'template', label: t.exportTemplate, Icon: Download, onSelect: () => exportBase(false) },
+    {
+      key: 'template-records',
+      label: t.exportTemplateWithRecords,
+      Icon: Download,
+      onSelect: () => exportBase(true),
+    },
+  ]
+
   const trashError = restore.error ?? purge.error
   const pending = manageTables.isPending
   const createdAt = (iso: string) =>
@@ -199,48 +245,23 @@ export function BaseOverviewPage({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {base ? (
-              <BaseTemplateMenu
-                name={base.name}
-                pending={exportTemplate.isPending}
-                onExport={async (includeRecords) => {
-                  await exportTemplate.mutateAsync({ baseId, includeRecords })
-                  notify(t.templateExported)
-                }}
-              />
-            ) : null}
-            {base && permissions.can('automations.manage') ? (
-              <button
-                type="button"
-                onClick={() => setAutomationsOpen(true)}
-                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-sm text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+              <OverflowMenu
+                label={t.baseActions}
+                disabled={exportTemplate.isPending}
+                triggerClassName={`${actionButton} min-h-9 max-sm:min-h-11`}
+                items={baseActions}
               >
-                <Workflow size={16} aria-hidden="true" />
-                {t.automations}
-              </button>
+                <MoreHorizontal size={16} aria-hidden="true" />
+                {t.baseActionsShort}
+              </OverflowMenu>
             ) : null}
-            {base && permissions.can('webhooks.manage') ? (
-              <button
-                type="button"
-                onClick={() => setWebhooksOpen(true)}
-                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-sm text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
-              >
-                <Webhook size={16} aria-hidden="true" />
-                {t.webhooks}
-              </button>
-            ) : null}
-            {base && permissions.can('snapshots.manage') ? (
-              <button
-                type="button"
-                onClick={() => setSnapshotsOpen(true)}
-                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-sm text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
-              >
-                <Camera size={16} aria-hidden="true" />
-                {t.snapshots}
-              </button>
-            ) : null}
-            <button type="button" onClick={() => setCreateOpen(true)} className={newTableButton}>
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className={`${newTableButton} max-sm:min-h-11`}
+            >
               <Plus aria-hidden="true" className="h-4 w-4" />
               {t.newTable}
             </button>
@@ -297,47 +318,21 @@ export function BaseOverviewPage({
                       to="/bases/$baseId/tables/$tableId"
                       params={{ baseId, tableId: table.id }}
                       aria-label={fill(t.openTable, { name: table.name })}
-                      className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--db-accent)]"
+                      title={table.name}
+                      className="min-w-0 flex-1 rounded-lg py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--db-accent)]"
                     >
-                      <span
-                        aria-hidden="true"
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--db-accent-soft)] text-[var(--db-accent)]"
-                      >
-                        <Table2 className="h-4 w-4" />
-                      </span>
-                      <span className="truncate text-sm font-semibold text-[var(--db-text)] group-hover:text-[var(--db-accent)]">
+                      <span className="line-clamp-2 break-words text-sm font-semibold text-[var(--db-text)] group-hover:text-[var(--db-accent)]">
                         {table.name}
                       </span>
                     </Link>
-                    <div className="flex shrink-0 items-center">
-                      <button
-                        type="button"
-                        aria-label={t.tableMoveUp}
-                        title={t.tableMoveUp}
-                        disabled={index === 0 || pending}
-                        onClick={() => move(table, -1)}
-                        className={iconButton}
-                      >
-                        <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={t.tableMoveDown}
-                        title={t.tableMoveDown}
-                        disabled={index === tables.length - 1 || pending}
-                        onClick={() => move(table, 1)}
-                        className={iconButton}
-                      >
-                        <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
-                      </button>
-                      <TableActions
-                        layout="buttons"
-                        tableId={table.id}
-                        name={table.name}
-                        pending={pending}
-                        {...actionsFor(table)}
-                      />
-                    </div>
+                    <TableActions
+                      tableId={table.id}
+                      name={table.name}
+                      pending={pending}
+                      onMoveUp={index > 0 ? () => move(table, -1) : undefined}
+                      onMoveDown={index < tables.length - 1 ? () => move(table, 1) : undefined}
+                      {...actionsFor(table)}
+                    />
                   </div>
 
                   <p className="mt-2 text-xs text-[var(--db-text-muted)]">

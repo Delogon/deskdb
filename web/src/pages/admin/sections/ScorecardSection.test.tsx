@@ -100,6 +100,12 @@ describe('ScorecardSection', () => {
     expect(screen.getByRole('status').textContent).toBe(
       '1 passed, 1 warnings, 1 failing, 1 skipped',
     )
+    // Passed and skipped checks sit behind a disclosure.
+    expect(screen.getAllByRole('listitem').map((i) => i.getAttribute('data-status'))).toEqual([
+      'failing',
+      'warning',
+    ])
+    fireEvent.click(screen.getByRole('button', { name: 'Passed or skipped (2)' }))
     const items = screen.getAllByRole('listitem')
     expect(items.map((i) => i.getAttribute('data-status'))).toEqual([
       'failing',
@@ -118,6 +124,17 @@ describe('ScorecardSection', () => {
     expect(within(items[1] as HTMLElement).getByText('DESKDB_PUBLIC_ORIGIN')).toBeTruthy()
     // A passing check offers no fix.
     expect(within(items[2] as HTMLElement).queryByRole('link')).toBeNull()
+  })
+
+  it('lists failing before warning whatever order the server sent', () => {
+    setup([
+      row({ id: 'public_origin', status: 'warning', detail: 'w' }),
+      row({ id: 'backups', status: 'failing', detail: 'f' }),
+    ])
+    expect(screen.getAllByRole('listitem').map((i) => i.getAttribute('data-status'))).toEqual([
+      'failing',
+      'warning',
+    ])
   })
 
   it('opens the recovery kit step from the failing row', () => {
@@ -176,6 +193,7 @@ describe('ScorecardSection', () => {
       row({ id: 'module_x', title: 'Module X is ready', status: 'pass' }),
       row({ id: 'backups', status: 'failing', fix: { section: 'backups' } }),
     ])
+    fireEvent.click(screen.getByRole('button', { name: /Bestanden/ }))
     expect(screen.getByText('Module X is ready')).toBeTruthy()
     expect(screen.getByText('Backups sind geplant und aktuell')).toBeTruthy()
     expect(screen.getByText('Fehlgeschlagen')).toBeTruthy()

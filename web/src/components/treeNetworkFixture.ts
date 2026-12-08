@@ -18,6 +18,7 @@ export const PARENT: Field = field('parent', 'Parent', 'link', {
   },
 })
 export const NOTE: Field = field('note', 'Note', 'text')
+export const CREATED: Field = field('created', 'Created', 'createdTime', { readOnly: true })
 
 function field(id: string, name: string, type: string, extra: Partial<Field> = {}): Field {
   return {
@@ -43,6 +44,7 @@ export interface Row {
   name: string
   parent?: string
   note?: string
+  created?: string
 }
 
 export interface Fake {
@@ -87,7 +89,7 @@ export function installFake(rows: Row[], options: { refuseLoops?: boolean } = {}
       name: 'Departments',
       ordinal: 0,
       createdAt: '',
-      fields: [NAME, PARENT, NOTE],
+      fields: [NAME, PARENT, NOTE, CREATED],
       views: [],
     })) as never)
   sdk.listTables.mockImplementation((async () =>
@@ -114,7 +116,12 @@ export function installFake(rows: Row[], options: { refuseLoops?: boolean } = {}
     return ok({
       records: page.map((r) => ({
         id: r.id,
-        values: { name: r.name, note: r.note ?? null, parent: r.parent ? [r.parent] : null },
+        values: {
+          name: r.name,
+          note: r.note ?? null,
+          created: r.created ?? null,
+          parent: r.parent ? [r.parent] : null,
+        },
       })),
       nextCursor: from + size < list.length ? String(from + size) : undefined,
     })

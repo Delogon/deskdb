@@ -32,16 +32,18 @@ export function networkStartOptions(input: {
   search?: string
   /** The field the records are searched by. */
   primaryId?: string
+  /** How many records to start from; at most MAX_NETWORK_START. */
+  limit?: number
 }) {
-  const { tableId, filter, search, primaryId } = input
+  const { tableId, filter, search, primaryId, limit = MAX_NETWORK_START } = input
   return queryOptions({
-    queryKey: keys.graph(tableId, { start: true, filter, search, primaryId }),
+    queryKey: keys.graph(tableId, { start: true, filter, search, primaryId, limit }),
     queryFn: async () => {
       const page = await unwrap(
         queryRecords({
           path: { tableId },
           body: {
-            limit: MAX_NETWORK_START,
+            limit,
             filter,
             search: search || undefined,
             searchFieldIds: search && primaryId ? [primaryId] : undefined,
@@ -53,6 +55,48 @@ export function networkStartOptions(input: {
         ids: (page.records ?? []).map((record) => record.id),
         more: Boolean(page.nextCursor),
       }
+    },
+  })
+}
+
+/**
+ * The first record on or after a day (or, backwards, the last one before it)
+ * by a date field, with the view's filter and search: where a calendar looks
+ * for its nearest records when the month on show has none.
+ */
+export function calendarNearestOptions(input: {
+  tableId: string
+  fieldId: string
+  /** The day the search starts from, as the field stores it. */
+  from: string
+  direction: 'upcoming' | 'past'
+  filter?: Filter
+  search?: string
+  searchFieldIds?: string[]
+}) {
+  const { tableId, fieldId, from, direction, filter, search, searchFieldIds } = input
+  const range: Filter = {
+    operator: direction === 'upcoming' ? 'gte' : 'lt',
+    fieldId,
+    value: from,
+  }
+  return queryOptions({
+    queryKey: keys.graph(tableId, { calendarNearest: direction, fieldId, from, filter, search }),
+    queryFn: async () => {
+      const page = await unwrap(
+        queryRecords({
+          path: { tableId },
+          body: {
+            limit: 1,
+            filter: filter ? { operator: 'and', args: [range, filter] } : range,
+            sorts: [{ fieldId, direction: direction === 'upcoming' ? 'asc' : 'desc' }],
+            search: search || undefined,
+            searchFieldIds: search ? searchFieldIds : undefined,
+            fieldIds: [fieldId],
+          },
+        }),
+      )
+      return page.records?.[0]?.values?.[fieldId]
     },
   })
 }

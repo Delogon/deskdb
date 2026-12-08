@@ -1,4 +1,5 @@
 import { type Browser, expect, type Page } from '@playwright/test'
+import { accountMenu } from './shell-menu'
 
 /**
  * Registers a passkey with Chromium's virtual authenticator, signs in with
@@ -31,7 +32,7 @@ export async function verifyPasskeys(
 
     // Add a passkey from the account dialog. The sign-in above is recent, so
     // no confirmation is asked for.
-    await page.getByRole('button', { name: /, Account$/ }).click()
+    await accountMenu(page, 'Account')
     const dialog = page.getByRole('dialog', { name: 'Account' })
     await expect(dialog.getByText('Two-factor authentication')).toBeVisible()
     await dialog.getByLabel('Passkey name').fill('Virtual key')
@@ -46,14 +47,14 @@ export async function verifyPasskeys(
     await dialog.getByRole('button', { name: 'Close' }).click()
 
     // A passkey alone signs in.
-    await page.getByRole('button', { name: 'Sign out' }).click()
+    await accountMenu(page, 'Sign out')
     await expect(page).toHaveURL(/\/sign-in$/)
     await page.getByRole('button', { name: 'Sign in with a passkey' }).click()
     await expect(page).toHaveURL(/\/$/)
     await expect(page.getByRole('heading', { name: 'Bases' })).toBeVisible()
 
     // The password now asks for the second factor, which the passkey gives.
-    await page.getByRole('button', { name: 'Sign out' }).click()
+    await accountMenu(page, 'Sign out')
     await expect(page).toHaveURL(/\/sign-in$/)
     await signInWithPassword(page, credentials)
     await expect(page.getByRole('heading', { name: 'Confirm it is you' })).toBeVisible()
@@ -62,7 +63,7 @@ export async function verifyPasskeys(
     await expect(page.getByRole('heading', { name: 'Bases' })).toBeVisible()
 
     // Removing the passkey turns two-factor authentication off again.
-    await page.getByRole('button', { name: /, Account$/ }).click()
+    await accountMenu(page, 'Account')
     await dialog.getByRole('button', { name: 'Remove Virtual key' }).click()
     await expect(dialog.getByText('No passkeys yet.')).toBeVisible()
   } finally {

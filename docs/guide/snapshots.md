@@ -6,7 +6,7 @@ Take one before you do something big: an import, a type change of a field with m
 
 ## Take a snapshot
 
-On the **Base overview** choose **Snapshots**, give the snapshot a name, and choose **Take snapshot**. It runs in the background and shows its progress. When it is ready, it appears in the list with its **Size**, the person who made it (**By**) and its kind:
+On the **Base overview** open **More** and choose **Snapshots**, give the snapshot a name, and choose **Take snapshot**. It runs in the background and shows its progress. When it is ready, it appears in the list with its **Size**, the person who made it (**By**) and its kind:
 
 - **Manual**: you made it.
 - **Daily**: made automatically.

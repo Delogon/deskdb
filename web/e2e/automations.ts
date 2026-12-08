@@ -13,7 +13,8 @@ export async function verifyAutomations(page: Page, baseId: string) {
   if (!table) throw new Error('Expected the table "Table 1"')
 
   await page.goto(`/bases/${baseId}`)
-  await page.getByRole('button', { name: 'Automations', exact: true }).click()
+  await page.getByRole('button', { name: 'More base actions' }).click()
+  await page.getByRole('menuitem', { name: 'Automations', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Automations' })
   await expect(dialog).toBeVisible()
   await dialog.getByRole('button', { name: 'New automation' }).click()

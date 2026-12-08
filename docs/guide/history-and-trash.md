@@ -36,7 +36,7 @@ Before an access token makes its first change to a base in a day, and before a c
 
 ## Trash
 
-When you delete a base, a table, a field, a view or a record, DeskDB moves it to the trash. Nothing is gone yet. The trash button in the header opens the trash of the workspace. The **Base overview** shows the trash of one base.
+When you delete a base, a table, a field, a view or a record, DeskDB moves it to the trash. Nothing is gone yet. **Trash** in the header's **Workspace menu** opens the trash of the workspace. The **Base overview** shows the trash of one base.
 
 For each item you can:
 

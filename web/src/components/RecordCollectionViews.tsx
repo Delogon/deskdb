@@ -11,6 +11,7 @@ import { type ReactNode, useMemo } from 'react'
 import { useI18n } from '../lib/i18n'
 import type { ScrollPosition } from '../lib/viewLocation'
 import { AttachmentCoverPicker } from './AttachmentField'
+import { FieldValue, isEmptyValue } from './FieldValue'
 import { ViewScroller } from './ViewScroller'
 
 export type GalleryFit = 'cover' | 'contain'
@@ -64,28 +65,26 @@ function RecordFields({
   users,
   inline = false,
 }: RecordFieldsProps & { inline?: boolean }) {
-  const values = fields.flatMap((field) => {
-    if (field.id === primary?.id) return []
-    const text = formatClipboardCell(row.values[field.id], field, users)
-    return text ? [{ field, text }] : []
-  })
-  if (!values.length) return null
+  const shown = fields.filter(
+    (field) => field.id !== primary?.id && !isEmptyValue(row.values[field.id]),
+  )
+  if (!shown.length) return null
   return (
     <dl className={inline ? 'mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5' : 'space-y-1.5'}>
-      {values.map(({ field, text }) => (
+      {shown.map((field) => (
         <div
           key={field.id}
           className={
             inline
-              ? 'flex max-w-full items-baseline gap-1.5 text-xs'
-              : 'grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-1.5 text-xs'
+              ? 'flex max-w-full items-center gap-1.5 text-xs'
+              : 'grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-1.5 text-xs'
           }
         >
           <dt className="shrink-0 truncate text-[var(--db-text-muted)]" title={field.name}>
             {field.name}
           </dt>
-          <dd className="min-w-0 truncate" title={text}>
-            {text}
+          <dd className="min-w-0">
+            <FieldValue column={field} row={row} users={users} />
           </dd>
         </div>
       ))}

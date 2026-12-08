@@ -4,7 +4,7 @@ An API token lets a script or another program use DeskDB for you, without your p
 
 ## Create a token
 
-1. Open **API tokens** from the header (the key icon).
+1. Open the menu behind your initials in the header and choose **API tokens**.
 2. Enter a **Token name** that says what it is for, such as "Nightly sync".
 3. Choose **Expires after**: 7, 30 or 90 days, or 1 year.
 4. Under **Workspaces and bases**, choose for each workspace: **No access**, **All bases** or **Chosen bases**. With **Chosen bases**, tick the bases the token may reach. It sees nothing of the others. Give access to at least one workspace.

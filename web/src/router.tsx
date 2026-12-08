@@ -14,6 +14,7 @@ import { pendingOAuthRequest, rememberOAuthRequest, validRequestId } from './lib
 import { RealtimeProvider } from './lib/realtime-context'
 import { useSetupKitPending } from './lib/setupKit'
 import { validateViewSearch } from './lib/viewLocation'
+import { NotFoundPage } from './pages/NotFoundPage'
 
 const BaseOverviewPage = lazy(() =>
   import('./pages/BaseOverviewPage').then((m) => ({ default: m.BaseOverviewPage })),
@@ -162,6 +163,7 @@ function RootComponent() {
 
 const rootRoute = createRootRoute({
   component: RootComponent,
+  notFoundComponent: NotFoundPage,
 })
 
 const setupRoute = createRoute({
@@ -319,7 +321,12 @@ const routeTree = rootRoute.addChildren([
  * brings, as a test does.
  */
 export function createAppRouter(history?: RouterHistory) {
-  return createRouter({ routeTree, defaultPreload: 'intent', history })
+  return createRouter({
+    routeTree,
+    defaultPreload: 'intent',
+    defaultNotFoundComponent: NotFoundPage,
+    history,
+  })
 }
 
 export const router = createAppRouter()

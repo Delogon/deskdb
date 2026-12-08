@@ -1,20 +1,27 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import {
+  Accessibility,
   Bell,
+  Building2,
+  ChevronDown,
   Command,
   Globe,
   KeyRound,
   LogOut,
+  Menu as MenuIcon,
   Monitor,
   Moon,
   ScrollText,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Sun,
   Trash2,
+  User,
   Users,
 } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { useA11y } from '../lib/a11y'
 import { useUnreadNotifications } from '../lib/api/notifications'
 import { useBaseSearch, useBases, useSession, useSignOut } from '../lib/api/queries'
 import { useSearchMode, useSearchModes } from '../lib/api/searchMeaning'
@@ -25,6 +32,7 @@ import { useInboxRealtime, useRealtimeState } from '../lib/realtime-context'
 import { ssoErrorMessage, takeSearchParams } from '../lib/ssoErrors'
 import { useTheme } from '../lib/theme'
 import { useLocalePreference } from '../lib/useLocalePreference'
+import { useMediaQuery } from '../lib/useMediaQuery'
 import { localeNames, locales } from '../locales'
 import { AccountModal } from './AccountModal'
 import { AlertBanner } from './AlertBanner'
@@ -36,10 +44,16 @@ import { LogoMark } from './LogoMark'
 import { MembersModal } from './MembersModal'
 import { NotificationsPanel, type NotificationsView } from './NotificationsPanel'
 import { ReadOnlyBanner } from './ReadOnlyBanner'
+import { ShellMenu, type ShellMenuSection } from './ShellMenu'
 import { useToast } from './Toast'
 import { TrashModal } from './TrashModal'
 import { WorkspaceAiModal } from './WorkspaceAiModal'
 import { WorkspaceTimeZoneModal } from './WorkspaceTimeZoneModal'
+
+const deskIconButton =
+  'inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
+const phoneIconButton =
+  'inline-flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
 
 export function AppShell({
   workspaceId,
@@ -267,9 +281,120 @@ export function AppShell({
             ? t.realtimeEnded
             : t.realtimeIdle
 
-  const cycleTheme = () => {
-    setTheme(theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system')
+  const isDesktop = useMediaQuery('(min-width: 768px)')
+  const { screenReaderMode, setScreenReaderMode } = useA11y()
+  const openNotifications = () => {
+    setNotificationsView('inbox')
+    setNotificationsOpen(true)
   }
+  const notificationsLabel =
+    unreadNotifications > 0
+      ? `${t.notifications}: ${fill(t.notificationsUnreadCount, { count: unreadNotifications })}`
+      : t.notifications
+  const doSignOut = () => {
+    signOut.mutate(undefined, {
+      onSettled: () => {
+        void navigate({ to: '/sign-in' })
+      },
+    })
+  }
+  const icon = 'h-4 w-4'
+  const workspaceSection: ShellMenuSection = {
+    id: 'workspace',
+    label: t.workspace,
+    items: [
+      {
+        id: 'members',
+        label: t.members,
+        icon: <Users className={icon} />,
+        onSelect: () => setMembersOpen(true),
+      },
+      ...(mayReadAudit
+        ? [
+            {
+              id: 'audit',
+              label: t.auditLog,
+              icon: <ScrollText className={icon} />,
+              onSelect: () => setAuditOpen(true),
+            },
+          ]
+        : []),
+      {
+        id: 'trash',
+        label: t.trash,
+        icon: <Trash2 className={icon} />,
+        onSelect: () => setTrashOpen(true),
+      },
+    ],
+  }
+  const themeIcons = { system: Monitor, light: Sun, dark: Moon } as const
+  const themeLabels = { system: t.themeSystem, light: t.themeLight, dark: t.themeDark } as const
+  const accountSections: ShellMenuSection[] = [
+    {
+      id: 'account',
+      label: session?.user.email,
+      items: [
+        {
+          id: 'account',
+          label: t.account,
+          icon: <User className={icon} />,
+          onSelect: () => setAccountOpen(true),
+        },
+        {
+          id: 'tokens',
+          label: t.apiTokens,
+          icon: <KeyRound className={icon} />,
+          onSelect: () => setTokensOpen(true),
+        },
+        {
+          id: 'screen-reader',
+          label: t.a11yScreenReaderMode,
+          icon: <Accessibility className={icon} />,
+          checked: screenReaderMode,
+          onSelect: () => setScreenReaderMode(!screenReaderMode),
+        },
+      ],
+    },
+    {
+      id: 'theme',
+      label: t.theme,
+      items: (['system', 'light', 'dark'] as const).map((value) => {
+        const Icon = themeIcons[value]
+        return {
+          id: `theme-${value}`,
+          label: themeLabels[value],
+          icon: <Icon className={icon} />,
+          checked: theme === value,
+          radio: true,
+          onSelect: () => setTheme(value),
+        }
+      }),
+    },
+    {
+      id: 'language',
+      label: t.language,
+      items: locales.map((code) => ({
+        id: `lang-${code}`,
+        label: localeNames[code],
+        icon: <Globe className={icon} />,
+        checked: locale === code,
+        radio: true,
+        onSelect: () => setLocale(code),
+      })),
+    },
+    {
+      id: 'sign-out',
+      items: [
+        {
+          id: 'sign-out',
+          label: t.signOut,
+          icon: <LogOut className={icon} />,
+          danger: true,
+          onSelect: doSignOut,
+        },
+      ],
+    },
+  ]
 
   const userInitials = initials(session?.user.name?.trim() || session?.user.email?.trim() || '')
 
@@ -282,16 +407,17 @@ export function AppShell({
         {t.skipToContent}
       </a>
 
-      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--db-border)] bg-[var(--db-surface)] px-3.5">
-        <div className="flex min-w-0 items-center gap-2.5">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 md:gap-3 md:px-3.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 md:gap-2.5">
           <Link
             to="/"
-            className="inline-flex items-center gap-2 rounded-lg px-1.5 py-1 text-sm font-semibold tracking-tight transition-colors hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+            aria-label={isDesktop ? undefined : t.appName}
+            className="inline-flex shrink-0 items-center gap-2 rounded-lg px-1.5 py-1 text-sm font-semibold tracking-tight transition-colors hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
           >
             <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--db-accent)] text-[var(--db-accent-text)] shadow-xs">
               <LogoMark className="h-3.5 w-3.5" />
             </span>
-            <span>{t.appName}</span>
+            <span className="hidden md:inline">{t.appName}</span>
           </Link>
 
           {session?.workspaces && session.workspaces.length > 0 ? (
@@ -303,7 +429,7 @@ export function AppShell({
                 aria-label={t.workspace}
                 value={workspaceId ?? session.workspaces[0]?.id ?? ''}
                 onChange={(e) => onSelectWorkspace?.(e.target.value)}
-                className="max-w-48 truncate rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-2.5 py-1 text-xs font-medium text-[var(--db-text)] transition-colors hover:border-[var(--db-text-muted)]/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+                className="min-w-0 max-w-40 truncate rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-2.5 py-1 text-xs font-medium text-[var(--db-text)] transition-colors hover:border-[var(--db-text-muted)]/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] max-md:min-h-11 md:max-w-48"
               >
                 {session.workspaces.map((ws) => (
                   <option key={ws.id} value={ws.id}>
@@ -315,185 +441,159 @@ export function AppShell({
           ) : null}
         </div>
 
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setPaletteOpen(true)}
-            // The name starts with the visible text (WCAG 2.5.3, label in name) and still says
-            // what opens; the shortcut is announced through aria-keyshortcuts.
-            aria-label={`${t.search} ⌘K, ${t.commandPalette}`}
-            aria-keyshortcuts="Meta+K Control+K"
-            className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-2.5 py-1 text-xs text-[var(--db-text-muted)] transition-colors hover:border-[var(--db-text-muted)]/40 hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-          >
-            <Command aria-hidden="true" className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{t.search}</span>
-            <kbd className="rounded border border-[var(--db-border)] bg-[var(--db-surface)] px-1 py-0.5 font-sans text-[10px] leading-none">
-              ⌘K
-            </kbd>
-          </button>
+        <div className="flex shrink-0 items-center gap-1">
+          {isDesktop ? (
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              // The name starts with the visible text (WCAG 2.5.3, label in name) and still says
+              // what opens; the shortcut is announced through aria-keyshortcuts.
+              aria-label={`${t.search} ⌘K, ${t.commandPalette}`}
+              aria-keyshortcuts="Meta+K Control+K"
+              className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-2.5 py-1 text-xs text-[var(--db-text-muted)] transition-colors hover:border-[var(--db-text-muted)]/40 hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+            >
+              <Command aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>{t.search}</span>
+              <kbd className="rounded border border-[var(--db-border)] bg-[var(--db-surface)] px-1 py-0.5 font-sans text-[10px] leading-none">
+                ⌘K
+              </kbd>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label={`${t.search}, ${t.commandPalette}`}
+              className={`${phoneIconButton} text-[var(--db-text-muted)]`}
+            >
+              <Search aria-hidden="true" className="h-5 w-5" />
+            </button>
+          )}
 
-          <span
-            className="hidden items-center gap-1.5 rounded-full border border-[var(--db-border-subtle)] bg-[var(--db-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--db-text-muted)] md:inline-flex"
-            aria-live="polite"
-          >
-            <span
-              aria-hidden="true"
-              className={`h-2 w-2 rounded-full ${
-                rtState === 'open'
-                  ? 'bg-[var(--db-success)]'
-                  : rtState === 'retrying' || rtState === 'connecting'
-                    ? 'bg-[var(--db-warning)] motion-safe:animate-pulse'
-                    : 'bg-[var(--db-text-muted)]/40'
-              }`}
-            />
-            {rtLabel}
-          </span>
-
-          <div
-            aria-hidden="true"
-            className="mx-1 hidden h-4 w-px bg-[var(--db-border-subtle)] sm:block"
-          />
-
-          <button
-            type="button"
-            onClick={() => {
-              setNotificationsView('inbox')
-              setNotificationsOpen(true)
-            }}
-            aria-label={
-              unreadNotifications > 0
-                ? `${t.notifications}: ${fill(t.notificationsUnreadCount, { count: unreadNotifications })}`
-                : t.notifications
-            }
-            title={t.notifications}
-            className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-          >
-            <Bell aria-hidden="true" className="h-4 w-4" />
-            {unreadNotifications > 0 ? (
+          {isDesktop ? (
+            <>
               <span
-                aria-hidden="true"
-                className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-[var(--db-accent)] px-1 text-center text-[10px] leading-4 font-semibold text-[var(--db-accent-text)]"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--db-border-subtle)] bg-[var(--db-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--db-text-muted)]"
+                aria-live="polite"
               >
-                {unreadNotifications > 99 ? '99+' : unreadNotifications}
+                <span
+                  aria-hidden="true"
+                  className={`h-2 w-2 rounded-full ${
+                    rtState === 'open'
+                      ? 'bg-[var(--db-success)]'
+                      : rtState === 'retrying' || rtState === 'connecting'
+                        ? 'bg-[var(--db-warning)] motion-safe:animate-pulse'
+                        : 'bg-[var(--db-text-muted)]/40'
+                  }`}
+                />
+                {rtLabel}
               </span>
-            ) : null}
-          </button>
 
-          <button
-            type="button"
-            onClick={() => setMembersOpen(true)}
-            aria-label={t.members}
-            title={t.members}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-          >
-            <Users aria-hidden="true" className="h-4 w-4" />
-          </button>
+              <div aria-hidden="true" className="mx-1 h-4 w-px bg-[var(--db-border-subtle)]" />
 
-          <button
-            type="button"
-            onClick={() => setTokensOpen(true)}
-            aria-label={t.apiTokens}
-            title={t.apiTokens}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-          >
-            <KeyRound aria-hidden="true" className="h-4 w-4" />
-          </button>
+              <button
+                type="button"
+                onClick={openNotifications}
+                aria-label={notificationsLabel}
+                title={t.notifications}
+                className={`relative ${deskIconButton}`}
+              >
+                <Bell aria-hidden="true" className="h-4 w-4" />
+                {unreadNotifications > 0 ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-[var(--db-accent)] px-1 text-center text-[10px] leading-4 font-semibold text-[var(--db-accent-text)]"
+                  >
+                    {unreadNotifications > 99 ? '99+' : unreadNotifications}
+                  </span>
+                ) : null}
+              </button>
 
-          {mayReadAudit ? (
-            <button
-              type="button"
-              onClick={() => setAuditOpen(true)}
-              aria-label={t.auditLog}
-              title={t.auditLog}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-            >
-              <ScrollText aria-hidden="true" className="h-4 w-4" />
-            </button>
-          ) : null}
+              {session?.user.isAdmin ? (
+                <Link
+                  to="/admin"
+                  aria-label={t.admin}
+                  title={t.admin}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+                >
+                  <ShieldCheck aria-hidden="true" className="h-4 w-4" />
+                  <span>{t.admin}</span>
+                </Link>
+              ) : null}
 
-          {session?.user.isAdmin ? (
-            <Link
-              to="/admin"
-              aria-label={t.admin}
-              title={t.admin}
-              className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-            >
-              <ShieldCheck aria-hidden="true" className="h-4 w-4" />
-              <span className="hidden sm:inline">{t.admin}</span>
-            </Link>
-          ) : null}
+              <ShellMenu
+                trigger={
+                  <>
+                    <Building2 aria-hidden="true" className="h-4 w-4" />
+                    <span>{t.workspace}</span>
+                    <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+                  </>
+                }
+                triggerProps={{
+                  'aria-label': t.workspaceMenu,
+                  title: t.workspaceMenu,
+                  className:
+                    'inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]',
+                }}
+                sections={[workspaceSection]}
+              />
 
-          <button
-            type="button"
-            onClick={() => setTrashOpen(true)}
-            aria-label={t.trash}
-            title={t.trash}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-          >
-            <Trash2 aria-hidden="true" className="h-4 w-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={cycleTheme}
-            aria-label={
-              theme === 'system' ? t.themeSystem : theme === 'light' ? t.themeLight : t.themeDark
-            }
-            title={
-              theme === 'system' ? t.themeSystem : theme === 'light' ? t.themeLight : t.themeDark
-            }
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-          >
-            {theme === 'light' ? (
-              <Sun aria-hidden="true" className="h-4 w-4" />
-            ) : theme === 'dark' ? (
-              <Moon aria-hidden="true" className="h-4 w-4" />
-            ) : (
-              <Monitor aria-hidden="true" className="h-4 w-4" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              setLocale(locales[(locales.indexOf(locale) + 1) % locales.length] ?? locale)
-            }
-            aria-label={`${t.language}: ${locale.toUpperCase()}`}
-            title={`${t.language}: ${locale.toUpperCase()}`}
-            className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-          >
-            <Globe aria-hidden="true" className="h-3.5 w-3.5" />
-            <span>{locale.toUpperCase()}</span>
-          </button>
-
-          {userInitials ? (
-            <button
-              type="button"
-              onClick={() => setAccountOpen(true)}
-              // The visible initials are part of the name (WCAG 2.5.3, label in name).
-              aria-label={`${userInitials}, ${t.account}`}
-              title={session?.user.name || session?.user.email}
-              className="ml-0.5 hidden h-7 w-7 items-center justify-center rounded-full bg-[var(--db-accent-soft)] text-[11px] font-semibold text-[var(--db-accent)] transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] sm:inline-flex"
-            >
-              {userInitials}
-            </button>
-          ) : null}
-
-          <button
-            type="button"
-            onClick={() =>
-              signOut.mutate(undefined, {
-                onSettled: () => {
-                  void navigate({ to: '/sign-in' })
+              <ShellMenu
+                trigger={
+                  userInitials ? (
+                    <span className="text-[11px] font-semibold">{userInitials}</span>
+                  ) : (
+                    <User aria-hidden="true" className="h-4 w-4" />
+                  )
+                }
+                triggerProps={{
+                  // The visible initials are part of the name (WCAG 2.5.3, label in name).
+                  'aria-label': `${userInitials}, ${t.account}`.replace(/^, /, ''),
+                  title: session?.user.name || session?.user.email,
+                  className:
+                    'ml-0.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--db-accent-soft)] text-[var(--db-accent)] transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]',
+                }}
+                sections={accountSections}
+              />
+            </>
+          ) : (
+            <ShellMenu
+              trigger={<MenuIcon aria-hidden="true" className="h-5 w-5" />}
+              triggerProps={{
+                'aria-label': t.menu,
+                className: `${phoneIconButton} relative text-[var(--db-text)]`,
+              }}
+              sections={[
+                {
+                  id: 'phone-top',
+                  items: [
+                    {
+                      id: 'notifications',
+                      label:
+                        unreadNotifications > 0
+                          ? `${t.notifications} (${unreadNotifications})`
+                          : t.notifications,
+                      icon: <Bell className="h-4 w-4" />,
+                      onSelect: openNotifications,
+                    },
+                    ...(session?.user.isAdmin
+                      ? [
+                          {
+                            id: 'admin',
+                            label: t.admin,
+                            icon: <ShieldCheck className="h-4 w-4" />,
+                            onSelect: () => {
+                              void navigate({ to: '/admin' })
+                            },
+                          },
+                        ]
+                      : []),
+                  ],
                 },
-              })
-            }
-            aria-label={t.signOut}
-            title={t.signOut}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-danger-soft)] hover:text-[var(--db-danger)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-          >
-            <LogOut aria-hidden="true" className="h-4 w-4" />
-          </button>
+                workspaceSection,
+                ...accountSections,
+              ]}
+            />
+          )}
         </div>
       </header>
 

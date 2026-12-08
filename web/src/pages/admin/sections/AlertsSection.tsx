@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { BellRing } from 'lucide-react'
-import { useId, useState } from 'react'
+import { Fragment, type ReactNode, useId, useState } from 'react'
 import { adminSectionOf } from '../../../components/AlertBanner'
 import { useToast } from '../../../components/Toast'
 import {
@@ -22,6 +22,58 @@ const severityLabels: Record<AlertView['severity'], keyof Messages> = {
   critical: 'alertsSeverityCritical',
 }
 
+/** `code` spans of a line as <code> elements; everything else stays text. */
+function inlineCode(text: string): ReactNode[] {
+  return text.split(/(`[^`]+`)/).map((part, index) =>
+    part.length > 2 && part.startsWith('`') && part.endsWith('`') ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the parts never reorder
+      <code key={index} className="font-mono text-xs">
+        {part.slice(1, -1)}
+      </code>
+    ) : (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the parts never reorder
+      <Fragment key={index}>{part.replaceAll('**', '')}</Fragment>
+    ),
+  )
+}
+
+/**
+ * An alert's text: lines that start with "* " or "- " form a list, `code`
+ * becomes <code>, other lines stay paragraphs. It builds React elements only,
+ * so nothing in the text can inject markup.
+ */
+export function AlertText({ text }: { text: string }) {
+  const blocks: ({ list: false; line: string } | { list: true; items: string[] })[] = []
+  for (const raw of text.split('\n')) {
+    const line = raw.trim()
+    if (!line) continue
+    const item = /^[*-]\s+(.*)$/.exec(line)
+    const last = blocks.at(-1)
+    if (item) {
+      if (last?.list) last.items.push(item[1] ?? '')
+      else blocks.push({ list: true, items: [item[1] ?? ''] })
+    } else blocks.push({ list: false, line })
+  }
+  return (
+    <div className="space-y-1 text-sm text-[var(--db-text-muted)]">
+      {blocks.map((block, index) =>
+        block.list ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the blocks never reorder
+          <ul key={index} className="list-disc space-y-0.5 pl-5">
+            {block.items.map((item, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the items never reorder
+              <li key={i}>{inlineCode(item)}</li>
+            ))}
+          </ul>
+        ) : (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the blocks never reorder
+          <p key={index}>{inlineCode(block.line)}</p>
+        ),
+      )}
+    </div>
+  )
+}
+
 function AlertRow({ alert, history }: { alert: AlertView; history?: boolean }) {
   const { t, locale } = useI18n()
   const acknowledge = useAcknowledgeAlert()
@@ -36,7 +88,7 @@ function AlertRow({ alert, history }: { alert: AlertView; history?: boolean }) {
         </span>
         <code className="font-mono text-xs text-[var(--db-text-muted)]">{alert.key}</code>
       </div>
-      <p className="whitespace-pre-line text-sm text-[var(--db-text-muted)]">{alert.message}</p>
+      <AlertText text={alert.message} />
       <p className="text-xs text-[var(--db-text-muted)]">
         {fill(t.alertsSince, { time: when(alert.firstSeenAt) })}
         {alert.clearedAt ? ` · ${fill(t.alertsClearedAt, { time: when(alert.clearedAt) })}` : null}

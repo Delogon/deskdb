@@ -94,4 +94,20 @@ describe('SetupPage', () => {
     expect(screen.queryByRole('button', { name: 'kit step' })).toBeNull()
     expect(navigate).not.toHaveBeenCalled()
   })
+
+  it('shows the step counter, progress dots, and the password rule', async () => {
+    complete.mockResolvedValue({})
+    render(
+      <I18nProvider>
+        <SetupPage />
+      </I18nProvider>,
+    )
+    expect(screen.getByText('Step 1 of 3')).toBeTruthy()
+    expect(screen.getAllByTestId('setup-dot')).toHaveLength(3)
+    const rule = screen.getByText('Use at least 12 characters.')
+    expect(screen.getByLabelText('Password').getAttribute('aria-describedby')).toBe(rule.id)
+    fillAndSubmit()
+    await screen.findByRole('button', { name: 'factor step' })
+    expect(screen.getByText('Step 2 of 3')).toBeTruthy()
+  })
 })

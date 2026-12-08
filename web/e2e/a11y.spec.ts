@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { type BrowserContext, expect, type Page, test } from '@playwright/test'
+import { accountMenu, workspaceMenu } from './shell-menu'
 import { createTeamBase, type TeamBase } from './team-flow'
 import { awayFromStepEdge, totpCode } from './totp'
 
@@ -147,7 +148,6 @@ test.describe
       // Filters and sorts.
       await page.getByRole('button', { name: /^Filters/ }).click()
       const filters = page.getByRole('region', { name: 'Filters' })
-      await filters.getByRole('button', { name: 'Add condition' }).click()
       await expectAccessible(page, 'filters')
       await filters.getByRole('button', { name: 'Remove condition' }).click()
       await page.getByRole('button', { name: /^Filters/ }).click()
@@ -237,7 +237,8 @@ test.describe
     test('screen reader mode', async () => {
       await page.goto(`/bases/${base.baseId}/tables/${base.tableId}/views/${base.viewId}`)
       await expect(page.getByRole('grid')).toBeVisible()
-      await page.getByRole('button', { name: 'Screen reader mode', exact: true }).click()
+      await page.getByRole('button', { name: 'More toolbar actions' }).click()
+      await page.getByRole('menuitemcheckbox', { name: 'Screen reader mode', exact: true }).click()
       const table = page.locator('[data-grid-screen-reader] table')
       await expect(table).toBeVisible()
       await expect(table.getByRole('columnheader').first()).toBeVisible()
@@ -254,7 +255,8 @@ test.describe
       await expect(
         page.getByRole('status').filter({ hasText: /Records changed: 1 added/ }),
       ).toHaveCount(1)
-      await page.getByRole('button', { name: 'Screen reader mode', exact: true }).click()
+      await page.getByRole('button', { name: 'More toolbar actions' }).click()
+      await page.getByRole('menuitemcheckbox', { name: 'Screen reader mode', exact: true }).click()
       await expect(page.getByRole('grid')).toBeVisible()
     })
 
@@ -270,7 +272,7 @@ test.describe
       await expectAccessible(page, 'notifications')
       await closeDialog(page)
 
-      await page.getByRole('button', { name: 'Members', exact: true }).click()
+      await workspaceMenu(page, 'Members')
       await expect(page.getByRole('dialog', { name: 'Members' })).toBeVisible()
       await expectAccessible(page, 'members')
       await closeDialog(page)
@@ -376,7 +378,7 @@ test.describe
 
     test('second factor prompt', async () => {
       await page.goto('/')
-      await page.getByRole('button', { name: /, Account$/ }).click()
+      await accountMenu(page, 'Account')
       const account = page.getByRole('dialog', { name: 'Account' })
       await account.getByRole('button', { name: 'Set up', exact: true }).click()
       const key = (await account.locator('code').first().textContent()) ?? ''
