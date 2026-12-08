@@ -1,0 +1,9 @@
+---
+import Default from '@astrojs/starlight/components/PageTitle.astro'
+
+const { entry } = Astro.locals.starlightRoute
+const href = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/${entry.id || 'index'}.md`
+---
+
+<Default {...Astro.props}><slot /></Default>
+{entry.data.sourcePath && <p class="view-markdown"><a href={href} rel="alternate" type="text/markdown">View as Markdown</a></p>}

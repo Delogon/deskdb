@@ -13,6 +13,7 @@
       "!**/playwright-report",
       "!**/src/lib/api/generated",
       "!**/*.md",
+      "!**/*.astro",
       "!api/openapi.json",
       "!internal/mail/templates"
     ]
