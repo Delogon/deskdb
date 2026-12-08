@@ -2982,4 +2982,13 @@ export const de: Messages = {
     'Tage, Wochen und Monate in Diagrammen und Summen nach Zeit beginnen und enden in dieser Zeitzone, sofern ein Diagramm oder eine Anfrage keine eigene nennt. Bereits gespeicherte Diagramme behalten ihre Zeitzone.',
   workspaceTimeZoneSaved: 'Zeitzone gespeichert',
   workspaceTimeZoneAdminsOnly: 'Nur ein Eigentümer oder Admin kann die Zeitzone ändern.',
+  // UX-D
+  alertsFailingCheck: 'Einrichtungsprüfung schlägt fehl: {name}',
+  alertsFailingChecks: 'Einrichtungsprüfung schlägt fehl: {name} und {count} weitere',
+  calendarNoRecordsShowing: 'Keine Einträge im {from}; angezeigt wird {to}',
+  calendarBackToToday: 'Zurück zu heute',
+  networkStartsFromFirst: 'Die ersten Einträge der Ansicht werden gezeigt. Wählen Sie einen Starteintrag, um das zu ändern.',
+  notFoundTitle: 'Seite nicht gefunden',
+  notFoundBody: 'Die gewünschte Seite existiert nicht oder wurde verschoben.',
+  notFoundHome: 'Zur Startseite',
 }

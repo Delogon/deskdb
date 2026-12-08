@@ -2910,6 +2910,15 @@ export const en = {
     'Days, weeks and months in charts and sums by time begin and end in this time zone, unless a chart or a request names its own. Charts that are already saved keep their zone.',
   workspaceTimeZoneSaved: 'Time zone saved',
   workspaceTimeZoneAdminsOnly: 'Only an owner or admin can change the time zone.',
+  // UX-D
+  alertsFailingCheck: 'Setup check failing: {name}',
+  alertsFailingChecks: 'Setup check failing: {name} and {count} more',
+  calendarNoRecordsShowing: 'No records in {from}; showing {to}',
+  calendarBackToToday: 'Back to today',
+  networkStartsFromFirst: 'Showing the first records of the view. Pick a start record to change this.',
+  notFoundTitle: 'Page not found',
+  notFoundBody: 'The page you asked for does not exist or has moved.',
+  notFoundHome: 'Go to the start page',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }
