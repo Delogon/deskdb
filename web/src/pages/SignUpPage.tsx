@@ -1,13 +1,13 @@
 import { Link } from '@tanstack/react-router'
 import { Database } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
+import { inputLarge } from '../components/ui/classes'
 import { useRegistration, useSignUp } from '../lib/api/admin'
 import { describe as describeError } from '../lib/api/errors'
 import { useI18n } from '../lib/i18n'
 import { passwordProblem } from '../lib/passwordProblem'
 
-const inputClass =
-  'w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
+const inputClass = inputLarge
 
 /**
  * Asks for an account with a password while the admin has opened registration.

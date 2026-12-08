@@ -33,7 +33,7 @@ const (
 
 func formService(t *testing.T) *Service {
 	t.Helper()
-	return &Service{tables: tables.New(nil, authz.New(nil), fieldtypes.NewRegistry())}
+	return &Service{tables: tables.New(nil, authz.New(nil), fieldtypes.NewRegistry(), tables.Options{})}
 }
 
 // formTable is a table with every kind of field a form can use, and one field

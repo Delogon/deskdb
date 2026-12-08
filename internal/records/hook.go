@@ -65,7 +65,8 @@ type WriteWatch func(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) (bool, e
 func (s *Service) SetWriteWatch(watch WriteWatch) { s.watch = watch }
 
 // SetWriteHook installs the hook. Automations use it to start runs in the
-// same transaction as the change that triggers them.
+// same transaction as the change that triggers them. Hook and watch are
+// setters because automations are built on records.
 func (s *Service) SetWriteHook(hook WriteHook) { s.hook = hook }
 
 type formKey struct{}

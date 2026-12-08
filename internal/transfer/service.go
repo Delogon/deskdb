@@ -46,13 +46,11 @@ type Service struct {
 	batchSize int
 }
 
-// SetImportBatchSize sets how many rows an import writes per call, within
-// its single transaction (docs/PROFILES.md, "Import batch size").
-func (s *Service) SetImportBatchSize(n int) { s.batchSize = max(n, 0) }
-
-// New creates the import/export service.
+// New creates the import/export service. importBatchSize is how many rows an
+// import writes per call, within its single transaction (docs/PROFILES.md,
+// "Import batch size").
 func New(pool *pgxpool.Pool, tablesSvc *tables.Service, recordsSvc *records.Service,
-	viewsSvc *views.Service, workspacesSvc *workspaces.Service,
+	viewsSvc *views.Service, workspacesSvc *workspaces.Service, importBatchSize int,
 ) *Service {
 	return &Service{
 		pool:       pool,
@@ -60,6 +58,7 @@ func New(pool *pgxpool.Pool, tablesSvc *tables.Service, recordsSvc *records.Serv
 		records:    recordsSvc,
 		views:      viewsSvc,
 		workspaces: workspacesSvc,
+		batchSize:  max(importBatchSize, 0),
 	}
 }
 

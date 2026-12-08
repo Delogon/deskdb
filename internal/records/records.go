@@ -25,6 +25,7 @@ import (
 	"github.com/Delogon/deskdb/internal/formulas"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
+	kpage "github.com/Delogon/deskdb/internal/kernel/page"
 	"github.com/Delogon/deskdb/internal/tables"
 )
 
@@ -56,13 +57,12 @@ type Service struct {
 	words WordSearch
 	// safety takes a safety snapshot before a token's write (SetSafety).
 	safety SafetyHook
-	// retention is how long record history is kept (SetHistoryRetention).
+	// retention is how long record history is kept.
 	retention time.Duration
 	// jobs runs the undo of a change too large for a request (SetUndoJobs).
 	undoJob    jobs.Kind[undoArgs]
 	undoJobSet bool
-	// collations chooses the collation text is ordered with; nil sorts text
-	// in the database's default order.
+	// collations chooses the collation text is ordered with.
 	collations Collations
 	// purged run when a record's trash entry is purged; see OnPurge.
 	purged []PurgeHook
@@ -78,7 +78,7 @@ type Service struct {
 	// tableKeep is a table's own history retention in days (SetTableHistoryKeep).
 	tableKeep func(ctx context.Context, tableID uuid.UUID) (int, bool)
 	// series makes the partitions of time series and checks their times
-	// (M7-D07, SetTimeSeries).
+	// (M7-D07).
 	series TimeSeries
 	// summaryTables lists the current summary tables of a source (M7-D14).
 	summaryTables SummaryProvider
@@ -90,6 +90,8 @@ type FormValidator interface {
 	ValidateForm(context.Context, pgx.Tx, auth.Actor, tables.Table, uuid.UUID, map[string]any) (map[string]any, error)
 }
 
+// SetFormValidator wires the views module, which checks form submissions.
+// It is a setter because views is built on records.
 func (s *Service) SetFormValidator(validator FormValidator) {
 	s.forms = validator
 }
@@ -100,22 +102,33 @@ type Collations interface {
 	ForWorkspace(ctx context.Context, workspaceID uuid.UUID) (string, error)
 }
 
-// SetCollations wires the choice of collation for text sorts and comparisons.
-func (s *Service) SetCollations(c Collations) { s.collations = c }
-
 // collationFor returns the collation of a table's workspace, or "" for the
 // database default.
 func (s *Service) collationFor(ctx context.Context, t tables.Table) (string, error) {
-	if s.collations == nil {
-		return "", nil
-	}
 	return s.collations.ForWorkspace(ctx, t.WorkspaceID)
 }
 
 // New creates the service. Access is checked through the tables service, which
 // knows the workspace a table belongs to.
-func New(pool *pgxpool.Pool, tablesSvc *tables.Service) *Service {
-	return &Service{pool: pool, tables: tablesSvc}
+func New(pool *pgxpool.Pool, tablesSvc *tables.Service, opts Options) *Service {
+	return &Service{
+		pool: pool, tables: tablesSvc, collations: opts.Collations, series: opts.TimeSeries,
+		retention: opts.HistoryRetention,
+	}
+}
+
+// Options are the services records works with that need no records or
+// tables service of their own.
+type Options struct {
+	// Collations chooses the collation of a workspace's text sorts and
+	// comparisons.
+	Collations Collations
+	// TimeSeries makes the partitions of time series and checks the times of
+	// readings (M7-D07).
+	TimeSeries TimeSeries
+	// HistoryRetention is how long record history is kept, so that the
+	// answer to an undo that is too late can say so. Zero is forever.
+	HistoryRetention time.Duration
 }
 
 // Query selects a page of records.
@@ -211,19 +224,19 @@ func (s *Service) queryPageIn(ctx context.Context, tx pgx.Tx, t tables.Table, q 
 	var err error
 	t = t.WithReduced() // the fields a requester gets in a reduced form (M6-A20)
 	started := time.Now()
-	limit := q.Limit
-	switch {
-	case limit == 0:
-		limit = defaultPage
-	case limit < 0 || limit > maxPage:
+	if q.Limit < 0 || q.Limit > maxPage {
 		return api.RecordsPage{}, kernel.Invalid(fmt.Sprintf("A page holds between 1 and %d records.", maxPage))
 	}
+	limit := kpage.Limit(q.Limit, defaultPage, maxPage)
 
 	var cur *pageCursor
 	if q.Cursor != "" {
-		decoded, err := decodeCursor(q.Cursor)
+		decoded, err := kpage.Decode[pageCursor](q.Cursor)
 		if err != nil {
 			return api.RecordsPage{}, err
+		}
+		if decoded.ID == uuid.Nil {
+			return api.RecordsPage{}, kernel.Invalid("The cursor is not valid.")
 		}
 		cur = &decoded
 	}
@@ -257,9 +270,7 @@ func (s *Service) queryPageIn(ctx context.Context, tx pgx.Tx, t tables.Table, q 
 	}
 	if len(page.Records) > limit {
 		page.Records = page.Records[:limit]
-		if page.NextCursor, err = encodeCursor(keys[limit-1]); err != nil {
-			return api.RecordsPage{}, err
-		}
+		page.NextCursor = Cursor(keys[limit-1].K, keys[limit-1].ID)
 	}
 
 	s.recordShape(t.ID, q, started) // M7-D02

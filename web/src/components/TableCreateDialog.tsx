@@ -2,12 +2,12 @@ import { type FormEvent, useEffect, useId, useState } from 'react'
 import type { NewSeriesField, NewTableStorage } from '../lib/api/generated'
 import { useI18n } from '../lib/i18n'
 import { Modal } from './Modal'
+import { inputDialog } from './ui/classes'
 
 const button =
   'inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-sm text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-40'
 
-const input =
-  'w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]'
+const input = inputDialog
 
 type SeriesType = NewSeriesField['type']
 

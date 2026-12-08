@@ -18,7 +18,6 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/kernel"
-	"github.com/Delogon/deskdb/internal/secrets"
 )
 
 // EndCredentials ends everything a person could still sign in or reset with,
@@ -117,11 +116,6 @@ const (
 // ErrNoSecretKey tells the person why an authenticator app cannot be set up.
 var errNoSecretKey = kernel.Conflict("Authenticator apps need a secret key on the server to store their secrets. " +
 	"Ask your administrator to set DESKDB_SECRET_KEY, or use a passkey.")
-
-// SetSecrets gives the service the keyring that seals TOTP secrets. Without
-// one, authenticator apps cannot be set up, and those set up before cannot be
-// used.
-func (s *Service) SetSecrets(k *secrets.Keyring) { s.keys = k }
 
 // SignInOutcome is the result of a first factor: a session, or a sign-in
 // waiting for its second factor.

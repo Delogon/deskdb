@@ -19,6 +19,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/bases"
+	"github.com/Delogon/deskdb/internal/collation"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/outbox"
@@ -58,8 +59,8 @@ func newFixture(t *testing.T) *fixture {
 	log := testutil.Logger(t)
 
 	authzSvc := authz.New(pool)
-	tablesSvc := tables.New(pool, authzSvc, fieldtypes.NewRegistry())
-	recordsSvc := records.New(pool, tablesSvc)
+	tablesSvc := tables.New(pool, authzSvc, fieldtypes.NewRegistry(), tables.Options{})
+	recordsSvc := records.New(pool, tablesSvc, records.Options{Collations: collation.NewResolver(pool)})
 	viewsSvc := views.New(pool, tablesSvc, recordsSvc)
 	tablesSvc.SetViews(viewsSvc)
 	basesSvc := bases.New(pool, authzSvc, tablesSvc)

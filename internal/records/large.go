@@ -50,7 +50,8 @@ type LargeMode interface {
 	IndexState(ctx context.Context, t tables.Table, fieldIDs []uuid.UUID) string
 }
 
-// SetLargeMode wires large-table mode.
+// SetLargeMode wires large-table mode. It and SetTableHistoryKeep are setters
+// because the large-table module is built on tables.
 func (s *Service) SetLargeMode(m LargeMode) { s.large = m }
 
 // SetTableHistoryKeep wires the lookup of a table's own history retention in

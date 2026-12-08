@@ -3154,6 +3154,73 @@
         ],
         "type": "object"
       },
+      "ChangeSchemaInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "adds": {
+            "description": "Fields to add at the end of the table, after the changes.",
+            "items": {
+              "$ref": "#/components/schemas/SchemaNewField"
+            },
+            "maxItems": 500,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "changes": {
+            "description": "Fields to change, each at most once. A field's type is not changed here.",
+            "items": {
+              "$ref": "#/components/schemas/SchemaFieldChange"
+            },
+            "maxItems": 500,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "New name of the table.",
+            "maxLength": 120,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ChangeSchemaOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "description": "The new fields, in the order of the request.",
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "changed": {
+            "description": "The changed fields, in the order of the request.",
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "table": {
+            "$ref": "#/components/schemas/Table"
+          }
+        },
+        "required": [
+          "table",
+          "changed",
+          "added"
+        ],
+        "type": "object"
+      },
       "ChannelSettings": {
         "additionalProperties": false,
         "properties": {
@@ -9451,6 +9518,85 @@
           "available",
           "schema",
           "personalData"
+        ],
+        "type": "object"
+      },
+      "SchemaFieldChange": {
+        "additionalProperties": false,
+        "properties": {
+          "clearDefault": {
+            "description": "Remove any existing default value.",
+            "type": "boolean"
+          },
+          "defaultValue": {
+            "description": "New default value for this field."
+          },
+          "description": {
+            "description": "New description, or empty to remove it.",
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "fieldId": {
+            "description": "The field to change.",
+            "type": "string"
+          },
+          "name": {
+            "description": "New name of the field.",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "options": {},
+          "required": {
+            "description": "Toggle whether this field requires a value.",
+            "type": "boolean"
+          },
+          "unique": {
+            "description": "Toggle whether non-empty values must be unique.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "fieldId"
+        ],
+        "type": "object"
+      },
+      "SchemaNewField": {
+        "additionalProperties": false,
+        "properties": {
+          "defaultValue": {
+            "description": "Default value applied when creating a record without setting this field."
+          },
+          "description": {
+            "description": "A short hint shown in the header.",
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "name": {
+            "description": "Name of the field.",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "options": {},
+          "personalData": {
+            "description": "Mark the field as personal data.",
+            "type": "boolean"
+          },
+          "required": {
+            "description": "Whether records must provide a value for this field.",
+            "type": "boolean"
+          },
+          "type": {
+            "description": "A field type, as when adding one field.",
+            "type": "string"
+          },
+          "unique": {
+            "description": "Whether non-empty values must be unique across the table.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "type"
         ],
         "type": "object"
       },
@@ -33859,6 +34005,115 @@
         "summary": "List the records most like one by meaning, from its stored vectors; no provider is asked",
         "tags": [
           "Search by meaning"
+        ]
+      }
+    },
+    "/api/v1/tables/{tableId}/schema-changes": {
+      "post": {
+        "operationId": "changeTableSchema",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSchemaInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSchemaOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Rename a table, change fields and add fields in one transaction: all or nothing",
+        "tags": [
+          "Tables"
         ]
       }
     },

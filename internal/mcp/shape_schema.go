@@ -7,11 +7,9 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 
 	"github.com/Delogon/deskdb/internal/api"
-	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/tables"
 )
 
@@ -161,31 +159,6 @@ func (e *Env) createTimeSeries(ctx context.Context, base api.Base, name string, 
 	out.Note = "The table is a time series: its records are readings found by time, with ids made from the time. Write readings with " +
 		"deskdb_create_records (the time field is required; at most 100 per call). " + schemaNote
 	return Object(out), nil
-}
-
-// markHierarchy sets the hierarchy option of a link field of the table to
-// itself. Only turning it on is additive; the service checks that the links
-// that exist hold one parent each and form no loop.
-func (e *Env) markHierarchy(ctx context.Context, t tables.Table, f tables.Field) error {
-	if f.Type != fieldtypes.Link {
-		return UserErrorf("'%s' is a %s field: only a link field of the table to itself can be a hierarchy. "+
-			"Add one with deskdb_change_fields: type link, link_to this table, hierarchy true.", f.Name, f.Type)
-	}
-	if fieldtypes.IsHierarchy(f.Options) {
-		return nil
-	}
-	var o map[string]any
-	if err := json.Unmarshal(f.Options, &o); err != nil {
-		return UserErrorf("The link field '%s' has options that cannot be read.", f.Name)
-	}
-	if target, _ := o["targetTableId"].(string); target != t.ID.String() {
-		return UserErrorf("A hierarchy links a table to itself, but '%s' links to another table. "+
-			"Add a new link field with link_to '%s' and hierarchy true instead.", f.Name, t.Name)
-	}
-	o["hierarchy"] = true
-	raw, _ := json.Marshal(o)
-	_, err := e.Tables.UpdateField(ctx, e.Actor, f.ID, tables.FieldChanges{Options: raw})
-	return err
 }
 
 // hierarchyOff is the answer to a request to remove a hierarchy.

@@ -178,11 +178,13 @@ type App struct {
 	Heavy *jobs.Runner
 
 	// Agents.
-	MCP   *mcp.Server
-	AI    *ai.Service
-	AINL  *nl.Service
-	OAuth *oauth.Server
-	SQL   *sqlaccess.Service
+	MCP *mcp.Server
+	// mcpLimits is built with accounts: the token list shows its counts.
+	mcpLimits *mcp.Limits
+	AI        *ai.Service
+	AINL      *nl.Service
+	OAuth     *oauth.Server
+	SQL       *sqlaccess.Service
 
 	// Data shapes: table health, indexes, partitions, time series, large
 	// tables, search, conversion and retention.
@@ -236,6 +238,7 @@ func New(opts Options) (*App, error) {
 
 	for _, step := range []func() error{
 		func() error { return a.wireMessaging(opts, module) },
+		func() error { return a.wireAccounts(opts, module) },
 		func() error { return a.wireCore(opts, module) },
 		func() error { return a.wireIntegrations(opts, module) },
 		func() error { return a.wireAdmin(opts, module) },

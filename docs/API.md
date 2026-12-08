@@ -126,7 +126,7 @@ The same endpoints manage tokens from a signed-in session:
 | Workspaces | `GET /workspaces`, `GET /workspaces/{id}` (with your role and its capabilities), `…/members`              |
 | Bases      | `GET /workspaces/{id}/bases`, `GET /bases/{id}`, `GET /bases/{id}/overview`                                 |
 | Tables     | `GET /bases/{id}/tables`, `GET /tables/{id}` (with its fields and views)                                   |
-| Fields     | `GET /tables/{id}/fields`, `GET /fields/{id}`                                                              |
+| Fields     | `GET /tables/{id}/fields`, `GET /fields/{id}`; `POST /tables/{id}/schema-changes` renames the table, changes fields (not their type) and adds fields in one transaction, all or nothing, and names every name clash before writing (`schema`) |
 | Views      | `GET /tables/{id}/views` (shared views, then your personal ones), `GET /views/{id}`                        |
 | Records    | `POST /tables/{id}/records/query`, `GET /tables/{id}/records/{recordId}`, bulk create, update and delete; `POST /tables/{id}/records/aggregate` counts and totals in groups, a date field by `bucket` (`minute` to `year`) in a `timeZone`, with `fill`, at most 2,000 groups ([charts](guide/charts.md)) |
 | Webhooks   | `GET`/`POST /bases/{id}/webhooks`, `GET`/`PATCH`/`DELETE /webhooks/{id}`, `…/rotate-secret`, `…/deliveries`, `…/deliveries/{deliveryId}/redeliver` (see [WEBHOOKS.md](WEBHOOKS.md)) |

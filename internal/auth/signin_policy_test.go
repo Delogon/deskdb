@@ -90,10 +90,6 @@ func TestBreachedPasswordCheckIsOffByDefault(t *testing.T) {
 	if err := s.checkPassword(context.Background(), "a long unique passphrase 123"); err != nil || len(fake.asked) != 0 {
 		t.Fatalf("with the setting off the service was asked: %v %v", err, fake.asked)
 	}
-	s = &Service{breach: fake} // no settings connected
-	if err := s.checkPassword(context.Background(), "a long unique passphrase 123"); err != nil || len(fake.asked) != 0 {
-		t.Fatalf("without settings the service was asked: %v %v", err, fake.asked)
-	}
 }
 
 func TestEnrolmentRoutes(t *testing.T) {

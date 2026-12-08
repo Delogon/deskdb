@@ -16,7 +16,8 @@ type ShapeRecorder interface {
 	RecordShape(tableID uuid.UUID, sorts []api.Sort, filter *api.Filter, took time.Duration)
 }
 
-// SetShapeRecorder wires the recorder of query shapes.
+// SetShapeRecorder wires the recorder of query shapes. It is a setter because
+// the advisor is built on tables.
 func (s *Service) SetShapeRecorder(r ShapeRecorder) { s.shapes = r }
 
 // recordShape tells the recorder about a first page. Later pages of the same

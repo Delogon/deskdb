@@ -328,13 +328,13 @@ func (s *Service) refreshFeeds(ctx context.Context, match func(workspaceID, tabl
 	}
 	// A token made without two-factor authentication loses a workspace that
 	// has come to require it, as its requests do.
-	workspaceIDs := make([]uuid.UUID, 0, len(loaded))
-	for _, t := range loaded {
-		if t != nil {
-			workspaceIDs = append(workspaceIDs, t.WorkspaceID)
+	questions := make([]authz.Membership, 0, len(wanted))
+	for f := range wanted {
+		if t := loaded[f.table]; t != nil {
+			questions = append(questions, authz.Membership{UserID: f.user, WorkspaceID: t.WorkspaceID})
 		}
 	}
-	required, reqErr := s.requireTwoFactor(checkCtx, workspaceIDs)
+	decisions, reqErr := s.authz.Recheck(checkCtx, questions)
 	if reqErr != nil {
 		s.log.Warn("realtime: could not recheck two-factor requirements", "err", reqErr)
 	}
@@ -357,7 +357,7 @@ func (s *Service) refreshFeeds(ctx context.Context, match func(workspaceID, tabl
 		if reqErr != nil {
 			continue // cannot be checked; the feed stays as it was
 		}
-		if !f.twoFactor && required[t.WorkspaceID] {
+		if decisions[authz.Membership{UserID: f.user, WorkspaceID: t.WorkspaceID}].TwoFactorMissing(f.twoFactor) {
 			visible[f] = tables.Visibility{}
 			continue
 		}

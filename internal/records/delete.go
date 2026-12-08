@@ -272,7 +272,7 @@ func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) e
 		return fmt.Errorf("records: restore: read snapshot: %w", err)
 	}
 
-	if t.IsTimeSeries() && s.series != nil { // M7-D07: the reading's partition, in the restore's transaction
+	if t.IsTimeSeries() { // M7-D07: the reading's partition, in the restore's transaction
 		at := timeseries.TimeOf(snap.ObjectID)
 		if err := s.series.EnsureAtTx(ctx, tx, t, []time.Time{at}); err != nil {
 			return err

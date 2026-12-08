@@ -17,6 +17,7 @@ import (
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
+	kpage "github.com/Delogon/deskdb/internal/kernel/page"
 	"github.com/Delogon/deskdb/internal/notifications"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/tables"
@@ -641,14 +642,12 @@ func (s *Service) Runs(ctx context.Context, actor auth.Actor, automationID uuid.
 	if err != nil {
 		return api.AutomationRunsPage{}, err
 	}
-	if limit <= 0 || limit > 100 {
-		limit = 50
-	}
+	limit = kpage.Limit(limit, 50, 100)
 	var after *uuid.UUID
 	if cursor != "" {
-		id, err := uuid.Parse(cursor)
+		id, err := kpage.Decode[uuid.UUID](cursor)
 		if err != nil {
-			return api.AutomationRunsPage{}, kernel.Invalid("The cursor is not valid.")
+			return api.AutomationRunsPage{}, err
 		}
 		after = &id
 	}
@@ -664,7 +663,7 @@ func (s *Service) Runs(ctx context.Context, actor auth.Actor, automationID uuid.
 	}
 	if len(page.Runs) > limit {
 		page.Runs = page.Runs[:limit]
-		page.NextCursor = page.Runs[limit-1].ID.String()
+		page.NextCursor = kpage.Encode(page.Runs[limit-1].ID)
 	}
 	return page, nil
 }

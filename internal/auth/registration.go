@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -30,19 +29,11 @@ type RegistrationPolicy interface {
 	Registration(ctx context.Context) (mode string, domains []string, err error)
 }
 
-// SetRegistration connects the registration policy. Until it is set, only
-// DESKDB_SSO_ALLOWED_DOMAINS admits people, through single sign-on.
-func (s *Service) SetRegistration(p RegistrationPolicy) { s.registration = p }
-
 // mayRegister reports whether a person may open a new account without an
 // invitation. A password sign-up (verified false) has not proved its address,
 // so it is admitted in open mode only.
 func (s *Service) mayRegister(ctx context.Context, email string, verified bool) (bool, error) {
-	if s.registration != nil {
-		return s.registration.AdmitsRegistration(ctx, email, verified)
-	}
-	_, domain, ok := strings.Cut(email, "@")
-	return verified && ok && slices.Contains(s.cfg.SSO.AllowedDomains, strings.ToLower(domain)), nil
+	return s.registration.AdmitsRegistration(ctx, email, verified)
 }
 
 // errRegistrationClosed is what a closed policy tells a person who asks.
@@ -59,12 +50,8 @@ type Mailer interface {
 	Configured() bool
 }
 
-// SetMailer connects the mail service. Without it, or without an SMTP server,
-// nobody can sign up with a password, because the address cannot be verified.
-func (s *Service) SetMailer(m Mailer) { s.mailer = m }
-
 // canVerifyByMail reports whether a sign-up link can be sent.
-func (s *Service) canVerifyByMail() bool { return s.mailer != nil && s.mailer.Configured() }
+func (s *Service) canVerifyByMail() bool { return s.mailer.Configured() }
 
 // signUpPrefix namespaces sign-up verification tokens.
 const signUpPrefix = "signup_"
@@ -101,11 +88,9 @@ func (s *Service) SignUp(ctx context.Context, rawEmail, rawName, password, lang 
 	if err != nil {
 		return err
 	}
-	mode := "closed"
-	if s.registration != nil {
-		if mode, _, err = s.registration.Registration(ctx); err != nil {
-			return err
-		}
+	mode, _, err := s.registration.Registration(ctx)
+	if err != nil {
+		return err
 	}
 	admitted, err := s.mayRegister(ctx, email, false)
 	if err != nil {
@@ -193,11 +178,9 @@ func (s *Service) VerifySignUp(ctx context.Context, token string, client Client)
 			return err
 		}
 		if !admitted {
-			mode := "closed"
-			if s.registration != nil {
-				if mode, _, err = s.registration.Registration(ctx); err != nil {
-					return err
-				}
+			mode, _, err := s.registration.Registration(ctx)
+			if err != nil {
+				return err
 			}
 			return errRegistrationClosed(mode)
 		}
@@ -218,12 +201,9 @@ type RegistrationInfo struct {
 type registrationOutput struct{ Body RegistrationInfo }
 
 func (s *Service) registrationInfo(ctx context.Context, _ *Empty) (*registrationOutput, error) {
-	mode := "closed"
-	if s.registration != nil {
-		var err error
-		if mode, _, err = s.registration.Registration(ctx); err != nil {
-			return nil, httpx.Err(err)
-		}
+	mode, _, err := s.registration.Registration(ctx)
+	if err != nil {
+		return nil, httpx.Err(err)
 	}
 	needs, err := s.NeedsSetup(ctx)
 	if err != nil {

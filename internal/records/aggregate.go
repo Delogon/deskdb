@@ -15,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
+	kpage "github.com/Delogon/deskdb/internal/kernel/page"
 	"github.com/Delogon/deskdb/internal/tables"
 	"github.com/Delogon/deskdb/internal/workspaces"
 )
@@ -216,10 +217,7 @@ func tooManyBuckets(unit string) error {
 
 func (s *Service) aggregateIn(ctx context.Context, tx pgx.Tx, t, visible tables.Table, spec AggregateSpec) (AggregateResult, error) {
 	var out AggregateResult
-	limit := spec.Limit
-	if limit <= 0 || limit > maxAggregateGroups {
-		limit = maxAggregateGroups
-	}
+	limit := kpage.Limit(spec.Limit, maxAggregateGroups, maxAggregateGroups)
 	visible = visible.WithReduced() // M6-A20
 	groups := make([]tables.Field, 0, len(spec.GroupFields))
 	bucketed := ""

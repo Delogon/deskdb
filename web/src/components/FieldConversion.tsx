@@ -3,6 +3,7 @@ import { describe as describeError } from '../lib/api/errors'
 import type { FieldConversionPreview } from '../lib/api/generated'
 import { fill, useI18n } from '../lib/i18n'
 import { DependencyImpact } from './DependencyImpact'
+import { buttonSecondary } from './ui/classes'
 
 export interface FieldConversionSpec {
   type: string
@@ -23,8 +24,7 @@ interface FieldConversionProps {
 
 const inputClass =
   'w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]'
-const secondaryButton =
-  'rounded-lg border border-[var(--db-border)] px-3.5 py-2 text-sm font-medium hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-60'
+const secondaryButton = buttonSecondary
 const primaryButton =
   'rounded-lg bg-[var(--db-accent)] px-4 py-2 text-sm font-medium text-[var(--db-accent-text)] hover:bg-[var(--db-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-60'
 

@@ -324,41 +324,56 @@ type FieldChanges struct {
 // values do not fit. Removing a choice from a select field clears that choice
 // where it was used, which is what removing it asks for.
 func (s *Service) UpdateField(ctx context.Context, actor auth.Actor, fieldID uuid.UUID, changes FieldChanges) (api.Field, error) {
-	var updated Field
+	var updated api.Field
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, err := s.locked(ctx, tx, tableOfField(ctx, tx, fieldID))
+		t, err := s.LockForSchemaChange(ctx, tx, actor, tableOfField(ctx, tx, fieldID))
 		if err != nil {
 			return err
 		}
-		if _, err := s.authorize(ctx, tx, actor, t, authz.ActionSchemaEdit); err != nil {
-			return err
-		}
-		field, ok := t.Field(fieldID)
-		if !ok {
-			return kernel.NotFound("field")
-		}
-		// A field marked "not personal data" shows what it computes to members
-		// without the permission. Changing what it computes (its type, formula,
-		// lookup or link) changes what they see, so it needs whoever may make
-		// the exception: an owner or admin (M6-A19).
-		if field.NotPersonal && (changes.Type != nil || changes.Options != nil) {
-			if err := requireManagesPersonal(ctx, tx, actor, t); err != nil {
-				return kernel.Forbidden("This field is marked as not personal data, so only an owner or admin may change what it computes.")
-			}
-		}
-		if err := s.updateFieldTx(ctx, tx, t, &field, changes); err != nil {
-			return err
-		}
-		if err := s.applyFieldPersonal(ctx, tx, actor, t, &field, changes); err != nil {
-			return err
-		}
-		updated = field
-		return s.fieldChanged(ctx, tx, actor, t, audit.FieldUpdate, field)
+		_, updated, err = s.UpdateFieldInTx(ctx, tx, actor, t, fieldID, changes)
+		return err
 	})
 	if err != nil {
 		return api.Field{}, err
 	}
-	return s.fieldsToAPI([]Field{updated})[0], nil
+	return updated, nil
+}
+
+// UpdateFieldInTx changes a field inside an existing transaction that
+// already holds LockForSchemaChange on t. It returns the updated table and
+// API field.
+func (s *Service) UpdateFieldInTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t Table, fieldID uuid.UUID, changes FieldChanges) (Table, api.Field, error) {
+	field, ok := t.Field(fieldID)
+	if !ok {
+		return Table{}, api.Field{}, kernel.NotFound("field")
+	}
+	// A field marked "not personal data" shows what it computes to members
+	// without the permission. Changing what it computes (its type, formula,
+	// lookup or link) changes what they see, so it needs whoever may make
+	// the exception: an owner or admin (M6-A19).
+	if field.NotPersonal && (changes.Type != nil || changes.Options != nil) {
+		if err := requireManagesPersonal(ctx, tx, actor, t); err != nil {
+			return Table{}, api.Field{}, kernel.Forbidden("This field is marked as not personal data, so only an owner or admin may change what it computes.")
+		}
+	}
+	if err := s.updateFieldTx(ctx, tx, t, &field, changes); err != nil {
+		return Table{}, api.Field{}, err
+	}
+	if err := s.applyFieldPersonal(ctx, tx, actor, t, &field, changes); err != nil {
+		return Table{}, api.Field{}, err
+	}
+	if err := s.fieldChanged(ctx, tx, actor, t, audit.FieldUpdate, field); err != nil {
+		return Table{}, api.Field{}, err
+	}
+	fields := make([]Field, len(t.Fields))
+	for i, f := range t.Fields {
+		if f.ID == field.ID {
+			f = field
+		}
+		fields[i] = f
+	}
+	t.Fields = fields
+	return t, s.fieldsToAPI([]Field{field})[0], nil
 }
 
 // GetField returns one field of a table the actor may read.

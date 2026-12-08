@@ -14,7 +14,6 @@ package search
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,6 +30,7 @@ import (
 	"github.com/Delogon/deskdb/internal/bases"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/kernel"
+	kpage "github.com/Delogon/deskdb/internal/kernel/page"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/tables"
 )
@@ -89,13 +89,10 @@ func (s *Service) Search(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 	if utf8.RuneCountInString(term) > maxSearchRunes {
 		return api.SearchPage{}, kernel.Invalid(fmt.Sprintf("The search text must have at most %d characters.", maxSearchRunes))
 	}
-	limit := q.Limit
-	switch {
-	case limit == 0:
-		limit = defaultLimit
-	case limit < 0 || limit > maxLimit:
+	if q.Limit < 0 || q.Limit > maxLimit {
 		return api.SearchPage{}, kernel.Invalid(fmt.Sprintf("A page holds between 1 and %d results.", maxLimit))
 	}
+	limit := kpage.Limit(q.Limit, defaultLimit, maxLimit)
 	var cur *cursor
 	if q.Cursor != "" {
 		decoded, err := decodeCursor(q.Cursor)
@@ -640,26 +637,13 @@ func title(value any) string {
 
 // -------------------------------------------------------------- cursors
 
-func encodeCursor(c cursor) string {
-	raw, err := json.Marshal(c)
-	if err != nil {
-		return ""
-	}
-	return base64.RawURLEncoding.EncodeToString(raw)
-}
+func encodeCursor(c cursor) string { return kpage.Encode(c) }
 
 // decodeCursor checks that a cursor has the shape of one of ours.
 func decodeCursor(text string) (cursor, error) {
 	invalid := kernel.Invalid("The cursor is not valid.")
-	if len(text) > maxCursorBytes {
-		return cursor{}, invalid
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(text))
-	if err != nil {
-		return cursor{}, invalid
-	}
-	var c cursor
-	if err := json.Unmarshal(raw, &c); err != nil || c.Kind < kindTable || c.Kind > kindRecord {
+	c, err := kpage.Decode[cursor](text)
+	if err != nil || c.Kind < kindTable || c.Kind > kindRecord {
 		return cursor{}, invalid
 	}
 	if c.Table == "" {

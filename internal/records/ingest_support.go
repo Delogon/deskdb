@@ -131,9 +131,6 @@ var errIngestReplay = errors.New("records: ingest replay")
 // is IngestShape of the table the readings were validated against. It
 // answers with the first result when Claim finds one.
 func (s *Service) IngestCommit(ctx context.Context, actor auth.Actor, tableID uuid.UUID, shape string, rows []IngestRow, opt IngestOptions) (IngestResult, bool, error) {
-	if s.series == nil {
-		return IngestResult{}, false, kernel.Invalid("Time series tables are not available on this server.")
-	}
 	ctx, change := history.EnsureChange(ctx, history.KindCreate, tableID)
 	prep := make([]prepared, len(rows))
 	for i := range rows {

@@ -50,9 +50,6 @@ type TimeSeries interface {
 	EnsureAtTx(ctx context.Context, tx pgx.Tx, t tables.Table, moments []time.Time) error
 }
 
-// SetTimeSeries wires the time series module.
-func (s *Service) SetTimeSeries(ts TimeSeries) { s.series = ts }
-
 // needPartitions is returned from inside a write transaction when the
 // partitions of the write's range are not known to exist. The writer rolls
 // back, makes them, and runs the transaction once more.
@@ -68,7 +65,7 @@ func (e needPartitions) Error() string { return "records: the partitions of the 
 func (s *Service) inSeriesTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
 	err := s.inTx(ctx, fn)
 	var need needPartitions
-	if !errors.As(err, &need) || s.series == nil {
+	if !errors.As(err, &need) {
 		return err
 	}
 	if err := s.series.EnsureAt(ctx, need.t, need.moments); err != nil {
@@ -102,9 +99,6 @@ func timeOf(t tables.Table, row prepared) (time.Time, bool) {
 // With Dedupe, readings of the same id in one batch become one: the last one
 // wins, as a later write would.
 func (s *Service) seriesIDs(ctx context.Context, t tables.Table, rows []prepared) ([]prepared, time.Time, time.Time, error) {
-	if s.series == nil {
-		return nil, time.Time{}, time.Time{}, kernel.Invalid("Time series tables are not available on this server.")
-	}
 	var from, to time.Time
 	index := make(map[uuid.UUID]int, len(rows))
 	out := rows[:0:0]

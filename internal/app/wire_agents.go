@@ -9,7 +9,7 @@ func (a *App) wireAgents(opts Options, module moduleLogger) error {
 	a.wireMCP(opts.Version)
 	a.wireAI(opts)
 	a.wireAINL()
-	if err := a.wireOAuth(opts, module("oauth")); err != nil {
+	if err := a.wireOAuth(); err != nil {
 		return err
 	}
 	a.wireSQL()

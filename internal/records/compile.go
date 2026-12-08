@@ -1,7 +1,6 @@
 package records
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -11,6 +10,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
+	kpage "github.com/Delogon/deskdb/internal/kernel/page"
 	"github.com/Delogon/deskdb/internal/tables"
 	"github.com/google/uuid"
 )
@@ -18,8 +18,14 @@ import (
 // pageCursor holds the sort key of the row a page continues after.
 type pageCursor struct {
 	// K holds one value per sort, in canonical JSON.
-	K  []json.RawMessage
-	ID uuid.UUID
+	K  []json.RawMessage `json:"k"`
+	ID uuid.UUID         `json:"id"`
+}
+
+// Cursor returns the page cursor that continues after the record id, whose
+// values for the query's sorts are keys (canonical JSON, one per sort).
+func Cursor(keys []json.RawMessage, id uuid.UUID) string {
+	return kpage.Encode(pageCursor{K: keys, ID: id})
 }
 
 type sortKey struct {
@@ -571,37 +577,4 @@ func searchPredicate(b *sqlbuilder.Builder, t tables.Table, ids []uuid.UUID, sea
 
 func offers(typ fieldtypes.Type, op fieldtypes.Operator) bool {
 	return slices.Contains(typ.Operators(), op)
-}
-
-func encodeCursor(cur pageCursor) (string, error) {
-	raw, err := json.Marshal(struct {
-		K  []json.RawMessage `json:"k"`
-		ID string            `json:"id"`
-	}{K: cur.K, ID: cur.ID.String()})
-	if err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(raw), nil
-}
-
-func decodeCursor(cursor string) (pageCursor, error) {
-	if len(cursor) > 8192 {
-		return pageCursor{}, kernel.Invalid("The cursor is not valid.")
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(cursor))
-	if err != nil {
-		return pageCursor{}, kernel.Invalid("The cursor is not valid.")
-	}
-	var decoded struct {
-		K  []json.RawMessage `json:"k"`
-		ID string            `json:"id"`
-	}
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		return pageCursor{}, kernel.Invalid("The cursor is not valid.")
-	}
-	id, err := uuid.Parse(decoded.ID)
-	if err != nil {
-		return pageCursor{}, kernel.Invalid("The cursor is not valid.")
-	}
-	return pageCursor{K: decoded.K, ID: id}, nil
 }

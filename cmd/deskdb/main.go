@@ -505,7 +505,7 @@ func setup(environ []string, stdout io.Writer) error {
 	}
 	defer pool.Close()
 
-	svc, err := auth.New(cfg, pool)
+	svc, err := auth.New(cfg, pool, auth.Options{})
 	if err != nil {
 		return err
 	}
