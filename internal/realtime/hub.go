@@ -15,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/tables"
 )
 
 // Stats is a snapshot of active realtime connections and subscriptions.
@@ -295,7 +296,7 @@ func (s *Service) revalidate(ctx context.Context) {
 	tokens := make([]uuid.UUID, 0, s.tokenConns)
 	pairs := make([]authz.Membership, 0, len(s.conns))
 	queried := make(map[authz.Membership]bool, len(s.conns))
-	followed := make(map[tableFollower]bool, len(s.conns))
+	followed := make(map[tables.Follower]bool, len(s.conns))
 	for c := range s.conns {
 		asked[c] = struct{}{}
 		if c.grant != nil {
@@ -308,7 +309,7 @@ func (s *Service) revalidate(ctx context.Context) {
 				continue // the user's own inbox
 			}
 			if key.kind == api.ResourceTable && c.grant == nil {
-				followed[tableFollower{user: c.actor.UserID, table: key.id}] = true
+				followed[tables.Follower{UserID: c.actor.UserID, TableID: key.id}] = true
 			}
 			pair := authz.Membership{WorkspaceID: workspaceID, UserID: c.actor.UserID}
 			if !queried[pair] {
@@ -334,24 +335,23 @@ func (s *Service) revalidate(ctx context.Context) {
 		s.log.Warn("realtime: could not revalidate API tokens", "err", err)
 		liveTokens = nil
 	}
-	members, err := s.authz.Members(checkCtx, pairs)
+	decisions, err := s.authz.Recheck(checkCtx, pairs)
 	if err != nil {
 		s.log.Warn("realtime: could not revalidate memberships", "err", err)
-		members = nil
+		decisions = nil
 	}
-	var required map[uuid.UUID]bool
-	if len(pairs) > 0 {
-		ids := make([]uuid.UUID, len(pairs))
-		for i, p := range pairs {
-			ids[i] = p.WorkspaceID
+	var visible map[tables.Follower]tables.Visibility
+	if len(followed) > 0 {
+		asked := make([]tables.Follower, 0, len(followed))
+		for f := range followed {
+			asked = append(asked, f)
 		}
-		required, err = s.requireTwoFactor(checkCtx, ids)
+		visible, err = s.tables.VisibilityMany(checkCtx, s.pool, asked)
 		if err != nil {
-			s.log.Warn("realtime: could not revalidate two-factor requirements", "err", err)
-			required = nil
+			s.log.Warn("realtime: could not revalidate table access", "err", err)
+			visible = nil
 		}
 	}
-	hidden := s.hiddenTables(checkCtx, followed)
 	if len(tokens) > 0 {
 		// What a token's feeds may see is checked by the feeds themselves,
 		// in order with the events they send.
@@ -377,85 +377,43 @@ func (s *Service) revalidate(ctx context.Context) {
 				c.shutdown(websocket.StatusPolicyViolation, "The session has ended.")
 			}
 		}
-		if members != nil {
-			s.closeIfRevoked(c, members, queried)
+		if decisions != nil {
+			s.closeIfRevoked(c, decisions)
 		}
-		// A workspace that now requires two-factor authentication ends the
-		// connections of sessions that were not signed in with it. A token's
-		// feeds are ended by the feed check instead, which tells the client
-		// why (feed.go); closing the connection here as well would race it.
-		if required != nil && c.grant == nil && !c.actor.TwoFactor {
-			for _, workspaceID := range c.subs {
-				if required[workspaceID] {
-					c.shutdown(websocket.StatusPolicyViolation, "This workspace requires two-factor authentication.")
+		// A table that granular permissions hide from the user now
+		// (docs/PERMISSIONS.md) ends the connection that follows it.
+		if visible != nil && c.grant == nil {
+			for key := range c.subs {
+				f := tables.Follower{UserID: c.actor.UserID, TableID: key.id}
+				if key.kind == api.ResourceTable && followed[f] && !visible[f].Table {
+					c.shutdown(websocket.StatusPolicyViolation, "Access was revoked.")
 					break
 				}
 			}
 		}
-		for key := range c.subs {
-			if key.kind == api.ResourceTable && c.grant == nil && hidden[tableFollower{user: c.actor.UserID, table: key.id}] {
-				c.shutdown(websocket.StatusPolicyViolation, "Access was revoked.")
-				break
-			}
-		}
 	}
-}
-
-// tableFollower is a user who follows a table.
-type tableFollower struct {
-	user, table uuid.UUID
-}
-
-// hiddenTables returns which followers may no longer see the table they
-// follow, because granular permissions hide it from them now
-// (docs/PERMISSIONS.md). A follower that cannot be checked is left alone.
-func (s *Service) hiddenTables(ctx context.Context, followed map[tableFollower]bool) map[tableFollower]bool {
-	out := map[tableFollower]bool{}
-	for f := range followed {
-		v, err := s.tables.Visibility(ctx, s.pool, f.user, f.table)
-		if err != nil {
-			s.log.Warn("realtime: could not revalidate table access", "err", err)
-			continue
-		}
-		if !v.Table {
-			out[f] = true
-		}
-	}
-	return out
 }
 
 // closeIfRevoked disconnects a connection that follows a workspace its user is
 // no longer a member of. The client reconnects, and the subscription that is
-// no longer allowed is then refused like any other.
-func (s *Service) closeIfRevoked(c *conn, members, queried map[authz.Membership]bool) {
+// no longer allowed is then refused like any other. A workspace that now
+// requires two-factor authentication ends the connections of sessions that
+// were not signed in with it. A token's feeds are ended by the feed check
+// instead, which tells the client why (feed.go); closing the connection here as
+// well would race it.
+func (s *Service) closeIfRevoked(c *conn, decisions map[authz.Membership]authz.Decision) {
 	for _, workspaceID := range c.subs {
-		pair := authz.Membership{WorkspaceID: workspaceID, UserID: c.actor.UserID}
-		if queried[pair] && !members[pair] {
+		if workspaceID == uuid.Nil {
+			continue
+		}
+		d := decisions[authz.Membership{WorkspaceID: workspaceID, UserID: c.actor.UserID}]
+		if !d.Member {
 			c.shutdown(websocket.StatusPolicyViolation, "Access was revoked.")
 			return
 		}
-	}
-}
-
-// requireTwoFactor returns which of the workspaces require two-factor
-// authentication.
-func (s *Service) requireTwoFactor(ctx context.Context, workspaceIDs []uuid.UUID) (map[uuid.UUID]bool, error) {
-	out := map[uuid.UUID]bool{}
-	if len(workspaceIDs) == 0 {
-		return out, nil
-	}
-	rows, err := s.pool.Query(ctx,
-		`SELECT id FROM deskdb.workspaces WHERE id = ANY($1) AND require_two_factor`, workspaceIDs)
-	if err != nil {
-		return nil, fmt.Errorf("realtime: read two-factor requirements: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("realtime: read two-factor requirements: %w", err)
+		if c.grant == nil && d.TwoFactorMissing(c.actor.TwoFactor) {
+			c.shutdown(websocket.StatusPolicyViolation, "This workspace requires two-factor authentication.")
+			return
 		}
-		out[id] = true
 	}
-	return out, rows.Err()
 }
