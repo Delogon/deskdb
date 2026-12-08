@@ -41,18 +41,25 @@ export function FieldValue({
   const text = formatClipboardCell(value, column, users)
   if (!plugin) return <span className="block min-w-0 truncate">{text}</span>
   const interactive = column.type === 'rating' || column.type === 'checkbox'
+  const rendered = plugin.render({
+    value,
+    column: { ...column, readOnly: true },
+    row,
+    focused: false,
+    editing: false,
+    users,
+    commit: noCommit,
+  })
+  if (!interactive) {
+    return <span className="block min-w-0 max-w-full overflow-hidden">{rendered}</span>
+  }
+  // inert hides its subtree from assistive technology too, so the text value sits beside it.
   return (
-    <span className="block min-w-0 max-w-full overflow-hidden" inert={interactive || undefined}>
-      {plugin.render({
-        value,
-        column: { ...column, readOnly: true },
-        row,
-        focused: false,
-        editing: false,
-        users,
-        commit: noCommit,
-      })}
-      {interactive ? <span className="sr-only">{text}</span> : null}
+    <span className="block min-w-0 max-w-full overflow-hidden">
+      <span inert aria-hidden="true">
+        {rendered}
+      </span>
+      <span className="sr-only">{text}</span>
     </span>
   )
 }
