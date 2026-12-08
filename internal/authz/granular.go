@@ -124,20 +124,7 @@ func (s *Service) MembershipIn(ctx context.Context, userID, workspaceID, baseID 
 	if err := CheckTwoFactor(ctx, m.RequireTwoFactor); err != nil {
 		return Membership{}, err
 	}
-	m.WorkspaceRole = m.Role
-	m.BaseID = baseID
-	// A base role replaces only a restricted workspace role. A member who was
-	// made an admin or owner since keeps that role in every base.
-	if baseRole != nil && m.Role.Restricted() && baseRole.Restricted() {
-		m.Role = *baseRole
-	}
-	// The permission to see personal data follows the workspace, unless the
-	// base says otherwise for a restricted member. Owners and admins always
-	// have it.
-	if basePersonal != nil && m.WorkspaceRole.Restricted() {
-		m.PersonalData = *basePersonal
-	}
-	m.PersonalData = m.WorkspaceRole.SeesPersonal(m.PersonalData)
+	m.inBase(baseID, baseRole, basePersonal)
 	return m, nil
 }
 
@@ -221,4 +208,24 @@ func (s *Service) RulesIn(ctx context.Context, baseID uuid.UUID, role Role) (Rul
 		out.FieldTables[*fieldID] = tableID
 	}
 	return out, rows.Err()
+}
+
+// inBase turns a workspace membership into the membership for something in the
+// base, given the member's base role and personal-data flag when they have
+// them.
+func (m *Membership) inBase(baseID uuid.UUID, baseRole *Role, basePersonal *bool) {
+	m.WorkspaceRole = m.Role
+	m.BaseID = baseID
+	// A base role replaces only a restricted workspace role. A member who was
+	// made an admin or owner since keeps that role in every base.
+	if baseRole != nil && m.Role.Restricted() && baseRole.Restricted() {
+		m.Role = *baseRole
+	}
+	// The permission to see personal data follows the workspace, unless the
+	// base says otherwise for a restricted member. Owners and admins always
+	// have it.
+	if basePersonal != nil && m.WorkspaceRole.Restricted() {
+		m.PersonalData = *basePersonal
+	}
+	m.PersonalData = m.WorkspaceRole.SeesPersonal(m.PersonalData)
 }
