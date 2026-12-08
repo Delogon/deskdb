@@ -62,7 +62,7 @@ deskdb login [--url ADDRESS] [--json]
 
 Saves the address of a DeskDB server and an API token as the profile of this
 user, then checks both and lists the bases the token reaches. Create the
-token in the web app (**API tokens** in the account menu of the header).
+token in the web app (API tokens in the account menu of the header).
 
 The address comes from --url, DESKDB_URL, or a prompt. The token comes from
 DESKDB_TOKEN, from the file named by DESKDB_TOKEN_FILE, or from a prompt that

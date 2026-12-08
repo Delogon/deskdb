@@ -8,7 +8,7 @@ import { ShellMenu } from '../../components/ShellMenu'
 import { SqlAccessButton } from '../../components/SqlAccess'
 import { TableActions } from '../../components/TableActions'
 import { TimeSeriesHint } from '../../components/TimeSeriesHint'
-import { type Base, type Table, type TableSummary, useSession } from '../../lib/api/queries'
+import type { Base, Table, TableSummary } from '../../lib/api/queries'
 import { useI18n } from '../../lib/i18n'
 import { initials } from '../../lib/initials'
 import type { Permissions } from '../../lib/permissions'
@@ -90,9 +90,8 @@ export function TableTabBar({
   const canManageMembers = permissions.can('members.manage')
   const isDesktop = useMediaQuery('(min-width: 768px)')
   const navigate = useNavigate()
-  const { session } = useSession()
-  // The account is in the header already: the bar names only the other people here.
-  const others = presence.filter((user) => user.id !== session?.user.id)
+  // Presence includes this account when it has the table open in another tab or device.
+  const others = presence
   const activeTable = (tables ?? []).find((tbl) => tbl.id === activeTableId)
   return (
     <div className="flex min-h-10 shrink-0 flex-wrap items-stretch justify-between gap-x-3 border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3 md:h-10 md:flex-nowrap">

@@ -12,7 +12,7 @@ function renderFilters(filter?: Filter) {
   const onChange = vi.fn<(filter: Filter | undefined) => void>()
   render(
     <I18nProvider>
-      <GridFilters fields={fields} filter={filter} onChange={onChange} />
+      <GridFilters fields={fields} filter={filter} startBlank onChange={onChange} />
     </I18nProvider>,
   )
   return onChange

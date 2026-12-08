@@ -293,6 +293,7 @@ export function GridOrganizeToolbar({
               filter={filter}
               users={users}
               aiTableId={aiTableId}
+              startBlank
               onChange={queueFilter}
             />
           ) : null}

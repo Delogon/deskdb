@@ -78,14 +78,14 @@ async function renderBar() {
 describe('TableTabBar', () => {
   afterEach(() => vi.clearAllMocks())
 
-  it('lists the tables as tabs on a desktop and shows the other people only', async () => {
+  it('lists the tables as tabs on a desktop and shows who is here', async () => {
     setViewport(true)
     await renderBar()
     expect(screen.getByRole('link', { name: 'Projects' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Tasks' }).getAttribute('aria-current')).toBe('page')
     expect(screen.queryByRole('button', { name: /^Tables of this base/ })).toBeNull()
     expect(screen.getByRole('img', { name: 'Grace Hopper' })).toBeTruthy()
-    expect(screen.queryByRole('img', { name: 'Ada Lovelace' })).toBeNull()
+    expect(screen.getByRole('img', { name: 'Ada Lovelace' })).toBeTruthy()
   })
 
   it('swaps the tabs for a table picker on a phone, with the open table marked', async () => {

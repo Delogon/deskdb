@@ -276,21 +276,30 @@ interface GridFiltersProps {
   users?: readonly GridUser[]
   /** The table whose filter this is, which offers "Describe what you want to see". */
   aiTableId?: string
+  /** Opens an empty filter with one blank row, focused (the view's filter popover). */
+  startBlank?: boolean
   onChange: (filter: Filter | undefined) => void
 }
 
-export function GridFilters({ fields, filter, users, aiTableId, onChange }: GridFiltersProps) {
+export function GridFilters({
+  fields,
+  filter,
+  users,
+  aiTableId,
+  startBlank = false,
+  onChange,
+}: GridFiltersProps) {
   const { t } = useI18n()
   const available = fields.filter((field) => field.filterOperators?.length)
   const [root, setRoot] = useState<Group>(() => {
     const initial = rootOf(filter)
-    return initial.children.length || !available[0]
+    return !startBlank || initial.children.length || !available[0]
       ? initial
       : { ...initial, children: [blankCondition(available[0])] }
   })
   const firstConditionId = root.children.find((node) => node.kind === 'condition')?.id
   const container = useRef<HTMLDivElement>(null)
-  const seeded = useRef(!filter && available.length > 0)
+  const seeded = useRef(startBlank && !filter && available.length > 0)
   useEffect(() => {
     if (!seeded.current) return
     seeded.current = false

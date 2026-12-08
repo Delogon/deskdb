@@ -512,7 +512,6 @@ test.describe
 
         await page.getByRole('button', { name: /^Filters/ }).click()
         const filters = page.getByRole('region', { name: 'Filters' })
-        await filters.getByRole('button', { name: 'Add condition' }).click()
         await filters.getByLabel('Value', { exact: true }).fill('Bulk')
         await filters.getByRole('button', { name: 'Add group' }).click()
         await filters.getByLabel('Match conditions').nth(1).selectOption('or')

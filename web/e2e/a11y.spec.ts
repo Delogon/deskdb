@@ -148,7 +148,6 @@ test.describe
       // Filters and sorts.
       await page.getByRole('button', { name: /^Filters/ }).click()
       const filters = page.getByRole('region', { name: 'Filters' })
-      await filters.getByRole('button', { name: 'Add condition' }).click()
       await expectAccessible(page, 'filters')
       await filters.getByRole('button', { name: 'Remove condition' }).click()
       await page.getByRole('button', { name: /^Filters/ }).click()
