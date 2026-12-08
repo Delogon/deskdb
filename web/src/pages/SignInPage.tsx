@@ -1,6 +1,7 @@
 import { useNavigate } from '@tanstack/react-router'
 import { Database, Fingerprint } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { inputLarge } from '../components/ui/classes'
 import { useRegistration } from '../lib/api/admin'
 import { describe as describeError } from '../lib/api/errors'
 import { useProxySignIn, useSignInOptions } from '../lib/api/identities'
@@ -11,8 +12,7 @@ import { fill, useI18n } from '../lib/i18n'
 import { ssoErrorMessage, useTakenSearchParams } from '../lib/ssoErrors'
 import { passkeyCancelled, passkeysSupported } from '../lib/webauthn'
 
-const inputClass =
-  'w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
+const inputClass = inputLarge
 const primaryClass =
   'w-full rounded-lg bg-[var(--db-accent)] px-4 py-2.5 text-sm font-medium text-[var(--db-accent-text)] transition hover:opacity-95 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
 const secondaryClass =
