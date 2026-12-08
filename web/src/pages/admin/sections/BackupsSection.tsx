@@ -1,5 +1,5 @@
 import { HardDrive } from 'lucide-react'
-import { useId, useState } from 'react'
+import { lazy, Suspense, useId, useState } from 'react'
 import { formatBytes } from '../../../components/SnapshotsModal'
 import { useToast } from '../../../components/Toast'
 import {
@@ -16,7 +16,9 @@ import { fill, type Messages, useI18n } from '../../../lib/i18n'
 import type { AdminSection } from '../registry'
 import { buttonClass, ErrorNote, inputClass, primaryButtonClass } from '../shared'
 import { BackupTargets, ProtectionNote } from './BackupTargets'
-import { PitrPanel } from './PitrPanel'
+
+// Point-in-time recovery loads on its own so the admin route stays inside the web bundle budget.
+const PitrPanel = lazy(() => import('./PitrPanel').then((m) => ({ default: m.PitrPanel })))
 
 type Encryption = 'recovery_key' | 'passphrase' | 'instance_key' | 'none'
 
@@ -524,7 +526,9 @@ export function BackupsSection() {
 
       <BackupTargets overview={overview} />
 
-      <PitrPanel />
+      <Suspense fallback={null}>
+        <PitrPanel />
+      </Suspense>
 
       <section className="space-y-3">
         <h3 className="text-sm font-semibold">{t.backupsHistory}</h3>
