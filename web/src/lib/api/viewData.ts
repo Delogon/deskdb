@@ -32,16 +32,18 @@ export function networkStartOptions(input: {
   search?: string
   /** The field the records are searched by. */
   primaryId?: string
+  /** How many records to start from; at most MAX_NETWORK_START. */
+  limit?: number
 }) {
-  const { tableId, filter, search, primaryId } = input
+  const { tableId, filter, search, primaryId, limit = MAX_NETWORK_START } = input
   return queryOptions({
-    queryKey: keys.graph(tableId, { start: true, filter, search, primaryId }),
+    queryKey: keys.graph(tableId, { start: true, filter, search, primaryId, limit }),
     queryFn: async () => {
       const page = await unwrap(
         queryRecords({
           path: { tableId },
           body: {
-            limit: MAX_NETWORK_START,
+            limit,
             filter,
             search: search || undefined,
             searchFieldIds: search && primaryId ? [primaryId] : undefined,

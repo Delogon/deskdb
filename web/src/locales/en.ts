@@ -2915,7 +2915,9 @@ export const en = {
   alertsFailingChecks: 'Setup check failing: {name} and {count} more',
   calendarNoRecordsShowing: 'No records in {from}; showing {to}',
   calendarBackToToday: 'Back to today',
-  networkStartsFromFirst: 'Showing the first records of the view. Pick a start record to change this.',
+  networkStartsFromFirst:
+    'Showing the network of the first {count} records of the view. Add a start record to choose where it starts.',
+  networkNoRecords: 'This table has no records yet, so there is no network to draw.',
   notFoundTitle: 'Page not found',
   notFoundBody: 'The page you asked for does not exist or has moved.',
   notFoundHome: 'Go to the start page',
