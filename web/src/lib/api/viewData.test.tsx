@@ -109,6 +109,13 @@ it('reads the open branches of a tree again when its table is written', async ()
   const query = { baseId: 'b1', tableId: 't1', fieldId: 'parent', fieldIds: ['name'] }
   renderHook(() => useTree(query), { wrapper })
   await waitFor(() => expect(sdk.queryRecords).toHaveBeenCalledTimes(1))
+  // The tree notices a change once it has seen its change query answer: a
+  // write before that is part of the first read.
+  await waitFor(() =>
+    expect(
+      queryClient.getQueryState(keys.graph('t1', { tree: 'parent' }))?.dataUpdatedAt,
+    ).toBeGreaterThan(0),
+  )
 
   await act(() => invalidateTableData(queryClient, 't1'))
   await waitFor(() => expect(sdk.queryRecords).toHaveBeenCalledTimes(2))
