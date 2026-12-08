@@ -1,5 +1,13 @@
 import { CheckCircle2, X } from 'lucide-react'
-import { createContext, type ReactNode, useCallback, useContext, useRef, useState } from 'react'
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useI18n } from '../lib/i18n'
 
 export interface ToastItem {
@@ -10,10 +18,13 @@ export interface ToastItem {
 
 interface ToastContextValue {
   notify: (message: string, tone?: ToastItem['tone']) => void
+  /** Removes every toast on screen, e.g. when the page moves on to another step. */
+  clear: () => void
 }
 
 const ToastContext = createContext<ToastContextValue>({
   notify: () => {},
+  clear: () => {},
 })
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -35,8 +46,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     [dismiss],
   )
 
+  const clear = useCallback(() => setToasts([]), [])
+  const value = useMemo(() => ({ notify, clear }), [notify, clear])
+
   return (
-    <ToastContext.Provider value={{ notify }}>
+    <ToastContext.Provider value={value}>
       {children}
       <div
         aria-live="polite"

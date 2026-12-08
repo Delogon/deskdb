@@ -1704,7 +1704,7 @@ export const de: Messages = {
   offsiteCopyFailed: 'Kopie nach {name} fehlgeschlagen: {error}',
   // Anmelde-Standards für Admins
   setupFactorTitle: 'Admin-Konto schützen',
-  setupFactorSubtitle: 'Schritt 2 von 3: ein zweiter Faktor',
+  setupFactorSubtitle: 'Ein zweiter Faktor',
   setupFactorIntro:
     'Administratoren melden sich mit einem zweiten Faktor an. Richten Sie eine Authenticator-App oder einen Passkey ein und sichern Sie dann die Wiederherstellungscodes: Sie werden nur einmal angezeigt.',
   setupFactorWaiting:
@@ -3007,4 +3007,7 @@ export const de: Messages = {
   notFoundBody: 'Die gewünschte Seite existiert nicht oder wurde verschoben.',
   notFoundHome: 'Zur Startseite',
   chartPreview: 'Diagrammvorschau',
+  // UX-G
+  setupStepOf: 'Schritt {n} von 3',
+  setupPasswordRule: 'Mindestens {n} Zeichen.',
 }

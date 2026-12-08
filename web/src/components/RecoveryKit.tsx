@@ -70,9 +70,10 @@ export function RecoveryKit({ onConfirmed }: { onConfirmed: () => void }) {
       <textarea
         readOnly
         rows={12}
+        wrap="off"
         aria-label={t.kitContents}
         value={kit.text}
-        className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] p-3 font-mono text-xs"
+        className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] p-3 font-mono text-xs whitespace-pre overflow-x-auto"
       />
       <div className="flex flex-wrap gap-2">
         <button
