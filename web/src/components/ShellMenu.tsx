@@ -1,6 +1,6 @@
-import { Menu } from '@base-ui/react/menu'
 import { Check } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { MenuButton, MenuEntry } from './MenuKit'
 
 export interface ShellMenuItem {
   id: string
@@ -22,44 +22,30 @@ export interface ShellMenuSection {
 }
 
 const itemClass =
-  'flex min-h-9 w-full cursor-default items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-[var(--db-text)] outline-none select-none data-[highlighted]:bg-[var(--db-surface-hover)] max-md:min-h-11'
-const dangerClass = 'text-[var(--db-danger)] data-[highlighted]:bg-[var(--db-danger-soft)]'
+  'flex min-h-9 w-full cursor-default items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm text-[var(--db-text)] outline-none select-none hover:bg-[var(--db-surface-hover)] focus:bg-[var(--db-surface-hover)] max-md:min-h-11'
+const dangerClass =
+  'text-[var(--db-danger)] hover:bg-[var(--db-danger-soft)] focus:bg-[var(--db-danger-soft)]'
 
-function renderItem(item: ShellMenuItem) {
-  const className = `${itemClass} ${item.danger ? dangerClass : ''}`
-  const content = (
-    <>
+function renderItem(item: ShellMenuItem, close: () => void) {
+  return (
+    <MenuEntry
+      key={item.id}
+      role={
+        item.checked === undefined ? 'menuitem' : item.radio ? 'menuitemradio' : 'menuitemcheckbox'
+      }
+      checked={item.checked}
+      className={`${itemClass} ${item.danger ? dangerClass : ''}`}
+      onClick={() => {
+        close()
+        item.onSelect()
+      }}
+    >
       <span aria-hidden="true" className="flex h-4 w-4 shrink-0">
         {item.icon}
       </span>
       <span className="min-w-0 flex-1 truncate">{item.label}</span>
       {item.checked ? <Check aria-hidden="true" className="h-4 w-4 shrink-0" /> : null}
-    </>
-  )
-  if (item.checked === undefined) {
-    return (
-      <Menu.Item key={item.id} className={className} onClick={item.onSelect}>
-        {content}
-      </Menu.Item>
-    )
-  }
-  if (item.radio) {
-    return (
-      <Menu.RadioItem key={item.id} className={className} value={item.id} closeOnClick>
-        {content}
-      </Menu.RadioItem>
-    )
-  }
-  return (
-    <Menu.CheckboxItem
-      key={item.id}
-      className={className}
-      checked={item.checked}
-      onCheckedChange={() => item.onSelect()}
-      closeOnClick
-    >
-      {content}
-    </Menu.CheckboxItem>
+    </MenuEntry>
   )
 }
 
@@ -77,36 +63,36 @@ export function ShellMenu({
 }) {
   const visible = sections.filter((section) => section.items.length > 0)
   return (
-    <Menu.Root>
-      <Menu.Trigger {...triggerProps}>{trigger}</Menu.Trigger>
-      <Menu.Portal>
-        <Menu.Positioner sideOffset={6} align={align} className="z-50">
-          <Menu.Popup className="max-h-[80vh] min-w-56 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-[var(--db-border)] bg-[var(--db-surface)] p-1 shadow-lg outline-none">
-            {visible.map((section, index) => (
-              <Menu.Group key={section.id}>
-                {index > 0 ? (
-                  <Menu.Separator className="my-1 h-px bg-[var(--db-border-subtle)]" />
-                ) : null}
-                {section.label ? (
-                  <Menu.GroupLabel className="px-2.5 pt-1.5 pb-1 text-[11px] font-medium tracking-wide text-[var(--db-text-muted)] uppercase">
-                    {section.label}
-                  </Menu.GroupLabel>
-                ) : null}
-                {section.items.some((item) => item.radio) ? (
-                  <Menu.RadioGroup
-                    value={section.items.find((item) => item.checked)?.id ?? ''}
-                    onValueChange={(id) => section.items.find((item) => item.id === id)?.onSelect()}
-                  >
-                    {section.items.map(renderItem)}
-                  </Menu.RadioGroup>
-                ) : (
-                  section.items.map(renderItem)
-                )}
-              </Menu.Group>
-            ))}
-          </Menu.Popup>
-        </Menu.Positioner>
-      </Menu.Portal>
-    </Menu.Root>
+    <MenuButton
+      label={triggerProps['aria-label'] ?? triggerProps.title ?? ''}
+      triggerProps={triggerProps}
+      trigger={trigger}
+      align={align}
+      panelClassName="z-50 max-h-[80vh] min-w-56 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-[var(--db-border)] bg-[var(--db-surface)] p-1 shadow-lg outline-none"
+    >
+      {(close) =>
+        visible.map((section, index) => (
+          // biome-ignore lint/a11y/useSemanticElements: a fieldset is not allowed inside a menu
+          <div
+            key={section.id}
+            role="group"
+            aria-label={section.label}
+            className={
+              index > 0 ? 'mt-1 border-t border-[var(--db-border-subtle)] pt-1' : undefined
+            }
+          >
+            {section.label ? (
+              <div
+                role="presentation"
+                className="px-2.5 pt-1.5 pb-1 text-[11px] font-medium tracking-wide text-[var(--db-text-muted)] uppercase"
+              >
+                {section.label}
+              </div>
+            ) : null}
+            {section.items.map((item) => renderItem(item, close))}
+          </div>
+        ))
+      }
+    </MenuButton>
   )
 }

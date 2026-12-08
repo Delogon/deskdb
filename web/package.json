@@ -11,7 +11,6 @@
     "e2e": "playwright test"
   },
   "dependencies": {
-    "@base-ui/react": "^1.9.0",
     "@date-fns/tz": "^1.5.0",
     "@deskdb/grid": "workspace:*",
     "@scalar/api-reference": "^1.86.0",

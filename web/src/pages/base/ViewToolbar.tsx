@@ -1,4 +1,3 @@
-import { Popover } from '@base-ui/react/popover'
 import type { GridColumn, GridUser } from '@deskdb/grid'
 import {
   Accessibility,
@@ -12,6 +11,7 @@ import {
   Upload,
 } from 'lucide-react'
 import { GridOrganizeToolbar } from '../../components/GridOrganizeToolbar'
+import { PopoverButton } from '../../components/MenuKit'
 import { type OverflowItem, OverflowMenu } from '../../components/OverflowMenu'
 import { ViewSwitcher } from '../../components/ViewSwitcher'
 import { useA11y } from '../../lib/a11y'
@@ -45,51 +45,51 @@ function ViewSettings({
 }) {
   const { t } = useI18n()
   return (
-    <Popover.Root>
-      <Popover.Trigger className={`${outlineButton} flex-none`} aria-label={t.viewSettings}>
-        <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5 text-[var(--db-text-muted)]" />
-        <span>{t.viewSettings}</span>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Positioner align="start" sideOffset={6} className="z-[80]">
-          <Popover.Popup
-            aria-label={t.viewSettings}
-            className="w-[min(18rem,calc(100vw-1rem))] space-y-3 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-3 text-[var(--db-text)] shadow-xl outline-none"
-          >
-            <label className="flex items-center justify-between gap-3 text-xs text-[var(--db-text-muted)]">
-              <span>{t.gridRowHeight}</span>
-              <select
-                className={selectControl}
-                disabled={disabled}
-                value={rowHeight}
-                onChange={(e) => onChange({ rowHeight: e.target.value as RowHeight })}
-              >
-                <option value="short">{t.gridRowHeightShort}</option>
-                <option value="medium">{t.gridRowHeightMedium}</option>
-                <option value="tall">{t.gridRowHeightTall}</option>
-                <option value="extraTall">{t.gridRowHeightExtraTall}</option>
-              </select>
-            </label>
-            <label className="flex items-center justify-between gap-3 text-xs text-[var(--db-text-muted)]">
-              <span>{t.gridFrozenColumns}</span>
-              <select
-                className={selectControl}
-                disabled={disabled}
-                value={frozenCount}
-                onChange={(e) => onChange({ frozen: Number(e.target.value) })}
-              >
-                <option value={0}>0</option>
-                {columns.map(({ id }, index) => (
-                  <option key={id} value={index + 1}>
-                    {index + 1}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+    <PopoverButton
+      label={t.viewSettings}
+      triggerProps={{ className: `${outlineButton} flex-none`, 'aria-label': t.viewSettings }}
+      trigger={
+        <>
+          <SlidersHorizontal
+            aria-hidden="true"
+            className="h-3.5 w-3.5 text-[var(--db-text-muted)]"
+          />
+          <span>{t.viewSettings}</span>
+        </>
+      }
+      panelClassName="z-[80] w-[min(18rem,calc(100vw-1rem))] space-y-3 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-3 text-[var(--db-text)] shadow-xl outline-none"
+    >
+      <label className="flex items-center justify-between gap-3 text-xs text-[var(--db-text-muted)]">
+        <span>{t.gridRowHeight}</span>
+        <select
+          className={selectControl}
+          disabled={disabled}
+          value={rowHeight}
+          onChange={(e) => onChange({ rowHeight: e.target.value as RowHeight })}
+        >
+          <option value="short">{t.gridRowHeightShort}</option>
+          <option value="medium">{t.gridRowHeightMedium}</option>
+          <option value="tall">{t.gridRowHeightTall}</option>
+          <option value="extraTall">{t.gridRowHeightExtraTall}</option>
+        </select>
+      </label>
+      <label className="flex items-center justify-between gap-3 text-xs text-[var(--db-text-muted)]">
+        <span>{t.gridFrozenColumns}</span>
+        <select
+          className={selectControl}
+          disabled={disabled}
+          value={frozenCount}
+          onChange={(e) => onChange({ frozen: Number(e.target.value) })}
+        >
+          <option value={0}>0</option>
+          {columns.map(({ id }, index) => (
+            <option key={id} value={index + 1}>
+              {index + 1}
+            </option>
+          ))}
+        </select>
+      </label>
+    </PopoverButton>
   )
 }
 
