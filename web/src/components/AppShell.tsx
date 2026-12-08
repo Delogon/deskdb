@@ -2,7 +2,6 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import {
   Bell,
   Command,
-  Database,
   Globe,
   KeyRound,
   LogOut,
@@ -33,6 +32,7 @@ import { ApiTokensModal } from './ApiTokensModal'
 import { AuditLogModal } from './AuditLogModal'
 import { CommandPalette, type PaletteCommand } from './CommandPalette'
 import { ConnectAgentModal } from './ConnectAgentModal'
+import { LogoMark } from './LogoMark'
 import { MembersModal } from './MembersModal'
 import { NotificationsPanel, type NotificationsView } from './NotificationsPanel'
 import { ReadOnlyBanner } from './ReadOnlyBanner'
@@ -289,7 +289,7 @@ export function AppShell({
             className="inline-flex items-center gap-2 rounded-lg px-1.5 py-1 text-sm font-semibold tracking-tight transition-colors hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
           >
             <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--db-accent)] text-[var(--db-accent-text)] shadow-xs">
-              <Database aria-hidden="true" className="h-3.5 w-3.5" />
+              <LogoMark className="h-3.5 w-3.5" />
             </span>
             <span>{t.appName}</span>
           </Link>
