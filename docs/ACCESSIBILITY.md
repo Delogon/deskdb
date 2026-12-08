@@ -35,7 +35,7 @@ browsers, so the roles are explicit).
 
 ## 3. Screen reader mode
 
-A per-device setting, **Account > Accessibility > Screen reader mode**, and a toolbar button on
+A per-device setting, **Account > Accessibility > Screen reader mode** (also a checkable entry in the account menu behind your initials in the header), and a toolbar button on
 the grid. It is stored in the browser (localStorage key `screen-reader-mode`), like the theme
 and the language: it has to apply before sign-in and on one device only, so no server column or
 migration is used.

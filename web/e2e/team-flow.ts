@@ -1,4 +1,5 @@
 import { type Browser, expect, type Page } from '@playwright/test'
+import { accountMenu, workspaceMenu } from './shell-menu'
 import { awayFromStepEdge, totpCode } from './totp'
 
 export interface Credentials {
@@ -78,7 +79,7 @@ export async function createTeamBase(admin: Page, name = 'Team release base'): P
 /** Creates an invitation link for editors in the members dialog and returns it. */
 async function inviteByLink(admin: Page): Promise<string> {
   await admin.goto('/')
-  await admin.getByRole('button', { name: 'Members', exact: true }).click()
+  await workspaceMenu(admin, 'Members')
   const dialog = admin.getByRole('dialog', { name: 'Members' })
   await expect(dialog.getByRole('heading', { name: 'Invite people' })).toBeVisible()
   const linkForm = dialog
@@ -102,7 +103,7 @@ async function joinWithSso(member: Page, inviteUrl: string): Promise<string> {
   await expect(member).toHaveURL(/\/\?joined=/)
   await expect(member.getByRole('heading', { name: 'Bases' })).toBeVisible()
 
-  await member.getByRole('button', { name: /, Account$/ }).click()
+  await accountMenu(member, 'Account')
   const account = member.getByRole('dialog', { name: 'Account' })
   await expect(account.getByText(name).first()).toBeVisible()
   await account.getByRole('button', { name: 'Set up', exact: true }).click()
@@ -120,7 +121,7 @@ async function joinWithSso(member: Page, inviteUrl: string): Promise<string> {
 
 /** Signs the member out, and back in with single sign-on and the authenticator app. */
 async function signInWithSsoAndTotp(member: Page, key: string) {
-  await member.getByRole('button', { name: 'Sign out' }).click()
+  await accountMenu(member, 'Sign out')
   await member.getByRole('link', { name: 'Sign in with Test IdP' }).click()
   // The identity alone is not enough: the provider sends the member back to
   // /sign-in?step=second-factor with a pending sign-in, and no session yet.
@@ -211,7 +212,7 @@ export async function verifyTeamFlow(browser: Browser, adminCredentials: Credent
       expect(actions, `audit actions ${actions.join(', ')}`).toContain(action)
     }
     await admin.goto('/')
-    await admin.getByRole('button', { name: 'Audit log' }).click()
+    await workspaceMenu(admin, 'Audit log')
     const log = admin.getByRole('dialog', { name: 'Audit log' })
     await expect(log.getByRole('row').filter({ hasText: 'records.update' }).first()).toBeVisible()
     await expect(log.getByRole('row').filter({ hasText: 'comment.create' }).first()).toBeVisible()

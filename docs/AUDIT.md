@@ -9,7 +9,7 @@ record writes; the audit log keeps that a write happened.
 ## Reading it
 
 Owners and admins of a workspace read its log (`audit.read`, see
-[`PERMISSIONS.md`](PERMISSIONS.md)) with the **Audit log** button in the workspace header,
+[`PERMISSIONS.md`](PERMISSIONS.md)) with **Audit log** in the header's workspace menu,
 or through the API:
 
 | Endpoint | |

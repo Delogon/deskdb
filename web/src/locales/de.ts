@@ -2982,4 +2982,8 @@ export const de: Messages = {
     'Tage, Wochen und Monate in Diagrammen und Summen nach Zeit beginnen und enden in dieser Zeitzone, sofern ein Diagramm oder eine Anfrage keine eigene nennt. Bereits gespeicherte Diagramme behalten ihre Zeitzone.',
   workspaceTimeZoneSaved: 'Zeitzone gespeichert',
   workspaceTimeZoneAdminsOnly: 'Nur ein Eigentümer oder Admin kann die Zeitzone ändern.',
+  // UX-B
+  workspaceMenu: 'Arbeitsbereich-Menü',
+  menu: 'Menü',
+  tablePicker: 'Tabellen dieser Basis',
 }

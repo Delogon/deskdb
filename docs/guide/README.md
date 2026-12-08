@@ -48,7 +48,7 @@ If you run the server, read the [admin guide](../admin/README.md) instead.
 
 - Most buttons you see depend on your role. If a button is missing, your role probably does not allow it. Ask a workspace owner or admin. [Sharing](sharing.md#roles) lists what each role can do.
 - Press `Ctrl+K` to open the command palette. Type to jump to a base, a table or an action.
-- The theme (light, dark or system) and the language (English or German) are set from the header.
+- The theme (light, dark or system) and the language (English or German) are set in the menu behind your initials in the header (on a phone, in **Menu**).
 - Names in **bold** on a guide page are the labels you see on screen.
 
 For the technical details behind a page, the guide links the reference documents, such as [Permissions](../PERMISSIONS.md).

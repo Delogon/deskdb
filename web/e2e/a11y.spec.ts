@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { type BrowserContext, expect, type Page, test } from '@playwright/test'
+import { accountMenu, workspaceMenu } from './shell-menu'
 import { createTeamBase, type TeamBase } from './team-flow'
 import { awayFromStepEdge, totpCode } from './totp'
 
@@ -270,7 +271,7 @@ test.describe
       await expectAccessible(page, 'notifications')
       await closeDialog(page)
 
-      await page.getByRole('button', { name: 'Members', exact: true }).click()
+      await workspaceMenu(page, 'Members')
       await expect(page.getByRole('dialog', { name: 'Members' })).toBeVisible()
       await expectAccessible(page, 'members')
       await closeDialog(page)
@@ -376,7 +377,7 @@ test.describe
 
     test('second factor prompt', async () => {
       await page.goto('/')
-      await page.getByRole('button', { name: /, Account$/ }).click()
+      await accountMenu(page, 'Account')
       const account = page.getByRole('dialog', { name: 'Account' })
       await account.getByRole('button', { name: 'Set up', exact: true }).click()
       const key = (await account.locator('code').first().textContent()) ?? ''
