@@ -1,6 +1,7 @@
 packages:
   - web
   - packages/*
+  - site
 
 # Supply-chain settings. A release must be at least three days old before it is
 # resolved, so a pulled malicious publish is never picked up.
@@ -35,3 +36,9 @@ allowBuilds:
 overrides:
   cross-spawn: ^7.1.2
   js-yaml: ^4.3.2
+
+# The documentation site (site/) does not process images with sharp, an
+# optional dependency of Astro whose native libvips binary is LGPL. Skipping it
+# keeps that licence out of the lockfile.
+ignoredOptionalDependencies:
+  - sharp

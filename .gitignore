@@ -45,3 +45,11 @@ i18n-export/
 
 # The server's data directory (DESKDB_DATA_DIR defaults to ./data; tests write there too)
 data/
+
+# The documentation site (site/): build output and the generated copy of docs/
+site/dist/
+site/.astro/
+site/src/content/docs/
+site/src/assets/logo*.svg
+site/public/favicon.svg
+site/public/assets/

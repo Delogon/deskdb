@@ -64,6 +64,19 @@ CI skips the integration tests, fuzzing, the end-to-end suite, the web job and t
 - **Documentation.** Write for the reader, in plain, short sentences. User-facing behaviour is documented in `docs/guide/`, operator topics in `docs/admin/`. Run `scripts/check-docs.sh`: it checks that relative links and anchors resolve, that the generated configuration reference is current, and that every `DESKDB_*` variable in the Go code is in it. [docs/README.md](docs/README.md) is the index.
 - **Audit.** Actions that change something people care about are written to the audit log and listed in [docs/AUDIT.md](docs/AUDIT.md).
 
+### Previewing the documentation site
+
+`docs/` is also published as a website at <https://delogon.github.io/deskdb/>, built by `site/` (Astro and Starlight) from the same Markdown files. Write the docs for GitHub as usual, with relative `.md` links; the site rewrites them. To preview your change:
+
+```sh
+pnpm install
+pnpm --filter @deskdb/docs-site dev      # http://localhost:4321/deskdb/
+pnpm --filter @deskdb/docs-site build    # the same build as CI
+pnpm --filter @deskdb/docs-site check    # fails on a broken link or anchor in the built pages
+```
+
+A page added to `docs/` appears in the sidebar by its folder (`guide/`, `agents/`, `admin/`, `releases/`). A new page at the top level of `docs/` needs an entry in `site/astro.config.mjs`.
+
 ## Dependencies
 
 The policy is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#4-dependency-policy). In short:

@@ -1,5 +1,7 @@
 # DeskDB documentation
 
+Read these docs as a website: https://delogon.github.io/deskdb/
+
 ## I use DeskDB
 
 The [user guide](guide/README.md) is task-oriented and written for people without technical knowledge.

@@ -1,0 +1,78 @@
+name: Docs site
+
+# Builds the documentation site (site/) from docs/ and publishes it to GitHub
+# Pages at https://delogon.github.io/deskdb/. Pull requests build and check
+# links only; the deploy job runs on main.
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/**
+      - site/**
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/docs.yml
+  pull_request:
+    paths:
+      - docs/**
+      - site/**
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/docs.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Every action is pinned to a full commit SHA (docs/ARCHITECTURE.md section 4, item 7); the
+# comment names the tag.
+jobs:
+  build:
+    name: Build and check links
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: pnpm
+
+      # Only the site and what it needs; no dependency runs an install script.
+      - run: pnpm install --frozen-lockfile --ignore-scripts --filter @deskdb/docs-site...
+
+      - run: pnpm --filter @deskdb/docs-site build
+
+      # Fails on a link or anchor in the built pages that does not resolve.
+      - run: pnpm --filter @deskdb/docs-site check
+
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+        if: github.event_name != 'pull_request'
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: github.event_name != 'pull_request'
+        with:
+          path: site/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # One deploy at a time; a running one is not cancelled by a newer push.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

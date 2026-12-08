@@ -1,0 +1,33 @@
+/* DeskDB accent: #2457e6 on light, #60a5fa on dark. */
+:root {
+  --sl-color-accent-low: #dbe5fc;
+  --sl-color-accent: #2457e6;
+  --sl-color-accent-high: #1a3fa8;
+}
+
+:root[data-theme="dark"] {
+  --sl-color-accent-low: #12254f;
+  --sl-color-accent: #60a5fa;
+  --sl-color-accent-high: #b4d3fd;
+}
+
+:root[data-theme="light"] {
+  --sl-color-accent-low: #dbe5fc;
+  --sl-color-accent: #2457e6;
+  --sl-color-accent-high: #1a3fa8;
+}
+
+.view-markdown {
+  margin: 0.5rem 0 0;
+  font-size: var(--sl-text-xs);
+}
+
+.view-markdown a {
+  color: var(--sl-color-gray-3);
+  text-decoration: none;
+}
+
+.view-markdown a:hover {
+  color: var(--sl-color-accent);
+  text-decoration: underline;
+}
