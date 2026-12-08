@@ -2,6 +2,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { Database } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useState } from 'react'
 import { roleLabel } from '../components/MembersModal'
+import { inputLarge } from '../components/ui/classes'
 import { describe as describeError, missing } from '../lib/api/errors'
 import { useSignInOptions } from '../lib/api/identities'
 import {
@@ -17,8 +18,7 @@ import { useSession } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
 import { passwordProblem } from '../lib/passwordProblem'
 
-const inputClass =
-  'w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
+const inputClass = inputLarge
 const primaryClass =
   'w-full rounded-lg bg-[var(--db-accent)] px-4 py-2.5 text-sm font-medium text-[var(--db-accent-text)] transition hover:opacity-95 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
 const secondaryClass =

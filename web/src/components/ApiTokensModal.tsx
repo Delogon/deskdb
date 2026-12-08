@@ -15,6 +15,7 @@ import { useCopy } from '../lib/useCopy'
 import { Modal } from './Modal'
 import { ReauthPrompt } from './ReauthPrompt'
 import { useToast } from './Toast'
+import { buttonPrimary, inputCompact } from './ui/classes'
 
 type Capability = TokenGrant['capabilities'] extends Array<infer C> | null ? C : never
 /** The capabilities a person chooses; read is always on. */
@@ -32,10 +33,8 @@ const EMPTY: Choice = { mode: 'none', bases: [], caps: [] }
 
 const EXPIRY_DAYS = [7, 30, 90, 365] as const
 
-const inputClass =
-  'w-full rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2.5 py-1.5 text-sm'
-const buttonClass =
-  'inline-flex items-center gap-1.5 rounded-md bg-[var(--db-accent)] px-3 py-1.5 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
+const inputClass = inputCompact
+const buttonClass = buttonPrimary
 
 function expiryLabel(days: number, t: Messages) {
   return days === 365 ? t.apiTokenYear : fill(t.apiTokenDays, { n: days })

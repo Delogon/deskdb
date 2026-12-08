@@ -6,9 +6,9 @@ import { useI18n } from '../lib/i18n'
 import { usePermissions } from '../lib/permissions'
 import { Modal } from './Modal'
 import { useToast } from './Toast'
+import { buttonPrimary } from './ui/classes'
 
-const buttonClass =
-  'inline-flex items-center gap-1.5 rounded-md bg-[var(--db-accent)] px-3 py-1.5 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
+const buttonClass = buttonPrimary
 
 function zoneNames(): string[] {
   try {

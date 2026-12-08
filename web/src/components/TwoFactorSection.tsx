@@ -16,9 +16,9 @@ import { fill, useI18n } from '../lib/i18n'
 import { passkeyCancelled, passkeysSupported } from '../lib/webauthn'
 import { ReauthPrompt } from './ReauthPrompt'
 import { useToast } from './Toast'
+import { inputCompact } from './ui/classes'
 
-const inputClass =
-  'w-full rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2.5 py-1.5 text-sm'
+const inputClass = inputCompact
 const buttonClass =
   'inline-flex items-center gap-1.5 rounded-md bg-[var(--db-accent)] px-3 py-1.5 text-xs font-medium text-[var(--db-accent-text)] transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
 const quietClass =
