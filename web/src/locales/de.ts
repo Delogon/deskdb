@@ -2991,4 +2991,5 @@ export const de: Messages = {
   notFoundTitle: 'Seite nicht gefunden',
   notFoundBody: 'Die gewünschte Seite existiert nicht oder wurde verschoben.',
   notFoundHome: 'Zur Startseite',
+  chartPreview: 'Diagrammvorschau',
 }

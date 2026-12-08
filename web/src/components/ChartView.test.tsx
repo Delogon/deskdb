@@ -185,10 +185,31 @@ describe('ChartView', () => {
     fireEvent.change(screen.getByLabelText('Horizontal axis (x)'), { target: { value: 'kind' } })
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
     expect(onConfigChange).toHaveBeenCalledWith({
-      type: 'line',
+      type: 'bar',
       x: { fieldId: 'kind' },
       y: [{ operator: 'count' }],
     })
+  })
+
+  it('previews a new chart from the unsaved settings, with a line for dates and bars for a category', async () => {
+    const { onConfigChange } = renderChart(undefined)
+    // The first valid settings (the date field) already draw a chart.
+    expect(await screen.findByTestId('chart-summary')).toBeTruthy()
+    expect((screen.getByLabelText('Chart type') as HTMLSelectElement).value).toBe('line')
+    fireEvent.change(screen.getByLabelText('Horizontal axis (x)'), { target: { value: 'kind' } })
+    expect((screen.getByLabelText('Chart type') as HTMLSelectElement).value).toBe('bar')
+    await waitFor(() => {
+      const last = sdk.aggregateRecords.mock.calls.at(-1)?.[0]?.body
+      expect(last?.groupBy?.[0]).toMatchObject({ fieldId: 'kind' })
+    })
+    expect(onConfigChange).not.toHaveBeenCalled()
+  })
+
+  it('keeps a chosen chart type when the x axis changes', () => {
+    renderChart(undefined)
+    fireEvent.change(screen.getByLabelText('Chart type'), { target: { value: 'area' } })
+    fireEvent.change(screen.getByLabelText('Horizontal axis (x)'), { target: { value: 'kind' } })
+    expect((screen.getByLabelText('Chart type') as HTMLSelectElement).value).toBe('area')
   })
 
   it('tells someone who may not edit that the chart is not set up', () => {

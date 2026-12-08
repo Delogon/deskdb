@@ -2919,6 +2919,7 @@ export const en = {
   notFoundTitle: 'Page not found',
   notFoundBody: 'The page you asked for does not exist or has moved.',
   notFoundHome: 'Go to the start page',
+  chartPreview: 'Chart preview',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

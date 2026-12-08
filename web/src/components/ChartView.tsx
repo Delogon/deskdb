@@ -49,7 +49,7 @@ export function ChartView({
   tableId,
   viewId,
   fields,
-  config,
+  config: savedConfig,
   locked,
   onConfigChange,
   filter,
@@ -63,17 +63,23 @@ export function ChartView({
     [fields],
   )
   const [editing, setEditing] = useState(false)
+  // The settings being edited, while they are valid: the chart follows them
+  // before they are saved.
+  const [draft, setDraft] = useState<ChartSettings | undefined>()
+  const settingUp = editing || (savedConfig === undefined && !locked)
+  const previewing = settingUp && draft !== undefined
+  const config = previewing ? draft : savedConfig
   const [asTable, setAsTable] = useState(false)
-  const [range, setRange] = useState<ChartRange | undefined>(config?.range)
+  const [range, setRange] = useState<ChartRange | undefined>(savedConfig?.range)
   const [focus, setFocus] = useState<Focus | undefined>()
-  const savedRange = useRef(config?.range)
+  const savedRange = useRef(savedConfig?.range)
   useEffect(() => {
     // A settings change saved by the editor replaces the viewer's range.
-    if (JSON.stringify(savedRange.current) !== JSON.stringify(config?.range)) {
-      savedRange.current = config?.range
-      setRange(config?.range)
+    if (JSON.stringify(savedRange.current) !== JSON.stringify(savedConfig?.range)) {
+      savedRange.current = savedConfig?.range
+      setRange(savedConfig?.range)
     }
-  }, [config?.range])
+  }, [savedConfig?.range])
 
   const x = axis.find((f) => f.id === config?.x?.fieldId)
   const dated = x ? isDateField(x) : false
@@ -98,7 +104,8 @@ export function ChartView({
   // "All" and an automatic bucket need the extent of the dates first.
   const wantAuto = dated && (!config?.x?.bucket || config.x.bucket === 'auto')
   const [now, setNow] = useState(() => new Date())
-  const window = dated ? rangeWindow(range, now) : undefined
+  const shownRange = previewing ? draft.range : range
+  const window = dated ? rangeWindow(shownRange, now) : undefined
   const extent = useQuery({
     ...aggregateOptions(tableId, {
       metrics: [
@@ -149,25 +156,34 @@ export function ChartView({
     [locale],
   )
 
-  if (editing || (config === undefined && !locked)) {
-    return (
-      <section aria-label={name} className="p-4">
-        <ChartSettingsForm
-          axis={axis}
-          initial={config}
-          onCancel={config ? () => setEditing(false) : undefined}
-          onSave={(next) => {
-            onConfigChange(next)
-            setEditing(false)
-          }}
-        />
-      </section>
-    )
-  }
-  if (config === undefined) {
+  const form = settingUp ? (
+    <section aria-label={name} className="p-4 pb-0">
+      <ChartSettingsForm
+        axis={axis}
+        initial={savedConfig}
+        onChange={setDraft}
+        onCancel={
+          savedConfig
+            ? () => {
+                setEditing(false)
+                setDraft(undefined)
+              }
+            : undefined
+        }
+        onSave={(next) => {
+          onConfigChange(next)
+          setEditing(false)
+          setDraft(undefined)
+        }}
+      />
+    </section>
+  ) : null
+  if (!settingUp && config === undefined) {
     return <p className="p-6 text-sm text-[var(--db-text-muted)]">{t.chartNotSetUp}</p>
   }
-  if (!visibleConfig || !x) {
+  if (config === undefined || !visibleConfig || !x) {
+    // While setting up, an incomplete form shows the form alone.
+    if (settingUp) return form
     return (
       <section aria-label={name} className="p-6 text-sm text-[var(--db-text-muted)]">
         <p role="status">{t.chartHiddenField}</p>
@@ -253,9 +269,12 @@ export function ChartView({
     setFocus(next)
   }
 
-  return (
-    <section aria-label={name} className="flex flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-center gap-2">
+  const chart = (
+    <section
+      aria-label={settingUp ? t.chartPreview : name}
+      className="flex flex-col gap-3 p-4"
+    >
+      <div className={`flex flex-wrap items-center gap-2 ${settingUp ? 'hidden' : ''}`}>
         {dated ? (
           <fieldset className="flex flex-wrap items-center gap-1">
             <legend className="sr-only">{t.chartRangeLabel}</legend>
@@ -422,6 +441,14 @@ export function ChartView({
         </>
       )}
     </section>
+  )
+  return settingUp ? (
+    <>
+      {form}
+      {chart}
+    </>
+  ) : (
+    chart
   )
 }
 
