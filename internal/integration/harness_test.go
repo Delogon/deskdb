@@ -154,7 +154,9 @@ func startWithKeys(t testing.TB, configure func(*kernel.Config), keys *secrets.K
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
+	poolsByURL.Store(ts.URL, pool)
 	t.Cleanup(func() {
+		poolsByURL.Delete(ts.URL)
 		cancel()
 		a.Close()
 		ts.Close()
@@ -220,6 +222,52 @@ func (r response) refused(status int, about string) {
 	}
 }
 
+// poolsByURL maps a test server's URL to its database pool, so that a client
+// built anywhere can describe the database when a request fails.
+var poolsByURL sync.Map
+
+// logDatabaseActivity logs the sessions of the server's database and the
+// locks they hold or wait for. A request that times out is most often stuck
+// behind a lock, and this names the session that holds it.
+func logDatabaseActivity(t testing.TB, base string) {
+	t.Helper()
+	p, ok := poolsByURL.Load(base)
+	if !ok {
+		return
+	}
+	pool := p.(*pgxpool.Pool)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	rows, err := pool.Query(ctx, `
+		SELECT a.pid, coalesce(a.state, ''), coalesce(a.wait_event_type || ':' || a.wait_event, ''),
+		       coalesce(now() - a.xact_start, '0'::interval)::text, pg_blocking_pids(a.pid)::text,
+		       coalesce(a.application_name, ''), left(coalesce(a.query, ''), 300),
+		       coalesce((SELECT string_agg(l.mode || CASE WHEN l.granted THEN '' ELSE ' (waiting)' END
+		                 || ' on ' || coalesce(l.relation::regclass::text, l.locktype), ', ')
+		                 FROM pg_locks l WHERE l.pid = a.pid AND l.locktype IN ('relation', 'advisory', 'transactionid')), '')
+		FROM pg_stat_activity a
+		WHERE a.datname = current_database() AND a.pid <> pg_backend_pid()
+		ORDER BY a.xact_start NULLS LAST`)
+	if err != nil {
+		t.Logf("database activity: %v", err)
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var pid int
+		var state, wait, age, blockedBy, app, query, locks string
+		if err := rows.Scan(&pid, &state, &wait, &age, &blockedBy, &app, &query, &locks); err != nil {
+			t.Logf("database activity: %v", err)
+			return
+		}
+		t.Logf("pid %d %s wait=%s xact=%s blocked by %s app=%q locks=[%s] query=%q",
+			pid, state, wait, age, blockedBy, app, locks, query)
+	}
+	if err := rows.Err(); err != nil {
+		t.Logf("database activity: %v", err)
+	}
+}
+
 // client is one browser: it keeps the cookies it is given.
 type client struct {
 	t    testing.TB
@@ -267,6 +315,7 @@ func (c *client) sendWith(method, path string, body any, headers http.Header) re
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
+		logDatabaseActivity(c.t, c.base)
 		c.t.Fatalf("%s %s: %v", method, path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()

@@ -146,6 +146,22 @@ func (e *Engine) lockTables(ctx context.Context, tx pgx.Tx, schemas, deskdb []st
 	if err := db.SetLocalTimeouts(ctx, tx, db.KeepTimeout, timeout); err != nil {
 		return nil, fmt.Errorf("backup: set lock timeout: %w", err)
 	}
+	// Schema changes of the bases wait before they ask for a table lock, so
+	// that pg_dump's locks do not queue behind them (db.ShareBaseSchemas).
+	baseRows, err := tx.Query(ctx, `SELECT id FROM deskdb.bases WHERE schema_name = ANY($1)`, schemas)
+	if err != nil {
+		return nil, fmt.Errorf("backup: list bases to lock: %w", err)
+	}
+	bases, err := pgx.CollectRows(baseRows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, fmt.Errorf("backup: list bases to lock: %w", err)
+	}
+	if err := db.ShareBaseSchemas(ctx, tx, bases); err != nil {
+		if db.IsLockTimeout(err) {
+			return nil, fmt.Errorf("backup: a schema change holds a base the backup needs; it waited %s, try again later: %w", timeout, err)
+		}
+		return nil, fmt.Errorf("backup: lock the schemas of the bases: %w", err)
+	}
 	if _, err := tx.Exec(ctx, "LOCK TABLE "+strings.Join(names, ", ")+" IN ACCESS SHARE MODE"); err != nil {
 		if db.IsLockTimeout(err) {
 			return nil, fmt.Errorf("backup: a schema change holds a table the backup needs; it waited %s, try again later: %w", timeout, err)
