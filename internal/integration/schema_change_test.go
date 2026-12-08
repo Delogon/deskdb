@@ -1,11 +1,15 @@
 package integration
 
 import (
+	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/cli"
 )
 
 // P4: a table's schema changes in one transaction, through REST and MCP.
@@ -100,5 +104,57 @@ func TestSchemaChangeIsAllOrNothing(t *testing.T) {
 	}))
 	if len(res2["changed"].([]any)) != 2 {
 		t.Errorf("swap: %v", res2)
+	}
+}
+
+// schema apply sends the new fields of an existing table as one batch: a
+// refused field leaves the table as it was and every step of it is listed.
+func TestCLISchemaApplySendsOneBatchPerTable(t *testing.T) {
+	s := start(t)
+	ada, ws := s.admin()
+	dst := createBase(ada, ws.ID, "Dst")
+	tasks := createTable(ada, dst.ID, "Tasks")
+	e := s.cli(t, cliToken(t, ada, accessWrite, ws.ID))
+	path := filepath.Join(t.TempDir(), "dst.json")
+	e.run("schema", "pull", "Dst", "-o", path).ok(t)
+	var file cli.SchemaFile
+	raw, _ := os.ReadFile(path)
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	write := func(fields ...cli.SchemaField) {
+		t.Helper()
+		f := file
+		f.Tables = append([]cli.SchemaTable(nil), file.Tables...)
+		for i := range f.Tables {
+			if f.Tables[i].Name == "Tasks" {
+				f.Tables[i].Fields = append(append([]cli.SchemaField(nil), f.Tables[i].Fields...), fields...)
+			}
+		}
+		data, _ := json.Marshal(f)
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write(cli.SchemaField{Name: "Good", Type: "text"},
+		cli.SchemaField{Name: "Bad", Type: "formula", Options: map[string]any{"formula": "{Nope} + 1"}})
+	r := e.run("schema", "apply", "Dst", path)
+	if r.code == 0 || !strings.Contains(r.stdout, "Refused by the server") ||
+		!strings.Contains(r.stdout, "+ field Tasks.Good") || !strings.Contains(r.stdout, "+ field Tasks.Bad") {
+		t.Fatalf("a refused batch: code %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if n := len(getTable(ada, tasks.ID).Fields); n != len(tasks.Fields) {
+		t.Fatalf("a refused batch added fields: %d, want %d", n, len(tasks.Fields))
+	}
+
+	write(cli.SchemaField{Name: "Good", Type: "text"}, cli.SchemaField{Name: "Count", Type: "number"})
+	r = e.run("schema", "apply", "Dst", path).ok(t)
+	if strings.Contains(r.stdout, "Refused") {
+		t.Fatalf("apply:\n%s", r.stdout)
+	}
+	got := getTable(ada, tasks.ID)
+	if len(got.Fields) != len(tasks.Fields)+2 || got.Fields[len(got.Fields)-2].Name != "Good" || got.Fields[len(got.Fields)-1].Name != "Count" {
+		t.Errorf("fields after apply: %+v", got.Fields)
 	}
 }
