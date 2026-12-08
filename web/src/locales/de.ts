@@ -1704,7 +1704,7 @@ export const de: Messages = {
   offsiteCopyFailed: 'Kopie nach {name} fehlgeschlagen: {error}',
   // Anmelde-Standards für Admins
   setupFactorTitle: 'Admin-Konto schützen',
-  setupFactorSubtitle: 'Schritt 2 von 3: ein zweiter Faktor',
+  setupFactorSubtitle: 'Ein zweiter Faktor',
   setupFactorIntro:
     'Administratoren melden sich mit einem zweiten Faktor an. Richten Sie eine Authenticator-App oder einen Passkey ein und sichern Sie dann die Wiederherstellungscodes: Sie werden nur einmal angezeigt.',
   setupFactorWaiting:
@@ -2982,4 +2982,43 @@ export const de: Messages = {
     'Tage, Wochen und Monate in Diagrammen und Summen nach Zeit beginnen und enden in dieser Zeitzone, sofern ein Diagramm oder eine Anfrage keine eigene nennt. Bereits gespeicherte Diagramme behalten ihre Zeitzone.',
   workspaceTimeZoneSaved: 'Zeitzone gespeichert',
   workspaceTimeZoneAdminsOnly: 'Nur ein Eigentümer oder Admin kann die Zeitzone ändern.',
+  // UX-A
+  kanbanMoveTo: 'Verschieben nach…',
+  // UX-B
+  workspaceMenu: 'Arbeitsbereich-Menü',
+  menu: 'Menü',
+  tablePicker: 'Tabellen dieser Basis',
+  // UX-C
+  baseCardActions: 'Aktionen für {name}',
+  baseActions: 'Mehr Aktionen der Base',
+  baseActionsShort: 'Mehr',
+  viewSettings: 'Ansichtseinstellungen',
+  viewMore: 'Weitere Aktionen der Werkzeugleiste',
+  // UX-D
+  alertsFailingCheck: 'Einrichtungsprüfung schlägt fehl: {name}',
+  alertsFailingChecks: 'Einrichtungsprüfung schlägt fehl: {name} und {count} weitere',
+  calendarNoRecordsShowing: 'Keine Einträge im {from}; angezeigt wird {to}',
+  calendarBackToToday: 'Zurück zu heute',
+  networkStartsFromFirst:
+    'Gezeigt wird das Netzwerk der ersten {count} Einträge der Ansicht. Fügen Sie einen Starteintrag hinzu, um den Start selbst zu wählen.',
+  networkNoRecords:
+    'Diese Tabelle hat noch keine Einträge, daher gibt es kein Netzwerk zu zeichnen.',
+  notFoundTitle: 'Seite nicht gefunden',
+  notFoundBody: 'Die gewünschte Seite existiert nicht oder wurde verschoben.',
+  notFoundHome: 'Zur Startseite',
+  chartPreview: 'Diagrammvorschau',
+  // UX-E
+  formChooseOption: 'Option wählen',
+  formRatingOption: '{value} von {max}',
+  formRatingClear: 'Bewertung löschen',
+  // UX-F
+  adminGroupOverview: 'Übersicht',
+  adminGroupPeople: 'Personen',
+  adminGroupData: 'Datensicherheit',
+  adminGroupAi: 'KI',
+  adminGroupSystem: 'System',
+  scShowDone: 'Bestanden oder übersprungen ({count})',
+  // UX-G
+  setupStepOf: 'Schritt {n} von 3',
+  setupPasswordRule: 'Mindestens {n} Zeichen.',
 }

@@ -5,7 +5,7 @@
 // API; the number of records below a closed branch comes from the traversal
 // API. A record is moved under another by dragging it, or with the "Move to"
 // dialog, which is the way for keyboard and screen reader.
-import { formatClipboardCell, type GridColumn } from '@deskdb/grid'
+import type { GridColumn } from '@deskdb/grid'
 import { ChevronDown, ChevronRight, GripVertical } from 'lucide-react'
 import { type DragEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'
@@ -15,6 +15,8 @@ import { fill, useI18n } from '../lib/i18n'
 import { primaryField } from '../lib/links'
 import { useLinkLabels } from '../lib/useLinks'
 import { ROOT, type TreeQuery, useTree } from '../lib/useTree'
+import { useCellRegistry } from '../pages/base/useCellRegistry'
+import { FieldValue, isEmptyValue } from './FieldValue'
 import { Modal } from './Modal'
 import { type FoundRecord, RecordFinder } from './RecordFinder'
 import type { ViewKindProps } from './viewKindProps'
@@ -137,6 +139,7 @@ function TreeBody({
   const canMove = canWrite && !locked && !hierarchy.readOnly
 
   // What linked records in the other columns are called.
+  const cellRegistry = useCellRegistry(tableId)
   const loaded = useMemo(() => Object.values(state.records), [state.records])
   const shownFields = useMemo(
     () => tableFields.filter((field) => shown.some((column) => column.id === field.id)),
@@ -531,7 +534,14 @@ function TreeBody({
                       key={column.id}
                       className="max-w-64 truncate px-2 py-1 text-[var(--db-text-muted)]"
                     >
-                      {formatClipboardCell(values[column.id], column, users)}
+                      {isEmptyValue(values[column.id]) ? null : (
+                        <FieldValue
+                          column={column}
+                          row={{ id: line.id, values }}
+                          users={users}
+                          registry={cellRegistry}
+                        />
+                      )}
                     </td>
                   ))}
                   {canMove ? (

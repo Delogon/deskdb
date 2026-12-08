@@ -5,6 +5,7 @@ import { AppShell } from '../components/AppShell'
 import type { PaletteCommand } from '../components/CommandPalette'
 import { ConnectAgentModal } from '../components/ConnectAgentModal'
 import { Modal } from '../components/Modal'
+import { OverflowMenu } from '../components/OverflowMenu'
 import { useToast } from '../components/Toast'
 import { describe as describeError } from '../lib/api/errors'
 import { forgetInvitation } from '../lib/api/invitations'
@@ -310,7 +311,7 @@ export function WorkspacePage() {
             {t.noMatchingBases}
           </div>
         ) : (
-          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-4">
             {filteredBases.map((base) => (
               <li
                 key={base.id}
@@ -329,7 +330,10 @@ export function WorkspacePage() {
                     {base.icon || base.name.slice(0, 2).toUpperCase()}
                   </span>
                   <div className="min-w-0">
-                    <h2 className="truncate text-sm font-semibold text-[var(--db-text)] group-hover:text-[var(--db-accent)]">
+                    <h2
+                      title={base.name}
+                      className="line-clamp-2 break-words text-sm font-semibold text-[var(--db-text)] group-hover:text-[var(--db-accent)]"
+                    >
                       {base.name}
                     </h2>
                     <p className="mt-0.5 text-xs text-[var(--db-text-muted)]">
@@ -340,42 +344,37 @@ export function WorkspacePage() {
                   </div>
                 </Link>
 
-                <button
-                  type="button"
-                  onClick={() => setConnectBase(base)}
-                  aria-label={fill(t.connectAgentBaseTitle, { name: base.name })}
-                  title={t.connectAgentEntry}
-                  className="ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-                >
-                  <Bot aria-hidden="true" className="h-3.5 w-3.5" />
-                </button>
-
-                {canEdit ? (
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    <button
-                      type="button"
-                      onClick={() => openEdit(base)}
-                      aria-label={`${t.rename} ${base.name}`}
-                      title={t.editBaseTitle}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-                    >
-                      <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        trashBase.mutate(base.id, {
-                          onSuccess: () => notify(t.baseTrashed, 'info'),
-                        })
-                      }
-                      aria-label={`${t.moveToTrash}: ${base.name}`}
-                      title={t.moveToTrash}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-danger-soft)] hover:text-[var(--db-danger)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-danger)]"
-                    >
-                      <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ) : null}
+                <OverflowMenu
+                  label={fill(t.baseCardActions, { name: base.name })}
+                  items={[
+                    {
+                      key: 'connect',
+                      label: t.connectAgentEntry,
+                      Icon: Bot,
+                      onSelect: () => setConnectBase(base),
+                    },
+                    ...(canEdit
+                      ? [
+                          {
+                            key: 'rename',
+                            label: t.editBaseTitle,
+                            Icon: Pencil,
+                            onSelect: () => openEdit(base),
+                          },
+                          {
+                            key: 'trash',
+                            label: t.moveToTrash,
+                            Icon: Trash2,
+                            danger: true,
+                            onSelect: () =>
+                              trashBase.mutate(base.id, {
+                                onSuccess: () => notify(t.baseTrashed, 'info'),
+                              }),
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
               </li>
             ))}
           </ul>

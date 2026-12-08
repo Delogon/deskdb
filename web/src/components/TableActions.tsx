@@ -1,11 +1,12 @@
-import { Clock, Copy, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, Clock, Copy, Pencil, Trash2 } from 'lucide-react'
+import { type FormEvent, useId, useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'
 import { useTableImpact } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
 import { ConvertTableDialog } from './ConvertTableDialog'
 import { DependencyImpact } from './DependencyImpact'
 import { Modal } from './Modal'
+import { OverflowMenu } from './OverflowMenu'
 import { RetentionDialog } from './RetentionDialog'
 import { NewSummaryDialog, SummaryStatusDialog } from './SummaryDialogs'
 
@@ -15,8 +16,6 @@ const control =
   'mt-1 block w-full rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2.5 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
 const choice =
   'flex cursor-pointer items-start gap-2 rounded-lg border border-[var(--db-border)] px-3 py-2 focus-within:outline-2 focus-within:outline-[var(--db-accent)]'
-const iconButton =
-  'inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-40'
 
 type Editor = { kind: 'rename' | 'duplicate' | 'trash' }
 
@@ -27,11 +26,6 @@ interface TableActionsProps {
   tableId: string
   /** The name of the table, as the dialogs show it. */
   name: string
-  /**
-   * "menu" is one button that lists the actions; "buttons" shows each action
-   * as a button of its own, for a page that lists tables.
-   */
-  layout: 'menu' | 'buttons'
   /** Disables the actions while another change to the tables is under way. */
   pending?: boolean
   onRename: (name: string) => Promise<void>
@@ -41,6 +35,9 @@ interface TableActionsProps {
   /** The base, and the table's storage kind, for retention and summaries. */
   baseId?: string
   storageKind?: string
+  /** Reorders the table; an action is left out when its callback is not given. */
+  onMoveUp?: () => void
+  onMoveDown?: () => void
 }
 
 /**
@@ -52,18 +49,16 @@ interface TableActionsProps {
 export function TableActions({
   tableId,
   name,
-  layout,
   pending = false,
   onRename,
   onDuplicate,
   onTrash,
   baseId,
   storageKind,
+  onMoveUp,
+  onMoveDown,
 }: TableActionsProps) {
   const { t } = useI18n()
-  const ref = useRef<HTMLDivElement>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
-  const [open, setOpen] = useState(false)
   const [editor, setEditor] = useState<Editor>()
   const [kindDialog, setKindDialog] = useState<TableKindDialog>()
   const [newName, setNewName] = useState('')
@@ -77,25 +72,6 @@ export function TableActions({
   const trashBlocked =
     editor?.kind === 'trash' && (!impact.isSuccess || impact.isFetching || impact.data.total > 0)
 
-  useEffect(() => {
-    if (!open) return
-    const dismissOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !ref.current?.contains(event.target)) setOpen(false)
-    }
-    const dismissOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpen(false)
-        trigger.current?.focus()
-      }
-    }
-    window.addEventListener('pointerdown', dismissOutside)
-    window.addEventListener('keydown', dismissOnEscape)
-    return () => {
-      window.removeEventListener('pointerdown', dismissOutside)
-      window.removeEventListener('keydown', dismissOnEscape)
-    }
-  }, [open])
-
   const start = (next: Editor) => {
     setError(undefined)
     setNewName(
@@ -107,7 +83,6 @@ export function TableActions({
     )
     setIncludeRecords(false)
     setEditor(next)
-    setOpen(false)
   }
 
   const save = async (event: FormEvent) => {
@@ -129,11 +104,14 @@ export function TableActions({
   }
 
   const openKindDialog = (kind: TableKindDialog) => {
-    setOpen(false)
     setKindDialog(kind)
   }
   const disabled = busy || pending
   const actions = [
+    ...(onMoveUp ? [{ label: t.tableMoveUp, Icon: ArrowUp, open: onMoveUp, danger: false }] : []),
+    ...(onMoveDown
+      ? [{ label: t.tableMoveDown, Icon: ArrowDown, open: onMoveDown, danger: false }]
+      : []),
     {
       label: t.tableRename,
       Icon: Pencil,
@@ -149,10 +127,7 @@ export function TableActions({
     {
       label: t.convertMenu,
       Icon: Clock,
-      open: () => {
-        setOpen(false)
-        setConverting(true)
-      },
+      open: () => setConverting(true),
       danger: false,
     },
     {
@@ -197,65 +172,18 @@ export function TableActions({
         : t.tableTrash
 
   return (
-    <div ref={ref} className="relative inline-flex items-center">
-      {layout === 'menu' ? (
-        <>
-          <button
-            ref={trigger}
-            type="button"
-            aria-expanded={open}
-            aria-haspopup="menu"
-            aria-label={fill(t.tableActions, { name })}
-            title={fill(t.tableActions, { name })}
-            onClick={() => setOpen(!open)}
-            disabled={disabled}
-            className={button}
-          >
-            <MoreHorizontal size={16} aria-hidden="true" />
-          </button>
-          {open ? (
-            <div
-              role="menu"
-              aria-label={fill(t.tableActions, { name })}
-              className="absolute top-full right-0 z-[60] mt-1.5 w-48 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-1.5 shadow-xl"
-            >
-              {actions.map(({ label, Icon, open: openEditor, danger }) => (
-                <button
-                  key={label}
-                  type="button"
-                  role="menuitem"
-                  className={`${button} w-full font-medium ${danger ? 'text-[var(--db-danger)]' : ''}`}
-                  onClick={openEditor}
-                  disabled={disabled}
-                >
-                  <Icon size={15} aria-hidden="true" />
-                  {label}
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </>
-      ) : (
-        <div className="flex items-center gap-0.5">
-          {actions.map(({ label, Icon, open: openEditor, danger }) => (
-            <button
-              key={label}
-              type="button"
-              aria-label={`${label}: ${name}`}
-              title={label}
-              onClick={openEditor}
-              disabled={disabled}
-              className={`${iconButton} ${
-                danger
-                  ? 'text-[var(--db-text-muted)] hover:bg-[var(--db-danger-soft)] hover:text-[var(--db-danger)]'
-                  : 'text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)]'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          ))}
-        </div>
-      )}
+    <div className="relative inline-flex items-center">
+      <OverflowMenu
+        label={fill(t.tableActions, { name })}
+        disabled={disabled}
+        items={actions.map(({ label, Icon, open: onSelect, danger }) => ({
+          key: label,
+          label,
+          Icon,
+          onSelect,
+          danger,
+        }))}
+      />
 
       {baseId ? (
         <>

@@ -5,9 +5,10 @@ import {
   getSelectOptions,
   parseClipboardCell,
 } from '@deskdb/grid'
+import { Flag, Flame, Heart, Star, ThumbsUp, X } from 'lucide-react'
 import { lazy, Suspense, useId, useState } from 'react'
 import { dateTimeLocal } from '../../lib/calendar'
-import { useI18n } from '../../lib/i18n'
+import { fill, useI18n } from '../../lib/i18n'
 import { control } from './styles'
 
 const RichTextEditor = lazy(() =>
@@ -55,6 +56,70 @@ export function writeValue(
     field.type === 'dateTime' && value ? new Date(value).toISOString() : value,
     field,
     users,
+  )
+}
+
+const ratingIcons = { star: Star, heart: Heart, thumbsUp: ThumbsUp, flag: Flag, flame: Flame }
+
+/** RatingInput is a row of icon buttons, as the grid shows a rating, with a way to clear it. */
+function RatingInput({
+  field,
+  label,
+  value,
+  describedBy,
+  invalid,
+  onChange,
+}: {
+  field: GridColumn
+  label: string
+  value: string
+  describedBy?: string
+  invalid?: boolean
+  onChange: (value: string) => void
+}) {
+  const { t } = useI18n()
+  const rawMax = typeof field.options?.max === 'number' ? Math.floor(field.options.max) : 5
+  const max = Math.max(1, Math.min(20, rawMax))
+  const rawIcon = field.options?.icon
+  const Icon =
+    typeof rawIcon === 'string' && rawIcon in ratingIcons
+      ? ratingIcons[rawIcon as keyof typeof ratingIcons]
+      : Star
+  const parsed = Number.parseInt(value, 10)
+  const current = Number.isFinite(parsed) ? parsed : 0
+  const size = 'inline-flex size-11 items-center justify-center rounded-md sm:size-8'
+  return (
+    <fieldset
+      aria-label={label}
+      aria-describedby={describedBy}
+      aria-invalid={invalid}
+      className="m-0 flex min-w-0 flex-wrap items-center gap-0.5 border-0 p-0"
+    >
+      {Array.from({ length: max }, (_, idx) => idx + 1).map((step) => (
+        <button
+          key={step}
+          type="button"
+          aria-pressed={step === current}
+          aria-label={fill(t.formRatingOption, { value: step, max })}
+          className={`${size} focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] ${
+            step <= current ? 'text-[var(--db-warning)]' : 'text-[var(--db-text-muted)]'
+          }`}
+          onClick={() => onChange(step === current ? '' : String(step))}
+        >
+          <Icon size={22} fill={step <= current ? 'currentColor' : 'none'} aria-hidden="true" />
+        </button>
+      ))}
+      {current > 0 ? (
+        <button
+          type="button"
+          aria-label={t.formRatingClear}
+          className={`${size} text-[var(--db-text-muted)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]`}
+          onClick={() => onChange('')}
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
+      ) : null}
+    </fieldset>
   )
 }
 
@@ -132,7 +197,16 @@ export function FormField({
           {help}
         </p>
       ) : null}
-      {field.type === 'attachment' ? (
+      {field.type === 'rating' ? (
+        <RatingInput
+          field={field}
+          label={label}
+          value={text}
+          describedBy={describedBy}
+          invalid={invalid}
+          onChange={onChange}
+        />
+      ) : field.type === 'attachment' ? (
         <input
           id={id}
           type="file"
@@ -160,7 +234,7 @@ export function FormField({
           required={required}
           onChange={(event) => onChange(event.target.value)}
         >
-          <option value="">{t.gridBulkEmpty}</option>
+          <option value="">{t.formChooseOption}</option>
           {options.map((option) => (
             <option key={option.id} value={option.id}>
               {option.name}

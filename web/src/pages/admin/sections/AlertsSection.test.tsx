@@ -12,7 +12,7 @@ import {
 } from '../../../lib/api/adminAlerts'
 import { I18nProvider } from '../../../lib/i18n'
 import { loadMessages } from '../../../locales'
-import { AlertsSection } from './AlertsSection'
+import { AlertsSection, AlertText } from './AlertsSection'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, params, ...rest }: { children: ReactNode; params?: { section: string } }) => (
@@ -161,5 +161,19 @@ describe('AlertsSection', () => {
         expect(de[key as keyof typeof de], key).not.toBe(en[key as keyof typeof en])
       }
     }
+  })
+})
+
+describe('AlertText', () => {
+  it('renders bullet lines as a list and code spans as code, without markup injection', () => {
+    const { container } = render(
+      <AlertText text={'Found 2:\n* Data checksums: `off`\n- <img src=x onerror=alert(1)>'} />,
+    )
+    expect(screen.getByText('Found 2:')).toBeTruthy()
+    expect(container.querySelectorAll('li')).toHaveLength(2)
+    expect(container.querySelector('code')?.textContent).toBe('off')
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.textContent).not.toContain('* ')
+    expect(container.textContent).toContain('<img src=x onerror=alert(1)>')
   })
 })

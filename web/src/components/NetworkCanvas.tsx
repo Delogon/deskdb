@@ -50,10 +50,41 @@ interface Link extends SimulationLinkDatum<Body> {
 }
 
 const RADIUS = 9
+const MIN_ZOOM = 0.1
+const MAX_FIT = 2
 const reduced = () =>
   typeof window !== 'undefined' &&
   typeof window.matchMedia === 'function' &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** The zoom and pan that put every body, with room for its label, inside a canvas of this size. */
+export function fitView(
+  bodies: Iterable<{ x?: number; y?: number }>,
+  width: number,
+  height: number,
+): { x: number; y: number; k: number } | undefined {
+  let minX = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxY = Number.NEGATIVE_INFINITY
+  for (const body of bodies) {
+    if (body.x === undefined || body.y === undefined) continue
+    minX = Math.min(minX, body.x)
+    maxX = Math.max(maxX, body.x)
+    minY = Math.min(minY, body.y)
+    maxY = Math.max(maxY, body.y)
+  }
+  if (!Number.isFinite(minX)) return undefined
+  const marginX = 90
+  const marginY = 40
+  const spanX = Math.max(maxX - minX, 1)
+  const spanY = Math.max(maxY - minY, 1)
+  const k = Math.min(
+    MAX_FIT,
+    Math.max(MIN_ZOOM, Math.min((width - 2 * marginX) / spanX, (height - 2 * marginY) / spanY)),
+  )
+  return { k, x: (-(minX + maxX) / 2) * k, y: (-(minY + maxY) / 2) * k }
+}
 
 function themeColor(element: Element, name: string, fallback: string): string {
   const value = getComputedStyle(element).getPropertyValue(name).trim()
@@ -77,6 +108,8 @@ export default function NetworkCanvas({
   const bodies = useRef(new Map<string, Body>())
   const links = useRef<Link[]>([])
   const view = useRef({ x: 0, y: 0, k: 1 })
+  // Once the person pans or zooms, the drawing stops fitting itself to the canvas.
+  const adjusted = useRef(false)
   const frame = useRef(0)
   const [focus, setFocus] = useState<string>()
   const byId = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes])
@@ -92,6 +125,17 @@ export default function NetworkCanvas({
     }
     return count
   }, [edges])
+
+  // Zoom and pan so that every node, with its label, fills the canvas.
+  const fit = useCallback(() => {
+    const el = canvas.current
+    if (!el || adjusted.current) return
+    const width = el.clientWidth
+    const height = el.clientHeight
+    if (!width || !height) return
+    const next = fitView(bodies.current.values(), width, height)
+    if (next) view.current = next
+  }, [])
 
   const draw = useCallback(() => {
     const el = canvas.current
@@ -124,7 +168,7 @@ export default function NetworkCanvas({
       ctx.lineWidth = (on ? 3 : 1) / k
       ctx.stroke()
     }
-    ctx.font = `${12 / k}px system-ui, sans-serif`
+    ctx.font = `${13 / k}px system-ui, sans-serif`
     ctx.textBaseline = 'top'
     ctx.textAlign = 'center'
     for (const node of nodes) {
@@ -195,19 +239,26 @@ export default function NetworkCanvas({
     if (reduced()) {
       simulation.stop()
       simulation.tick(300)
+      fit()
       draw()
       return () => {}
     }
     simulation.tick(Math.min(120, 20 + nodes.length / 4))
+    fit()
     simulation.on('tick', () => {
       cancelAnimationFrame(frame.current)
       frame.current = requestAnimationFrame(draw)
+    })
+    // Zoom to fit again once the layout has settled.
+    simulation.on('end', () => {
+      fit()
+      draw()
     })
     return () => {
       simulation.stop()
       cancelAnimationFrame(frame.current)
     }
-  }, [nodes, edges, draw])
+  }, [nodes, edges, draw, fit])
 
   useEffect(() => {
     draw()
@@ -216,10 +267,13 @@ export default function NetworkCanvas({
   useEffect(() => {
     const el = canvas.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => draw())
+    const observer = new ResizeObserver(() => {
+      fit()
+      draw()
+    })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [draw])
+  }, [draw, fit])
 
   const hit = (clientX: number, clientY: number): GraphNode | undefined => {
     const el = canvas.current
@@ -256,6 +310,7 @@ export default function NetworkCanvas({
     const dy = event.clientY - state.y
     if (Math.abs(dx) + Math.abs(dy) > 3) state.moved = true
     if (!state.moved) return
+    adjusted.current = true
     view.current.x += dx
     view.current.y += dy
     state.x = event.clientX
@@ -279,7 +334,8 @@ export default function NetworkCanvas({
   }
   const onWheel = (event: React.WheelEvent<HTMLCanvasElement>) => {
     const factor = event.deltaY < 0 ? 1.15 : 1 / 1.15
-    view.current.k = Math.min(4, Math.max(0.25, view.current.k * factor))
+    adjusted.current = true
+    view.current.k = Math.min(4, Math.max(MIN_ZOOM, view.current.k * factor))
     draw()
   }
 
@@ -318,11 +374,13 @@ export default function NetworkCanvas({
         break
       case '+':
       case '=':
+        adjusted.current = true
         view.current.k = Math.min(4, view.current.k * 1.2)
         draw()
         break
       case '-':
-        view.current.k = Math.max(0.25, view.current.k / 1.2)
+        adjusted.current = true
+        view.current.k = Math.max(MIN_ZOOM, view.current.k / 1.2)
         draw()
         break
       default:

@@ -19,8 +19,8 @@ needs to know besides the endpoints themselves.
 
 ## Authentication
 
-Create a **personal access token** in the web app: the key icon in the header
-opens *API tokens*. A token has
+Create a **personal access token** in the web app: the account menu (your initials in the header)
+has *API tokens*. A token has
 
 - a **name** that says what it is for,
 - an **expiry** of 1 to 366 days (the app offers 7, 30 and 90 days and a year),

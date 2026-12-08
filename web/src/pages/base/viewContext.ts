@@ -96,6 +96,10 @@ export interface ViewContext {
     layout: CalendarLayout
     focus: Date
     days: Date[]
+    /** Whether the person (or a jump) has chosen a month for this view. */
+    positioned: boolean
+    /** Set when the calendar moved by itself to a month that has records. */
+    jump?: { from: Date; to: Date }
     setFocus: (date: Date) => void
     moveRecord: (row: GridRow, days: number) => void
   }

@@ -56,6 +56,8 @@ export interface NetworkViewProps extends ViewKindProps<NetworkSettings> {
 }
 
 const COLOR_LOOKUPS = 100
+/** With no start record chosen and no filter, the network starts from this many of the view's records. */
+const DEFAULT_START = 5
 const control =
   'inline-flex min-h-8 items-center gap-1.5 rounded-md border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 text-xs font-medium hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-65'
 
@@ -111,8 +113,14 @@ export function NetworkView({
   const picked = config?.startRecordIds ?? []
   const filtered = Boolean(filter) || Boolean(search)
   const startSet = useQuery({
-    ...networkStartOptions({ tableId, filter, search, primaryId: primary?.id }),
-    enabled: picked.length === 0 && filtered,
+    ...networkStartOptions({
+      tableId,
+      filter,
+      search,
+      primaryId: primary?.id,
+      limit: filtered ? MAX_START : DEFAULT_START,
+    }),
+    enabled: picked.length === 0,
   })
   const starts = picked.length ? picked : (startSet.data?.ids ?? [])
 
@@ -407,7 +415,9 @@ export function NetworkView({
         ) : null}
         {picked.length === 0 && startSet.data?.more ? (
           <p className="py-1 text-[var(--db-text-muted)]">
-            {fill(t.networkStartCut, { count: MAX_START })}
+            {filtered
+              ? fill(t.networkStartCut, { count: MAX_START })
+              : fill(t.networkStartsFromFirst, { count: DEFAULT_START })}
           </p>
         ) : null}
         {walk.error ? (
@@ -419,7 +429,13 @@ export function NetworkView({
 
       {starts.length === 0 ? (
         <p className="p-6 text-sm text-[var(--db-text-muted)]">
-          {filtered && startSet.isSuccess ? t.networkNothingMatches : t.networkChooseStart}
+          {startSet.isPending
+            ? t.loading
+            : startSet.isSuccess
+              ? filtered
+                ? t.networkNothingMatches
+                : t.networkNoRecords
+              : t.networkChooseStart}
         </p>
       ) : walk.isPending || !table.data ? (
         <p role="status" className="p-6 text-sm text-[var(--db-text-muted)]">

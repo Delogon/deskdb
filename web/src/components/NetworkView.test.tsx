@@ -72,11 +72,19 @@ function item(name: string): HTMLElement {
 const shown = (name: string) => waitFor(() => item(name))
 
 describe('NetworkView', () => {
-  it('never starts from everything: it asks for a start record', async () => {
+  it('starts from the first records of the view when none is chosen, and says so', async () => {
     const fake = installFake(org)
     mount()
-    expect(await screen.findByText(/never starts from every record/)).toBeTruthy()
-    expect(fake.calls.traverse).toBe(0)
+    showList()
+    await shown('HQ')
+    expect(fake.calls.traverse).toBe(1)
+    expect(screen.getAllByRole('heading', { level: 3 })[0]?.textContent).toContain('Start')
+  })
+
+  it('says so when the table has no records', async () => {
+    installFake([])
+    mount()
+    expect(await screen.findByText(/no records yet/)).toBeTruthy()
   })
 
   it('starts from the chosen records and lists them by distance, with their links as text', async () => {

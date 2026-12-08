@@ -5,17 +5,91 @@ import {
   type GridUser,
   getSelectOptions,
 } from '@deskdb/grid'
-import { ChevronRight, Plus } from 'lucide-react'
-import { type DragEvent, type ReactNode, useMemo, useState } from 'react'
+import { ArrowRightLeft, ChevronRight, Plus } from 'lucide-react'
+import { type DragEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { fill, useI18n } from '../lib/i18n'
 import type { ScrollPosition } from '../lib/viewLocation'
 import { AttachmentCoverPicker } from './AttachmentField'
+import { FieldValue, isEmptyValue } from './FieldValue'
 import { ViewScroller } from './ViewScroller'
 
 const recordDataType = 'application/x-deskdb-kanban-record'
 const emptyStack = ''
 const control =
   'rounded-md border border-[var(--db-border)] bg-[var(--db-surface)] px-2 py-1.5 text-xs focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-65'
+
+interface MoveMenuProps {
+  title: string
+  lanes: readonly { id: string; name: string }[]
+  current: string
+  onMove: (value: string | null) => void
+}
+
+/** Moves a card to another stack without dragging: a button that lists the other stacks. */
+function MoveMenu({ title, lanes, current, onMove }: MoveMenuProps) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const dismissOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !ref.current?.contains(event.target)) setOpen(false)
+    }
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false)
+        trigger.current?.focus()
+      }
+    }
+    window.addEventListener('pointerdown', dismissOutside)
+    window.addEventListener('keydown', dismissOnEscape)
+    return () => {
+      window.removeEventListener('pointerdown', dismissOutside)
+      window.removeEventListener('keydown', dismissOnEscape)
+    }
+  }, [open])
+  return (
+    <div ref={ref} className="relative shrink-0">
+      <button
+        ref={trigger}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={fill(t.kanbanMoveCard, { name: title })}
+        title={t.kanbanMoveTo}
+        onClick={() => setOpen(!open)}
+        className="inline-flex size-8 items-center justify-center rounded-md text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] max-sm:size-11"
+      >
+        <ArrowRightLeft size={14} aria-hidden="true" />
+      </button>
+      {open ? (
+        <div
+          role="menu"
+          aria-label={t.kanbanMoveTo}
+          className="absolute right-0 z-30 mt-1 min-w-44 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-1 shadow-lg"
+        >
+          {lanes
+            .filter(({ id }) => id !== current)
+            .map((lane) => (
+              <button
+                key={lane.id}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false)
+                  onMove(lane.id || null)
+                }}
+                className="flex min-h-8 w-full items-center rounded-md px-2 text-left text-xs hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] max-sm:min-h-11"
+              >
+                <span className="truncate">{lane.name}</span>
+              </button>
+            ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
 
 interface KanbanViewProps {
   name: string
@@ -97,6 +171,10 @@ export function KanbanView({
     resetDrag()
   }
 
+  const shownLanes = lanes.filter(
+    ({ id }) => id !== emptyStack || (grouped.get(id)?.length ?? 0) > 0 || dragged !== undefined,
+  )
+
   if (!groupBy)
     return <p className="p-6 text-sm text-[var(--db-text-muted)]">{t.kanbanNeedsField}</p>
 
@@ -141,7 +219,7 @@ export function KanbanView({
         onLoadMore={onLoadMore}
       >
         <div className="flex min-w-max items-start gap-3 p-3">
-          {lanes.map((lane) => (
+          {shownLanes.map((lane) => (
             <section
               key={lane.id}
               aria-label={lane.name}
@@ -198,25 +276,34 @@ export function KanbanView({
                       }
                     >
                       {renderCover?.(row)}
-                      <button
-                        type="button"
-                        className="flex w-full items-center justify-between gap-2 rounded text-left font-semibold hover:text-[var(--db-accent)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
-                        onClick={() => onOpen(row.id)}
-                      >
-                        <span className="truncate">{title}</span>
-                        <ChevronRight
-                          size={14}
-                          className="shrink-0 text-[var(--db-text-muted)]"
-                          aria-hidden="true"
-                        />
-                      </button>
+                      <div className="flex items-center justify-between gap-1">
+                        <button
+                          type="button"
+                          className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded text-left font-semibold hover:text-[var(--db-accent)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+                          onClick={() => onOpen(row.id)}
+                        >
+                          <span className="truncate">{title}</span>
+                          <ChevronRight
+                            size={14}
+                            className="shrink-0 text-[var(--db-text-muted)]"
+                            aria-hidden="true"
+                          />
+                        </button>
+                        {!groupBy.readOnly ? (
+                          <MoveMenu
+                            title={title}
+                            lanes={lanes}
+                            current={lane.id}
+                            onMove={(value) => onMove(row.id, value)}
+                          />
+                        ) : null}
+                      </div>
                       <dl className="space-y-1">
-                        {cardFields.map((field) => {
-                          const value = formatClipboardCell(row.values[field.id], field, users)
-                          return value ? (
+                        {cardFields.map((field) =>
+                          isEmptyValue(row.values[field.id]) ? null : (
                             <div
                               key={field.id}
-                              className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-1 text-xs"
+                              className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-1 text-xs"
                             >
                               <dt
                                 className="truncate text-[var(--db-text-muted)]"
@@ -224,27 +311,13 @@ export function KanbanView({
                               >
                                 {field.name}
                               </dt>
-                              <dd className="truncate" title={value}>
-                                {value}
+                              <dd className="min-w-0">
+                                <FieldValue column={field} row={row} users={users} />
                               </dd>
                             </div>
-                          ) : null
-                        })}
+                          ),
+                        )}
                       </dl>
-                      {!groupBy.readOnly ? (
-                        <select
-                          aria-label={fill(t.kanbanMoveCard, { name: title })}
-                          className={`${control} w-full border-[var(--db-border-subtle)]`}
-                          value={lane.id}
-                          onChange={(event) => onMove(row.id, event.target.value || null)}
-                        >
-                          {lanes.map(({ id, name }) => (
-                            <option key={id} value={id}>
-                              {name}
-                            </option>
-                          ))}
-                        </select>
-                      ) : null}
                     </article>
                   )
                 })}

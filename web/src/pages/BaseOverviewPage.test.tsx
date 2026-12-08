@@ -7,10 +7,11 @@ import {
 } from '@tanstack/react-router'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BaseOverview, Table, View } from '../lib/api/generated'
 import * as queries from '../lib/api/queries'
 import { I18nProvider } from '../lib/i18n'
+import { cleanupMenus, openMenu } from '../test/menu'
 import { BaseOverviewPage } from './BaseOverviewPage'
 
 vi.mock('../components/AppShell', () => ({
@@ -228,11 +229,15 @@ describe('BaseOverviewPage', () => {
     expect(screen.getByText('1 views')).toBeTruthy()
   })
 
+  // A menu that is still closing would be found by the next test.
+  afterEach(cleanupMenus)
+
   it('renames a table through a dialog that starts from its current name', async () => {
     await renderOverview()
     const manage = vi.mocked(mocked.useManageTables(undefined).mutateAsync)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Rename table: Tasks' }))
+    openMenu('Actions for Tasks')
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename table' }))
     const dialog = await screen.findByRole('dialog')
     const input = within(dialog).getByLabelText('Table name') as HTMLInputElement
     expect(input.value).toBe('Tasks')
@@ -249,7 +254,8 @@ describe('BaseOverviewPage', () => {
     const router = await renderOverview()
     const manage = vi.mocked(mocked.useManageTables(undefined).mutateAsync)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Duplicate table: Notes' }))
+    openMenu('Actions for Notes')
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate table' }))
     const dialog = await screen.findByRole('dialog')
     expect((within(dialog).getByLabelText('Table name') as HTMLInputElement).value).toBe(
       'Notes copy',
@@ -282,7 +288,8 @@ describe('BaseOverviewPage', () => {
     const manage = vi.mocked(mocked.useManageTables(undefined).mutateAsync)
     manage.mockRejectedValueOnce(new Error('The name is already taken.'))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Duplicate table: Tasks' }))
+    openMenu('Actions for Tasks')
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate table' }))
     const dialog = await screen.findByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
 
@@ -302,7 +309,8 @@ describe('BaseOverviewPage', () => {
     await renderOverview()
     const manage = vi.mocked(mocked.useManageTables(undefined).mutateAsync)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Move table to trash: Notes' }))
+    openMenu('Actions for Notes')
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Move table to trash' }))
     const dialog = await screen.findByRole('dialog')
     expect(manage).not.toHaveBeenCalled()
     expect(within(dialog).getByText(/Move Notes to the trash\?/)).toBeTruthy()
@@ -315,14 +323,17 @@ describe('BaseOverviewPage', () => {
     await renderOverview()
     const manage = vi.mocked(mocked.useManageTables(undefined).mutateAsync)
 
-    const up = screen.getAllByRole('button', { name: 'Move table up' })
-    const down = screen.getAllByRole('button', { name: 'Move table down' })
-    expect(up[0]?.hasAttribute('disabled')).toBe(true)
-    expect(down[1]?.hasAttribute('disabled')).toBe(true)
-
-    fireEvent.click(down[0] as HTMLElement)
+    // The first table cannot move up, the last cannot move down.
+    openMenu('Actions for Tasks')
+    expect(screen.queryByRole('menuitem', { name: 'Move table up' })).toBeNull()
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Move table down' }))
     expect(manage).toHaveBeenCalledWith({ kind: 'reorder', ids: ['table-2', 'table-1'] })
-    fireEvent.click(up[1] as HTMLElement)
+
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    manage.mockClear()
+    openMenu('Actions for Notes')
+    expect(screen.queryByRole('menuitem', { name: 'Move table down' })).toBeNull()
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Move table up' }))
     expect(manage).toHaveBeenCalledWith({ kind: 'reorder', ids: ['table-2', 'table-1'] })
   })
 
@@ -338,18 +349,25 @@ describe('BaseOverviewPage', () => {
     expect(purge).toHaveBeenCalledWith('trash-1', expect.anything())
   })
 
-  it('exports the base as a template, with or without its records', async () => {
+  it('exports the base as a template from the base actions menu', async () => {
     await renderOverview()
     const exportTemplate = vi.mocked(mocked.useExportTemplate().mutateAsync)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Export as template: Projects' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Export as template' }))
+    openMenu('More base actions')
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Export as template' }))
     await waitFor(() =>
       expect(exportTemplate).toHaveBeenCalledWith({ baseId: 'base-1', includeRecords: false }),
     )
+  })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Export as template: Projects' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Export as template with records' }))
+  it('exports the base as a template with its records', async () => {
+    await renderOverview()
+    const exportTemplate = vi.mocked(mocked.useExportTemplate().mutateAsync)
+
+    openMenu('More base actions')
+    fireEvent.click(
+      await screen.findByRole('menuitem', { name: 'Export as template with records' }),
+    )
     await waitFor(() =>
       expect(exportTemplate).toHaveBeenCalledWith({ baseId: 'base-1', includeRecords: true }),
     )
