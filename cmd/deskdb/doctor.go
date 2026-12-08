@@ -11,6 +11,7 @@ import (
 	"github.com/Delogon/deskdb/internal/app"
 	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/mcp"
 	"github.com/Delogon/deskdb/internal/pitr" // M5-S12
 	"github.com/Delogon/deskdb/internal/scorecard"
 	"github.com/Delogon/deskdb/internal/settings"
@@ -47,6 +48,7 @@ func doctor(ctx context.Context, environ []string, stdout io.Writer) error {
 	admin.DefineScorecard(store)
 	destinations.DefineSettings(store)
 	pitr.DefineSettings(store) // M5-S12
+	mcp.DefineSettings(store, cfg.Profile)
 
 	rows := app.NewScorecard().Evaluate(ctx, &scorecard.CheckEnv{Pool: pool, Cfg: cfg, Settings: store, Version: version})
 	_, _ = fmt.Fprint(stdout, scorecard.Text(rows))
