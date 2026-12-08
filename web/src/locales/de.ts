@@ -3007,4 +3007,8 @@ export const de: Messages = {
   notFoundBody: 'Die gewünschte Seite existiert nicht oder wurde verschoben.',
   notFoundHome: 'Zur Startseite',
   chartPreview: 'Diagrammvorschau',
+  // UX-E
+  formChooseOption: 'Option wählen',
+  formRatingOption: '{value} von {max}',
+  formRatingClear: 'Bewertung löschen',
 }

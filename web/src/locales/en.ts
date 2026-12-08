@@ -2934,6 +2934,10 @@ export const en = {
   notFoundBody: 'The page you asked for does not exist or has moved.',
   notFoundHome: 'Go to the start page',
   chartPreview: 'Chart preview',
+  // UX-E
+  formChooseOption: 'Choose an option',
+  formRatingOption: '{value} of {max}',
+  formRatingClear: 'Clear rating',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

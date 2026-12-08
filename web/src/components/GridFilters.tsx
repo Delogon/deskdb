@@ -1,6 +1,6 @@
 import { type GridUser, getSelectOptions, parseClipboardCell } from '@deskdb/grid'
 import { Plus, X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Field, Filter } from '../lib/api/generated'
 import { useRecord, useTable } from '../lib/api/queries'
 import { valueTypeOf } from '../lib/fieldTypes'
@@ -101,7 +101,8 @@ function toFilter(
 
 function defaultOperator(field: Field | undefined): string {
   const options = operatorsFor(field)
-  return options.includes('contains') ? 'contains' : (options[0] ?? '')
+  if (options.includes('contains')) return 'contains'
+  return options.find((op) => !withoutValue(op)) ?? options[0] ?? ''
 }
 
 function updateNode(root: Group, id: string, change: (node: Node) => Node | null): Group {
@@ -256,6 +257,19 @@ function rootOf(filter: Filter | undefined): Group {
     : { id: crypto.randomUUID(), kind: 'group', operator: 'and', children: saved ? [saved] : [] }
 }
 
+/** A blank first row, so an empty filter opens with something to fill in. It is
+ *  only local state: toFilter drops a condition without a value, so it never
+ *  reaches the saved filter. */
+function blankCondition(first: Field | undefined): Condition {
+  return {
+    id: crypto.randomUUID(),
+    kind: 'condition',
+    fieldId: first?.id ?? '',
+    operator: defaultOperator(first),
+    value: '',
+  }
+}
+
 interface GridFiltersProps {
   fields: readonly Field[]
   filter?: Filter
@@ -267,8 +281,21 @@ interface GridFiltersProps {
 
 export function GridFilters({ fields, filter, users, aiTableId, onChange }: GridFiltersProps) {
   const { t } = useI18n()
-  const [root, setRoot] = useState<Group>(() => rootOf(filter))
   const available = fields.filter((field) => field.filterOperators?.length)
+  const [root, setRoot] = useState<Group>(() => {
+    const initial = rootOf(filter)
+    return initial.children.length || !available[0]
+      ? initial
+      : { ...initial, children: [blankCondition(available[0])] }
+  })
+  const firstConditionId = root.children.find((node) => node.kind === 'condition')?.id
+  const container = useRef<HTMLDivElement>(null)
+  const seeded = useRef(!filter && available.length > 0)
+  useEffect(() => {
+    if (!seeded.current) return
+    seeded.current = false
+    container.current?.querySelector<HTMLElement>('[data-filter-first]')?.focus()
+  }, [])
   const change = (id: string, operation: (node: Node) => Node | null) => {
     const next = updateNode(root, id, operation)
     setRoot(next)
@@ -328,6 +355,7 @@ export function GridFilters({ fields, filter, users, aiTableId, onChange }: Grid
           >
             <select
               aria-label={t.fieldName}
+              data-filter-first={node.id === firstConditionId ? '' : undefined}
               className={control}
               value={node.fieldId}
               onChange={(e) => {
@@ -422,7 +450,7 @@ export function GridFilters({ fields, filter, users, aiTableId, onChange }: Grid
   )
 
   return (
-    <div className="space-y-3">
+    <div ref={container} className="space-y-3">
       {aiTableId ? (
         <AiFilterSuggest
           tableId={aiTableId}
