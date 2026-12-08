@@ -2,11 +2,14 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
 
+	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/tables"
 )
 
@@ -60,6 +63,14 @@ type changeFieldsAnswer struct {
 	Note    string         `json:"note"`
 }
 
+// pendingChange is one entry of 'change' with its field found.
+type pendingChange struct {
+	field       tables.Field
+	newName     *string
+	description *string
+	hierarchy   bool
+}
+
 func changeFields(ctx context.Context, env *Env, in changeFieldsInput) (Result, error) {
 	if err := needTable(in.Table); err != nil {
 		return Result{}, err
@@ -79,19 +90,10 @@ func changeFields(ctx context.Context, env *Env, in changeFieldsInput) (Result, 
 		return Result{}, err
 	}
 
+	// Names become ids here; the tables service checks the names and applies
+	// the whole call in one transaction (P4).
 	probs := &problems{}
-	// The names the fields will have, to catch a clash before anything is written.
-	final := map[string]string{}
-	for _, f := range table.Fields {
-		final[strings.ToLower(f.Name)] = f.Name
-	}
-	type change struct {
-		field       tables.Field
-		newName     *string
-		description *string
-		hierarchy   bool
-	}
-	var changes []change
+	var changes []pendingChange
 	seen := map[uuid.UUID]int{}
 	for i, c := range in.Change {
 		where := at("change", i)
@@ -106,7 +108,7 @@ func changeFields(ctx context.Context, env *Env, in changeFieldsInput) (Result, 
 			continue
 		}
 		seen[f.ID] = i
-		ch := change{field: f, description: c.Description}
+		ch := pendingChange{field: f, description: c.Description}
 		if c.Hierarchy != nil { // M7-D18
 			if !*c.Hierarchy {
 				probs.add("%s: %s", where, hierarchyOff)
@@ -123,108 +125,137 @@ func changeFields(ctx context.Context, env *Env, in changeFieldsInput) (Result, 
 		}
 		changes = append(changes, ch)
 	}
-	// Free the old names first, so that two fields may swap names.
-	for _, ch := range changes {
-		if ch.newName != nil {
-			delete(final, strings.ToLower(ch.field.Name))
-		}
-	}
-	for _, ch := range changes {
-		if ch.newName == nil {
-			continue
-		}
-		key := strings.ToLower(*ch.newName)
-		if other, taken := final[key]; taken {
-			probs.add("The name '%s' for field '%s' is already used by the field '%s'.", *ch.newName, ch.field.Name, other)
-			continue
-		}
-		final[key] = *ch.newName
-	}
-	if rename != "" && !strings.EqualFold(rename, table.Name) {
-		list, err := env.Tables.List(ctx, env.Actor, base.ID)
-		if err != nil {
-			return Result{}, err
-		}
-		for _, t := range list {
-			if t.ID != table.ID && strings.EqualFold(t.Name, rename) {
-				probs.add("The base already has a table called '%s'.", t.Name)
-			}
-		}
-	}
-	// New fields are checked against the names left after the renames.
-	var kept []tables.Field
-	for _, name := range final {
-		kept = append(kept, tables.Field{Name: name})
-	}
 	var adds []tables.NewField
 	if len(in.AddFields) > 0 {
-		adds = env.newFields(ctx, base, kept, in.AddFields, table.Name, probs)
+		adds = env.newFields(ctx, base, nil, in.AddFields, table.Name, probs)
 	}
 	if probs.any() {
 		return Result{}, probs.asError("The change is not valid.")
 	}
 
-	out := changeFieldsAnswer{TableID: table.ID, Table: table.Name, Note: schemaNote}
-	failed := func(step string, err error) (Result, error) {
-		msg, ok := toolErrorText(err)
-		if !ok {
-			return Result{}, err
+	sc := tables.SchemaChange{Adds: adds}
+	if rename != "" {
+		sc.Rename = &rename
+	}
+	// sent[i] is the change behind sc.Changes[i]. A field that is already a
+	// hierarchy and has nothing else to change is not sent.
+	var sent []pendingChange
+	for _, ch := range changes {
+		upd := tables.FieldChanges{Name: ch.newName, Description: ch.description}
+		if ch.hierarchy { // M7-D18
+			options, err := hierarchyOptions(table, ch.field)
+			if err != nil {
+				msg, _ := toolErrorText(err)
+				return Result{}, UserErrorf("Marking the field '%s' as a hierarchy: %s Nothing was changed.", ch.field.Name, msg)
+			}
+			upd.Options = options
 		}
-		done := "Nothing was changed."
-		if out.Renamed != "" || len(out.Added) > 0 || len(out.Changed) > 0 {
-			done = fmt.Sprintf("Already done before this: %s. deskdb_describe_base shows the table as it is now.", doneSummary(out))
+		if upd.Name == nil && upd.Description == nil && upd.Options == nil {
+			continue
 		}
-		return Result{}, UserErrorf("%s: %s %s", step, msg, done)
+		sc.Changes = append(sc.Changes, tables.FieldUpdate{FieldID: ch.field.ID, FieldChanges: upd})
+		sent = append(sent, ch)
 	}
 
-	if rename != "" && rename != table.Name {
-		t, err := env.Tables.Rename(ctx, env.Actor, table.ID, rename)
-		if err != nil {
-			return failed("Renaming the table", err)
-		}
-		out.Renamed, out.Table = table.Name, t.Name
+	res, err := env.Tables.ChangeSchema(ctx, env.Actor, table.ID, sc)
+	if err != nil {
+		return Result{}, changeRefused(err, in, sent)
+	}
+	out := changeFieldsAnswer{TableID: table.ID, Table: res.Table.Name, Note: schemaNote}
+	if res.Table.Name != table.Name {
+		out.Renamed = table.Name
+	}
+	byID := map[uuid.UUID]string{}
+	for _, f := range res.Changed {
+		byID[f.ID] = f.Name
 	}
 	for _, ch := range changes {
-		if ch.hierarchy { // M7-D18
-			if err := env.markHierarchy(ctx, table, ch.field); err != nil {
-				return failed(fmt.Sprintf("Marking the field '%s' as a hierarchy", ch.field.Name), err)
-			}
-			if ch.newName == nil && ch.description == nil {
-				out.Changed = append(out.Changed, changedLine{ID: ch.field.ID, Name: ch.field.Name, Hierarchy: true})
-				continue
-			}
+		name, ok := byID[ch.field.ID]
+		if !ok {
+			name = ch.field.Name
 		}
-		upd := tables.FieldChanges{Name: ch.newName, Description: ch.description}
-		f, err := env.Tables.UpdateField(ctx, env.Actor, ch.field.ID, upd)
-		if err != nil {
-			return failed(fmt.Sprintf("Changing the field '%s'", ch.field.Name), err)
-		}
-		line := changedLine{ID: f.ID, Name: f.Name, Description: ch.description, Hierarchy: ch.hierarchy}
+		line := changedLine{ID: ch.field.ID, Name: name, Description: ch.description, Hierarchy: ch.hierarchy}
 		if ch.newName != nil {
 			line.Was = ch.field.Name
 		}
 		out.Changed = append(out.Changed, line)
 	}
-	for i, nf := range adds {
-		f, err := env.Tables.AddField(ctx, env.Actor, table.ID, nf)
-		if err != nil {
-			return failed(fmt.Sprintf("Adding the field '%s' (%s)", in.AddFields[i].Name, at("add_fields", i)), err)
-		}
+	for _, f := range res.Added {
 		out.Added = append(out.Added, createdField{ID: f.ID, Name: f.Name, Type: f.Type})
 	}
 	return Object(out), nil
 }
 
-func doneSummary(a changeFieldsAnswer) string {
-	var parts []string
-	if a.Renamed != "" {
-		parts = append(parts, "the table was renamed")
+// changeRefused words a refusal of the tables service the way agents read
+// it: every name clash as a problem, or the part of the call that was
+// refused. The call is one transaction, so nothing was changed.
+func changeRefused(err error, in changeFieldsInput, sent []pendingChange) error {
+	var clash *tables.SchemaClashError
+	if errors.As(err, &clash) {
+		probs := &problems{}
+		for _, c := range clash.Clashes {
+			switch {
+			case c.Part == tables.SchemaPartRename:
+				probs.add("The base already has a table called '%s'.", c.TakenBy)
+			case c.Part == tables.SchemaPartAdd && c.TakenByAdd >= 0:
+				probs.add("%s: the name '%s' is already used by %s.", at("fields", c.Index), in.AddFields[c.Index].Name, at("fields", c.TakenByAdd))
+			case c.Part == tables.SchemaPartAdd:
+				probs.add("%s: the table already has a field called '%s'.", at("fields", c.Index), in.AddFields[c.Index].Name)
+			default:
+				probs.add("The name '%s' for field '%s' is already used by the field '%s'.", c.Name, sent[c.Index].field.Name, c.TakenBy)
+			}
+		}
+		return probs.asError("The change is not valid.")
 	}
-	if n := len(a.Changed); n > 0 {
-		parts = append(parts, fmt.Sprintf("%d field(s) changed", n))
+	var step *tables.SchemaStepError
+	if !errors.As(err, &step) {
+		if msg, ok := toolErrorText(err); ok {
+			return UserErrorf("%s Nothing was changed.", msg)
+		}
+		return err
 	}
-	if n := len(a.Added); n > 0 {
-		parts = append(parts, fmt.Sprintf("%d field(s) added", n))
+	msg, ok := toolErrorText(step.Err)
+	if !ok {
+		return err
 	}
-	return strings.Join(parts, ", ")
+	what := "Renaming the table"
+	switch step.Part {
+	case tables.SchemaPartChange:
+		ch := sent[step.Index]
+		what = fmt.Sprintf("Changing the field '%s'", ch.field.Name)
+		if ch.hierarchy && ch.newName == nil && ch.description == nil {
+			what = fmt.Sprintf("Marking the field '%s' as a hierarchy", ch.field.Name)
+		}
+	case tables.SchemaPartAdd:
+		what = fmt.Sprintf("Adding the field '%s' (%s)", in.AddFields[step.Index].Name, at("add_fields", step.Index))
+	}
+	return UserErrorf("%s: %s Nothing was changed.", what, msg)
+}
+
+// hierarchyOptions are the options of a link field of the table to itself
+// with the hierarchy mark, or nil when it has it already. Only turning it on
+// is additive; the service checks that the links that exist hold one parent
+// each and form no loop.
+func hierarchyOptions(t tables.Table, f tables.Field) (json.RawMessage, error) {
+	if f.Type != fieldtypes.Link {
+		return nil, UserErrorf("'%s' is a %s field: only a link field of the table to itself can be a hierarchy. "+
+			"Add one with deskdb_change_fields: type link, link_to this table, hierarchy true.", f.Name, f.Type)
+	}
+	if fieldtypes.IsHierarchy(f.Options) {
+		return nil, nil
+	}
+	var o map[string]any
+	if err := json.Unmarshal(f.Options, &o); err != nil {
+		return nil, UserErrorf("The link field '%s' has options that cannot be read.", f.Name)
+	}
+	if target, _ := o["targetTableId"].(string); target != t.ID.String() {
+		return nil, UserErrorf("A hierarchy links a table to itself, but '%s' links to another table. "+
+			"Add a new link field with link_to '%s' and hierarchy true instead.", f.Name, t.Name)
+	}
+	o["hierarchy"] = true
+	raw, err := json.Marshal(o)
+	if err != nil {
+		return nil, err
+	}
+	return raw, nil
 }
