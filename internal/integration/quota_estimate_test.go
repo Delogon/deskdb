@@ -33,7 +33,10 @@ func TestWorkspaceRecordsEstimateLargeTables(t *testing.T) {
 	}
 	qualified := pgx.Identifier{schema, physical}.Sanitize()
 	s.exec(fmt.Sprintf(`INSERT INTO %s (id) SELECT gen_random_uuid() FROM generate_series(1, 20000)`, qualified))
-	s.exec(`ANALYZE ` + qualified)
+	// The inserting session reports its counts late and can double
+	// n_live_tup after a plain ANALYZE: wait until the statistics hold the
+	// rows the table has.
+	s.analyzeWhenReported(big.ID)
 
 	// A session that holds the large table locked makes any count wait; the
 	// estimate does not read the table.
