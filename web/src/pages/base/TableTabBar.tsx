@@ -1,17 +1,19 @@
-import { Link } from '@tanstack/react-router'
-import { Eye, Plus, Shield } from 'lucide-react'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { ChevronDown, Eye, Plus, Shield, Table2 } from 'lucide-react'
 import { useState } from 'react'
 import { PermissionsModal } from '../../components/PermissionsModal'
 import { PersonalDataModal } from '../../components/PersonalDataModal'
 import { PersonalHiddenNotice } from '../../components/PersonalHiddenNotice'
+import { ShellMenu } from '../../components/ShellMenu'
 import { SqlAccessButton } from '../../components/SqlAccess'
 import { TableActions } from '../../components/TableActions'
 import { TimeSeriesHint } from '../../components/TimeSeriesHint'
-import type { Base, Table, TableSummary } from '../../lib/api/queries'
+import { type Base, type Table, type TableSummary, useSession } from '../../lib/api/queries'
 import { useI18n } from '../../lib/i18n'
 import { initials } from '../../lib/initials'
 import type { Permissions } from '../../lib/permissions'
 import { selectColorFor } from '../../lib/selectColors'
+import { useMediaQuery } from '../../lib/useMediaQuery'
 
 const iconButton =
   'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
@@ -86,15 +88,24 @@ export function TableTabBar({
   const [permissionsOpen, setPermissionsOpen] = useState(false)
   const [personalOpen, setPersonalOpen] = useState(false)
   const canManageMembers = permissions.can('members.manage')
+  const isDesktop = useMediaQuery('(min-width: 768px)')
+  const navigate = useNavigate()
+  const { session } = useSession()
+  // The account is in the header already: the bar names only the other people here.
+  const others = presence.filter((user) => user.id !== session?.user.id)
+  const activeTable = (tables ?? []).find((tbl) => tbl.id === activeTableId)
   return (
-    <div className="flex h-10 shrink-0 items-stretch justify-between gap-3 border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3">
-      <nav aria-label={t.tables} className="flex min-w-0 items-stretch gap-0.5 overflow-x-auto">
+    <div className="flex min-h-10 shrink-0 flex-wrap items-stretch justify-between gap-x-3 border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3 md:h-10 md:flex-nowrap">
+      <nav
+        aria-label={t.tables}
+        className="flex min-w-0 items-stretch gap-0.5 max-md:flex-1 md:overflow-x-auto"
+      >
         {base ? (
           <Link
             to="/bases/$baseId"
             params={{ baseId }}
             title={t.baseOverviewTitle}
-            className="mr-2 flex shrink-0 items-center gap-2 rounded-md pr-2 border-r border-[var(--db-border-subtle)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+            className="mr-2 flex min-w-0 items-center max-md:py-1 md:shrink-0 gap-2 rounded-md pr-2 border-r border-[var(--db-border-subtle)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
           >
             <span
               aria-hidden="true"
@@ -103,13 +114,51 @@ export function TableTabBar({
             >
               {base.icon || base.name.slice(0, 1).toUpperCase()}
             </span>
-            <span className="max-w-36 truncate text-xs font-semibold text-[var(--db-text)]">
+            <span className="max-w-36 truncate text-xs font-semibold text-[var(--db-text)] max-md:max-w-none">
               {base.name}
             </span>
           </Link>
         ) : null}
 
-        {(tables ?? []).map((tbl) => {
+        {!isDesktop && (tables ?? []).length > 0 ? (
+          <div className="flex shrink-0 items-center">
+            <ShellMenu
+              align="start"
+              trigger={
+                <>
+                  <Table2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                  <span className="max-w-32 truncate">{activeTable?.name ?? t.tables}</span>
+                  <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                </>
+              }
+              triggerProps={{
+                'aria-label': `${t.tablePicker}${activeTable ? `: ${activeTable.name}` : ''}`,
+                className:
+                  'inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]',
+              }}
+              sections={[
+                {
+                  id: 'tables',
+                  label: t.tables,
+                  items: (tables ?? []).map((tbl) => ({
+                    id: tbl.id,
+                    label: tbl.name,
+                    radio: true,
+                    checked: tbl.id === activeTableId,
+                    onSelect: () => {
+                      void navigate({
+                        to: '/bases/$baseId/tables/$tableId',
+                        params: { baseId, tableId: tbl.id },
+                      })
+                    },
+                  })),
+                },
+              ]}
+            />
+          </div>
+        ) : null}
+
+        {(isDesktop ? (tables ?? []) : []).map((tbl) => {
           const active = tbl.id === activeTableId
           return (
             <Link
@@ -135,7 +184,7 @@ export function TableTabBar({
               onClick={onNewTable}
               aria-label={t.newTable}
               title={t.newTable}
-              className={iconButton}
+              className={`${iconButton} max-md:h-11 max-md:w-11`}
             >
               <Plus aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
@@ -143,7 +192,7 @@ export function TableTabBar({
         </div>
       </nav>
 
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 max-md:w-full max-md:pb-1 md:shrink-0 md:flex-nowrap">
         {permissions.readOnly ? (
           <span
             title={t.readOnlyHint}
@@ -211,7 +260,7 @@ export function TableTabBar({
             />
           </>
         ) : null}
-        <Presence users={presence} />
+        <Presence users={others} />
       </div>
     </div>
   )

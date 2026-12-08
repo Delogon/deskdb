@@ -2912,6 +2912,10 @@ export const en = {
   workspaceTimeZoneAdminsOnly: 'Only an owner or admin can change the time zone.',
   // UX-A
   kanbanMoveTo: 'Move to…',
+  // UX-B
+  workspaceMenu: 'Workspace menu',
+  menu: 'Menu',
+  tablePicker: 'Tables of this base',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

@@ -4,6 +4,7 @@ import { watchCspViolations } from './csp'
 import { verifyLinkedCalculations } from './linked-calculations'
 
 import { verifyPublicSharing } from './public-sharing'
+import { accountMenu } from './shell-menu'
 import { awayFromStepEdge, totpCode } from './totp'
 import { verifyPasskeys } from './two-factor'
 
@@ -128,7 +129,7 @@ test.describe
       await expect(page).toHaveURL(/\/$/)
       await expect(page.getByRole('heading', { name: 'Bases' })).toBeVisible()
 
-      await page.getByRole('button', { name: 'Sign out' }).click()
+      await accountMenu(page, 'Sign out')
       await expect(page).toHaveURL(/\/sign-in$/)
 
       await page.getByLabel('Email address').fill(ADMIN_EMAIL)
@@ -158,7 +159,7 @@ test.describe
       await page.getByRole('button', { name: 'Save', exact: true }).click()
       await expect(page.getByText('Saved.')).toBeVisible()
       await page.goto('/')
-      await page.getByRole('button', { name: /, Account$/ }).click()
+      await accountMenu(page, 'Account')
       const accountDialog = page.getByRole('dialog', { name: 'Account' })
       await accountDialog.getByRole('button', { name: 'Remove the authenticator app' }).click()
       await expect(accountDialog.getByRole('button', { name: 'Set up', exact: true })).toBeVisible()

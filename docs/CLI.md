@@ -15,8 +15,8 @@ on every request, which the server records as the channel `cli`.
 
 ## Configuration
 
-The client needs the address of the server and an API token (the key icon in
-the web app's header creates one; see [`API.md`](API.md#authentication)).
+The client needs the address of the server and an API token (**API tokens** in the
+account menu of the web app's header creates one; see [`API.md`](API.md#authentication)).
 
 - `DESKDB_URL` and `DESKDB_TOKEN`, or `DESKDB_TOKEN_FILE` (the path of a file
   that holds the token), set in the environment; or
@@ -62,7 +62,7 @@ deskdb login [--url ADDRESS] [--json]
 
 Saves the address of a DeskDB server and an API token as the profile of this
 user, then checks both and lists the bases the token reaches. Create the
-token in the web app (the key icon in the header).
+token in the web app (**API tokens** in the account menu of the header).
 
 The address comes from --url, DESKDB_URL, or a prompt. The token comes from
 DESKDB_TOKEN, from the file named by DESKDB_TOKEN_FILE, or from a prompt that
@@ -271,8 +271,8 @@ those of a direct connection. It is in `deskdb` and in `deskdb-cli`; the
 latter is the better choice on a laptop, since it holds no server.
 
 Before you start: an admin has switched MCP on in the instance settings, and
-you have an API token for the bases the agent should reach (the key icon in
-the web app's header; give it the capabilities the agent needs, read-only is
+you have an API token for the bases the agent should reach (**API tokens** in
+the web app's account menu; give it the capabilities the agent needs, read-only is
 the default).
 
 Claude Desktop, `claude_desktop_config.json`:

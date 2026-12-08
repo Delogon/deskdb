@@ -2984,4 +2984,8 @@ export const de: Messages = {
   workspaceTimeZoneAdminsOnly: 'Nur ein Eigentümer oder Admin kann die Zeitzone ändern.',
   // UX-A
   kanbanMoveTo: 'Verschieben nach…',
+  // UX-B
+  workspaceMenu: 'Arbeitsbereich-Menü',
+  menu: 'Menü',
+  tablePicker: 'Tabellen dieser Basis',
 }
