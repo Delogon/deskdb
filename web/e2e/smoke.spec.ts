@@ -1431,7 +1431,7 @@ test.describe
         // Back in the overview: move a table, rename one, and copy one.
         await baseChip.click()
         await expect(openLinks).toHaveText(['Table 1', 'History'])
-        await page.getByRole('button', { name: 'Actions for Table 1' }).click()
+        await page.getByRole('button', { name: 'Actions for History' }).click()
         await page.getByRole('menuitem', { name: 'Move table up' }).click()
         await expect(openLinks).toHaveText(['History', 'Table 1'])
 
