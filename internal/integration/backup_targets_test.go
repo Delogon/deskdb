@@ -202,12 +202,14 @@ func TestARunWritesToEveryTargetAndRecordsEachOutcome(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(sftpDir, failed.Name)); err == nil {
 		t.Fatal("a failed copy left an archive")
 	}
-	out := getAlerts(ada, "en")
-	if len(out.Open) != 1 || out.Open[0].Key != backupops.KeyOffsiteFailed || !strings.Contains(out.Open[0].Message, "Office SFTP") {
-		t.Fatalf("alerts: %+v", out.Open)
+	// Only the backup alerts count: the scorecard raises one of its own
+	// whenever its periodic run finds the test instance's setup lacking.
+	out := backupAlerts(getAlerts(ada, "en"))
+	if len(out) != 1 || out[0].Key != backupops.KeyOffsiteFailed || !strings.Contains(out[0].Message, "Office SFTP") {
+		t.Fatalf("alerts: %+v", out)
 	}
-	if de := getAlerts(ada, "de"); !strings.Contains(de.Open[0].Title, "Off-Site") {
-		t.Fatalf("German alert: %+v", de.Open)
+	if de := backupAlerts(getAlerts(ada, "de")); !strings.Contains(de[0].Title, "Off-Site") {
+		t.Fatalf("German alert: %+v", de)
 	}
 	ada.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
 	if got := scorecardRow(r, "backup_offsite"); got.Status != scorecard.StatusWarning || got.Code != "failing" {
@@ -225,8 +227,8 @@ func TestARunWritesToEveryTargetAndRecordsEachOutcome(t *testing.T) {
 		t.Fatal("the target is still enabled")
 	}
 	backupAndWait(t, s, ada)
-	if out := getAlerts(ada, "en"); len(out.Open) != 0 {
-		t.Fatalf("alerts after the target was disabled: %+v", out.Open)
+	if out := backupAlerts(getAlerts(ada, "en")); len(out) != 0 {
+		t.Fatalf("alerts after the target was disabled: %+v", out)
 	}
 	ada.send(http.MethodDelete, adminURL("backups", "targets", sftpT.ID.String()), nil).wantStatus(http.StatusNoContent)
 	if len(getBackups(ada).Targets) != 2 {
@@ -266,4 +268,15 @@ func TestAnOffsiteCopyClearsTheSameDiskWarning(t *testing.T) {
 	if got := scorecardRow(r, "backup_location"); got.Status != scorecard.StatusPass || got.Code != "same_disk_offsite" {
 		t.Fatalf("after a successful copy: %+v", got)
 	}
+}
+
+// backupAlerts are the open alerts that backups raise.
+func backupAlerts(o admin.AlertOverview) []admin.AlertView {
+	var out []admin.AlertView
+	for _, a := range o.Open {
+		if strings.HasPrefix(a.Key, "backup.") {
+			out = append(out, a)
+		}
+	}
+	return out
 }
