@@ -38,8 +38,8 @@ func changeFieldsTool() Tool {
 		Description: "Adds fields to an existing table, renames fields or the table itself, and sets field descriptions, in one call. " +
 			"Everything it does is additive or cosmetic: values already stored stay as they are, and nothing is removed. " +
 			"'add_fields' takes the same field properties as deskdb_create_table (name, type, choices, link_to and so on); " +
-			"'change' takes a field and its new_name and/or description, or hierarchy true to mark a link field of the table to itself as its tree (parent) field. The call is checked first and refused as a whole if " +
-			"anything in it is not valid; the answer lists the new fields with their ids. " + schemaNote +
+			"'change' takes a field and its new_name and/or description, or hierarchy true to mark a link field of the table to itself as its tree (parent) field. The call is checked first and applied in one step: it is refused as a whole if " +
+			"anything in it is not valid, and is never half done; the answer lists the new fields with their ids. " + schemaNote +
 			" Run deskdb_describe_base first to see the table's current fields.",
 		Group:  GroupSchema,
 		Denied: schemaDeniedMessage,
