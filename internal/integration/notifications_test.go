@@ -395,7 +395,8 @@ func TestDigestLeavesOutWhatTheRecipientLostAccessTo(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForDigests(t, f.s)
-	if n := f.s.count(`SELECT count(*) FROM deskdb.jobs WHERE kind = 'mail.send'`); n != 0 {
+	// Only digests count: an instance alert to the admins may be sent meanwhile.
+	if n := f.s.count(`SELECT count(*) FROM deskdb.jobs WHERE kind = 'mail.send' AND payload->>'template' = 'notifications'`); n != 0 {
 		t.Fatalf("%d e-mails were sent about a workspace the recipient left", n)
 	}
 	if n := f.s.count(`SELECT count(*) FROM deskdb.jobs WHERE kind = 'notifications.digest' AND state = 'skipped'`); n != 1 {
