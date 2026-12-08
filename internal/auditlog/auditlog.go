@@ -30,6 +30,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
+	kpage "github.com/Delogon/deskdb/internal/kernel/page"
 )
 
 // Bounds of one page and of one export.
@@ -227,18 +228,16 @@ func deref(s *string) string {
 // after the cursor.
 func (s *Service) List(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID, f Filter, limit int, cursor string) (api.AuditEventPage, error) {
 	page := api.AuditEventPage{Events: []api.AuditEvent{}}
-	if limit == 0 {
-		limit = defaultPage
-	}
-	if limit < 1 || limit > maxPage {
+	if limit < 0 || limit > maxPage {
 		return page, kernel.Invalid(fmt.Sprintf("Ask for between 1 and %d events at once.", maxPage))
 	}
+	limit = kpage.Limit(limit, defaultPage, maxPage)
 	if err := f.validate(); err != nil {
 		return page, err
 	}
 	var before *int64
 	if cursor != "" {
-		n, err := strconv.ParseInt(cursor, 10, 64)
+		n, err := kpage.Decode[int64](cursor)
 		if err != nil || n < 1 {
 			return page, kernel.Invalid("The cursor is not valid.")
 		}
@@ -256,7 +255,7 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, workspaceID uuid.U
 	var last int64
 	for rows.Next() {
 		if len(page.Events) == limit {
-			page.NextCursor = strconv.FormatInt(last, 10)
+			page.NextCursor = kpage.Encode(last)
 			break
 		}
 		e, id, err := scanEvent(rows)

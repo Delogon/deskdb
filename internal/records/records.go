@@ -25,6 +25,7 @@ import (
 	"github.com/Delogon/deskdb/internal/formulas"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
+	kpage "github.com/Delogon/deskdb/internal/kernel/page"
 	"github.com/Delogon/deskdb/internal/tables"
 )
 
@@ -211,19 +212,19 @@ func (s *Service) queryPageIn(ctx context.Context, tx pgx.Tx, t tables.Table, q 
 	var err error
 	t = t.WithReduced() // the fields a requester gets in a reduced form (M6-A20)
 	started := time.Now()
-	limit := q.Limit
-	switch {
-	case limit == 0:
-		limit = defaultPage
-	case limit < 0 || limit > maxPage:
+	if q.Limit < 0 || q.Limit > maxPage {
 		return api.RecordsPage{}, kernel.Invalid(fmt.Sprintf("A page holds between 1 and %d records.", maxPage))
 	}
+	limit := kpage.Limit(q.Limit, defaultPage, maxPage)
 
 	var cur *pageCursor
 	if q.Cursor != "" {
-		decoded, err := decodeCursor(q.Cursor)
+		decoded, err := kpage.Decode[pageCursor](q.Cursor)
 		if err != nil {
 			return api.RecordsPage{}, err
+		}
+		if decoded.ID == uuid.Nil {
+			return api.RecordsPage{}, kernel.Invalid("The cursor is not valid.")
 		}
 		cur = &decoded
 	}
@@ -257,9 +258,7 @@ func (s *Service) queryPageIn(ctx context.Context, tx pgx.Tx, t tables.Table, q 
 	}
 	if len(page.Records) > limit {
 		page.Records = page.Records[:limit]
-		if page.NextCursor, err = encodeCursor(keys[limit-1]); err != nil {
-			return api.RecordsPage{}, err
-		}
+		page.NextCursor = Cursor(keys[limit-1].K, keys[limit-1].ID)
 	}
 
 	s.recordShape(t.ID, q, started) // M7-D02

@@ -2,7 +2,6 @@ package bigdata
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +23,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/tables"
 )
 
@@ -594,19 +594,14 @@ func (e *env) deepCursor(ctx context.Context, j *tableJob, field string, asc boo
 	return encodeCursor(id.String(), key)
 }
 
-// encodeCursor writes a page cursor the way internal/records reads it: the
-// sort keys and the id of the record the page continues after. (records keeps
-// the format private; it is small enough that the harness repeats it here, in
-// one place.)
+// encodeCursor is the page cursor that continues after the record id, for
+// the sort keys of the record there (records owns the format).
 func encodeCursor(id string, keys ...json.RawMessage) (string, error) {
-	raw, err := json.Marshal(struct {
-		K  []json.RawMessage `json:"k"`
-		ID string            `json:"id"`
-	}{K: append([]json.RawMessage{}, keys...), ID: id})
+	uid, err := uuid.Parse(id)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("cursor id: %w", err)
 	}
-	return base64.RawURLEncoding.EncodeToString(raw), nil
+	return records.Cursor(append([]json.RawMessage{}, keys...), uid), nil
 }
 
 // group runs functions side by side, stops the rest at the first error and

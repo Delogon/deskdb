@@ -2,10 +2,8 @@ package webhooks
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,6 +13,7 @@ import (
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/kernel"
+	kpage "github.com/Delogon/deskdb/internal/kernel/page"
 )
 
 // deliveryPage is how many deliveries one page of the log holds.
@@ -54,7 +53,7 @@ func (s *Service) Deliveries(ctx context.Context, actor auth.Actor, webhookID uu
 	if len(items) > deliveryPage {
 		page.Items = items[:deliveryPage]
 		last := page.Items[deliveryPage-1]
-		page.Next = makeCursor(last.CreatedAt, last.ID)
+		page.Next = kpage.Encode(deliveryCursor{At: last.CreatedAt.UTC(), ID: last.ID})
 	}
 	if page.Items == nil {
 		page.Items = []api.WebhookDelivery{}
@@ -62,32 +61,21 @@ func (s *Service) Deliveries(ctx context.Context, actor auth.Actor, webhookID uu
 	return page, nil
 }
 
-func makeCursor(t time.Time, id uuid.UUID) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(t.UTC().Format(time.RFC3339Nano) + "|" + id.String()))
+// deliveryCursor continues the delivery log after the delivery at (At, ID).
+type deliveryCursor struct {
+	At time.Time `json:"t"`
+	ID uuid.UUID `json:"id"`
 }
 
 func parseCursor(s string) (*time.Time, uuid.UUID, error) {
 	if s == "" {
 		return nil, uuid.Nil, nil
 	}
-	bad := kernel.Invalid("The page cursor is not valid.")
-	raw, err := base64.RawURLEncoding.DecodeString(s)
+	c, err := kpage.Decode[deliveryCursor](s)
 	if err != nil {
-		return nil, uuid.Nil, bad
+		return nil, uuid.Nil, err
 	}
-	ts, idText, ok := strings.Cut(string(raw), "|")
-	if !ok {
-		return nil, uuid.Nil, bad
-	}
-	t, err := time.Parse(time.RFC3339Nano, ts)
-	if err != nil {
-		return nil, uuid.Nil, bad
-	}
-	id, err := uuid.Parse(idText)
-	if err != nil {
-		return nil, uuid.Nil, bad
-	}
-	return &t, id, nil
+	return &c.At, c.ID, nil
 }
 
 // Delivery returns one delivery with its body and attempts.
