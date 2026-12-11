@@ -72,7 +72,7 @@ func newAdvisorFixture(t *testing.T, rows int) *advisorFixture {
 	f.view = view
 	config := map[string]any{
 		"sorts":  []map[string]any{{"fieldId": f.amount.ID.String(), "direction": "desc"}},
-		"filter": map[string]any{"operator": "and", "args": []map[string]any{{"fieldId": f.customer.ID.String(), "operator": "eq", "value": "c42"}}},
+		"filter": map[string]any{"operator": "and", "args": []map[string]any{{"fieldId": f.customer.ID.String(), "operator": "eq", "value": "cust-42"}}},
 	}
 	admin.ok(http.MethodPatch, url("views", view.ID.String()), map[string]any{"config": config}, nil)
 	return f
@@ -86,7 +86,7 @@ func (f *advisorFixture) seed(rows int) {
 	f.s.t.Helper()
 	amount, customer, shipped := f.column[f.amount.ID], f.column[f.customer.ID], f.column[f.shipped.ID]
 	sql := fmt.Sprintf(`INSERT INTO %s (id, %s, %s, %s)
-		SELECT gen_random_uuid(), (i * 7919) %% 1000003, 'c' || (i %% 5000), DATE '2020-01-01' + (i %% 2000)
+		SELECT gen_random_uuid(), (i * 7919) %% 1000003, 'cust-' || (i %% 5000), DATE '2020-01-01' + (i %% 2000)
 		FROM generate_series(1, %d) AS i`, f.qualified(),
 		pgx.Identifier{amount}.Sanitize(), pgx.Identifier{customer}.Sanitize(), pgx.Identifier{shipped}.Sanitize(), rows)
 	if _, err := f.s.pool.Exec(context.Background(), sql); err != nil {
@@ -211,10 +211,10 @@ func TestAdvisorProposesBuildsAndTheListUsesTheIndex(t *testing.T) {
 
 	var before time.Duration
 	for range 25 {
-		d := f.list("c42")
+		d := f.list("cust-42")
 		before = max(before, d)
 	}
-	var coldPlan = f.plan(fmt.Sprintf(`SELECT id FROM %s WHERE %s = 'c42' ORDER BY (%s) DESC NULLS LAST, id ASC LIMIT 51`,
+	var coldPlan = f.plan(fmt.Sprintf(`SELECT id FROM %s WHERE %s = 'cust-42' ORDER BY (%s) DESC NULLS LAST, id ASC LIMIT 51`,
 		f.qualified(), pgx.Identifier{f.column[f.customer.ID]}.Sanitize(), pgx.Identifier{f.column[f.amount.ID]}.Sanitize()))
 	if strings.Contains(coldPlan, "di_") {
 		t.Fatalf("an index exists before the advisor built it:\n%s", coldPlan)
@@ -247,7 +247,7 @@ func TestAdvisorProposesBuildsAndTheListUsesTheIndex(t *testing.T) {
 		}
 	}
 	// Evidence is numbers and names: no value of a cell.
-	if raw, _ := json.Marshal(ev); strings.Contains(string(raw), "c42") {
+	if raw, _ := json.Marshal(ev); strings.Contains(string(raw), "cust-42") {
 		t.Errorf("evidence holds a value: %s", raw)
 	}
 
@@ -280,7 +280,7 @@ func TestAdvisorProposesBuildsAndTheListUsesTheIndex(t *testing.T) {
 	if _, err := f.s.pool.Exec(ctx, "ANALYZE "+f.qualified()); err != nil {
 		t.Fatal(err)
 	}
-	warmPlan := f.plan(fmt.Sprintf(`SELECT id FROM %s WHERE %s = 'c42' ORDER BY (%s) DESC NULLS LAST, id ASC LIMIT 51`,
+	warmPlan := f.plan(fmt.Sprintf(`SELECT id FROM %s WHERE %s = 'cust-42' ORDER BY (%s) DESC NULLS LAST, id ASC LIMIT 51`,
 		f.qualified(), pgx.Identifier{f.column[f.customer.ID]}.Sanitize(), pgx.Identifier{f.column[f.amount.ID]}.Sanitize()))
 	if !strings.Contains(warmPlan, x.Name) || strings.Contains(warmPlan, "Seq Scan") {
 		t.Errorf("the plan does not use %s:\n%s", x.Name, warmPlan)
@@ -290,7 +290,7 @@ func TestAdvisorProposesBuildsAndTheListUsesTheIndex(t *testing.T) {
 	// already shows that the index is used.
 	after := time.Duration(1<<63 - 1)
 	for range 5 {
-		after = min(after, f.list("c42"))
+		after = min(after, f.list("cust-42"))
 	}
 	t.Logf("slowest list before %v, fastest after %v", before, after)
 	if after >= before {
@@ -311,7 +311,7 @@ func TestAdvisorShapesHoldNoValueAndAreBounded(t *testing.T) {
 	if err := f.s.pool.QueryRow(ctx, `SELECT coalesce(string_agg(q::text, ' '), '') FROM deskdb.query_shapes q`).Scan(&dump); err != nil {
 		t.Fatal(err)
 	}
-	if dump == "" || strings.Contains(dump, "SECRET") || strings.Contains(dump, "c42") {
+	if dump == "" || strings.Contains(dump, "SECRET") || strings.Contains(dump, "cust-42") {
 		t.Fatalf("query_shapes = %q", dump)
 	}
 	var uses int64
@@ -556,7 +556,7 @@ func TestAdvisorAutoModeOffWaitsForAClick(t *testing.T) {
 	f := newAdvisorFixture(t, 200_000)
 	ctx := context.Background()
 	for range 25 {
-		f.list("c42")
+		f.list("cust-42")
 	}
 	if err := f.s.app.Settings.Update(ctx, userID(f.s, adminEmail), map[string]any{advisor.KeyAutoIndex: false}); err != nil {
 		t.Fatal(err)
