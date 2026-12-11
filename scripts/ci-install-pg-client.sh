@@ -19,6 +19,9 @@ sudo curl --fail --silent --show-error --location \
 codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
 echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $codename-pgdg main" |
 	sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+# The runner image also lists Microsoft's package repository, which these jobs do not use; when it
+# is down (403s from packages.microsoft.com), apt-get update fails the whole job. Drop it first.
+sudo rm -f /etc/apt/sources.list.d/microsoft*
 sudo apt-get update -qq
 sudo apt-get install -y -qq --no-install-recommends "postgresql-client-$major"
 
