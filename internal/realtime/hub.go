@@ -378,7 +378,7 @@ func (s *Service) revalidate(ctx context.Context) {
 			}
 		}
 		if decisions != nil {
-			s.closeIfRevoked(c, decisions)
+			s.closeIfRevoked(c, queried, decisions)
 		}
 		// A table that granular permissions hide from the user now
 		// (docs/PERMISSIONS.md) ends the connection that follows it.
@@ -400,13 +400,19 @@ func (s *Service) revalidate(ctx context.Context) {
 // requires two-factor authentication ends the connections of sessions that
 // were not signed in with it. A token's feeds are ended by the feed check
 // instead, which tells the client why (feed.go); closing the connection here as
-// well would race it.
-func (s *Service) closeIfRevoked(c *conn, decisions map[authz.Membership]authz.Decision) {
+// well would race it. Only the memberships that were queried are judged: a
+// subscription made while the queries ran has no answer yet (and was checked
+// when it arrived), so it waits for the next round.
+func (s *Service) closeIfRevoked(c *conn, queried map[authz.Membership]bool, decisions map[authz.Membership]authz.Decision) {
 	for _, workspaceID := range c.subs {
 		if workspaceID == uuid.Nil {
 			continue
 		}
-		d := decisions[authz.Membership{WorkspaceID: workspaceID, UserID: c.actor.UserID}]
+		pair := authz.Membership{WorkspaceID: workspaceID, UserID: c.actor.UserID}
+		if !queried[pair] {
+			continue
+		}
+		d := decisions[pair]
 		if !d.Member {
 			c.shutdown(websocket.StatusPolicyViolation, "Access was revoked.")
 			return
