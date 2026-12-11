@@ -33,8 +33,12 @@ allowBuilds:
 # (osv-scanner: GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh for cross-spawn;
 # GHSA-2883-xcg3-v3hh, GHSA-52cp-r559-cp3m, GHSA-5p4m-2wfm-xmqj for js-yaml).
 # Drop once openapi-ts depends on the fixed versions.
+# css-what: GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4, GHSA-9j36-46c5-8qff, via
+# svgo 4 -> css-select 6 in the documentation site (astro). Drop once svgo
+# depends on css-select 7 (which uses css-what 8).
 overrides:
   cross-spawn: ^7.1.2
+  css-what: ^8.1.0
   js-yaml: ^4.3.2
 
 # The documentation site (site/) does not process images with sharp, an
