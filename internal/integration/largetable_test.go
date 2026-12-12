@@ -84,7 +84,7 @@ func TestLargeTableCountKinds(t *testing.T) {
 		t.Fatalf("unfiltered count = %v %q, want an estimate near 30000", all.Total, all.CountKind)
 	}
 	// A filter that matches few records is counted exactly.
-	few := f.counted(f.filter(f.customer, "eq", "c42"))
+	few := f.counted(f.filter(f.customer, "eq", "cust-42"))
 	if few.CountKind != records.CountExact || few.Total == nil || *few.Total != 6 {
 		t.Fatalf("filtered count = %v %q, want 6 exact", few.Total, few.CountKind)
 	}
@@ -121,7 +121,7 @@ func TestSlowListAnswersWithARefusalThatNamesTheSortAndTheFilter(t *testing.T) {
 	f.s.app.Records.SetLargeMode(fuse{f.s.app.LargeTable, time.Millisecond})
 	body := map[string]any{
 		"limit": 50, "sorts": []map[string]any{{"fieldId": f.amount.ID.String(), "direction": "desc"}},
-		"filter": map[string]any{"operator": "and", "args": []any{f.filter(f.customer, "eq", "c42")}},
+		"filter": map[string]any{"operator": "and", "args": []any{f.filter(f.customer, "eq", "cust-42")}},
 	}
 	_, r := f.page(body)
 	r.wantStatus(http.StatusServiceUnavailable)
@@ -278,12 +278,12 @@ func TestBulkEditOverAFilterIsOneUndoableChange(t *testing.T) {
 	}
 
 	// A delete over a filter moves the matching records to the trash.
-	f.admin.ok(http.MethodPost, start, map[string]any{"kind": "delete", "filter": f.filter(f.customer, "eq", "c42")}, &job)
+	f.admin.ok(http.MethodPost, start, map[string]any{"kind": "delete", "filter": f.filter(f.customer, "eq", "cust-42")}, &job)
 	job = waitBulk(t, f.admin, f.table.ID, job.ID)
 	if job.State != "done" || job.Done == 0 || job.Done != job.Total {
 		t.Fatalf("the delete job: %+v", job)
 	}
-	if n := f.s.count(fmt.Sprintf(`SELECT count(*) FROM %s WHERE %s = 'c42'`, f.qualified(), pgx.Identifier{f.column[f.customer.ID]}.Sanitize())); n != 0 {
+	if n := f.s.count(fmt.Sprintf(`SELECT count(*) FROM %s WHERE %s = 'cust-42'`, f.qualified(), pgx.Identifier{f.column[f.customer.ID]}.Sanitize())); n != 0 {
 		t.Fatalf("%d records match after the delete", n)
 	}
 	// A filter that selects nothing starts nothing.
