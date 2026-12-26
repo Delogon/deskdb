@@ -193,7 +193,7 @@ RUN set -eu; \
 # pg_restore need the C library and a few shared libraries. It still runs as 65532, with nothing
 # writable but /data. The user entry for 65532 is there because libpq looks the user name up when
 # the connection URL names none, as distroless's nonroot user allowed.
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS runtime
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS runtime
 # Security fixes released for this Alpine release since the digest was pinned (busybox, OpenSSL).
 # The image scan in CI fails on fixable HIGH and CRITICAL findings.
 RUN apk upgrade --no-cache
