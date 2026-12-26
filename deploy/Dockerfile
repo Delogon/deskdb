@@ -5,7 +5,7 @@
 ARG BUILDPLATFORM=linux/amd64
 
 # Stage 1: build the static React single-page app.
-FROM --platform=$BUILDPLATFORM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS web-builder
+FROM --platform=$BUILDPLATFORM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS web-builder
 WORKDIR /src
 
 # pnpm comes from deploy/pnpm, whose package-lock.json pins it by hash. Keep its version in step
