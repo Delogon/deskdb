@@ -68,7 +68,7 @@ RUN ARCH="${TARGETARCH:-$(go env GOARCH)}" && \
 # which is what makes the all-in-one image and the image of `postgres-pgvector` below need no
 # manual step. The container is the single-purpose sandbox of one DeskDB, which is the case for
 # which PostgreSQL has trusted extensions; pgvector's install script runs no code of its own.
-FROM postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f AS pgvector
+FROM postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8 AS pgvector
 ARG PGVECTOR_VERSION=0.8.7
 ARG PGVECTOR_COMMIT=f37c13f
 RUN set -eu; \
@@ -88,13 +88,13 @@ RUN set -eu; \
 # deploy/compose.yml. Same user (uid 70), same data layout, so an existing database volume works
 # unchanged. Build it with `docker build -f deploy/Dockerfile --target postgres-pgvector -t
 # deskdb-postgres:19 .` and set `image: deskdb-postgres:19` on the postgres service.
-FROM postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f AS postgres-pgvector
+FROM postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8 AS postgres-pgvector
 COPY --from=pgvector /out/ /
 
 # Stage 3 (target "aio"): app and PostgreSQL 19 in one container, for home labs.
 # Build it with `--target aio`. The default target below is the app-only image.
 # No RUN instructions here (the pgvector stage above has them), so this stage itself needs no emulation.
-FROM postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f AS aio
+FROM postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8 AS aio
 COPY --from=go-builder /out/deskdb /usr/local/bin/deskdb.real
 # M7-D06: pgvector (search by meaning). DeskDB creates it in its own schema at the first start.
 COPY --from=pgvector /out/ /
@@ -151,7 +151,7 @@ ENTRYPOINT ["/usr/local/bin/deskdb-aio"]
 # The RUN steps run on the target platform, so a multi-arch build needs QEMU (release.yml has it).
 # The last lines prove the copy is complete by running both programs in a root that holds nothing
 # else but the C library, which is added for that check only and removed again.
-FROM postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f AS pgclient
+FROM postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8 AS pgclient
 # The Alpine release of this stage and of the runtime stage below must be the same, because the
 # libraries are linked against that release's musl. Bump both digests together; this check fails
 # the build when they drift apart.
