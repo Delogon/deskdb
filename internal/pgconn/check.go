@@ -218,16 +218,17 @@ func (m *Manager) checkLogin(ctx context.Context, conn *pgx.Conn, id uuid.UUID, 
 	switch {
 	case l.State == StateActive && !r.canLogin:
 		add("login", l.Role+" was switched off outside DeskDB")
-	case l.State != StateActive && l.State != StatePending && r.canLogin:
-		// Between a request and its job this is normal.
+	case l.State != StateActive && l.State != StatePending:
+		// Between a request and its job a login that is still open is normal.
 		waiting, err := m.hasJob(ctx, conn, id)
 		if err != nil {
 			return err
 		}
-		if l.State == StateDisabled && !waiting {
+		if l.State == StateDisabled && r.canLogin && !waiting {
 			add("login", l.Role+" is disabled but could log in")
 		} else if err := m.shut(ctx, conn, l.Role, r); err != nil {
-			return err
+			// A finding below says more than this error, such as SUPERUSER.
+			m.log.Warn("pgconn: a login could not be closed", "role", l.Role, "err", err)
 		}
 	}
 	if l.Kind == KindRead && l.State == StateActive {

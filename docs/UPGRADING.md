@@ -104,6 +104,10 @@ From this release `deskdb serve` does not hold the owner role's URL and **refuse
 - **Own setups** (another supervisor, Kubernetes): run `deskdb maintain` next to the server, with `DESKDB_OWNER_DATABASE_URL`, the runtime role's `DESKDB_DATABASE_URL` (the restore drill restores archives as that role) and the server's other settings (the secret key, `DESKDB_AUDIT_RETENTION`, `DESKDB_BACKUP_*`, `DESKDB_DATA_DIR` when backups are stored there), and remove the owner URL from the server. Without a maintenance process nothing breaks at once: the jobs wait, and the scorecard row "The database role has least privilege" warns and an alert goes out after 10 minutes.
 - **A single-role setup** (no `DESKDB_OWNER_DATABASE_URL`, the server's role owns the tables) changes nothing: the server runs these jobs itself.
 
+## PostgreSQL logins
+
+DeskDB can hand out PostgreSQL logins ([INSTALL.md](INSTALL.md#roles-for-postgres-connections)). The feature is off, and nothing changes until an admin turns it on. It needs `deskdb_owner` to have `CREATEROLE`, which a new install and a conversion by `deskdb migrate` with a superuser URL give it. On any other existing install a superuser runs `ALTER ROLE deskdb_owner CREATEROLE;` once, if you want the feature.
+
 ## Transport security (M5)
 
 What an M4 install sees (see [INSTALL.md](INSTALL.md#database-connection-security)):

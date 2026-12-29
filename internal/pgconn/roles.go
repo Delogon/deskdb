@@ -297,29 +297,32 @@ func (m *Manager) createRole(ctx context.Context, tx pgx.Tx, l Login) error {
 		sqlbuilder.Ident(l.Role), l.ConnLimit)); err != nil {
 		return fmt.Errorf("pgconn: create the role: %w", err)
 	}
-	if _, err := tx.Exec(ctx, "COMMENT ON ROLE "+sqlbuilder.Ident(l.Role)+" IS "+
-		sqlbuilder.Literal(tagPrefix+tx.Conn().Config().Database)); err != nil {
-		return fmt.Errorf("pgconn: mark the role: %w", err)
-	}
 	return m.repairSettings(ctx, tx, l)
 }
 
-// repairSettings brings the role's settings and connection limit back to the
-// design when they differ. A login may change its own settings, so a
+// repairSettings brings the role's settings, connection limit and mark back to
+// the design when they differ (the mark, after the database was renamed). A login may change its own settings, so a
 // difference is no finding.
 func (m *Manager) repairSettings(ctx context.Context, tx pgx.Tx, l Login) error {
 	var limit int
 	var have, elsewhere []string
-	var canLimit bool
+	var canLimit, marked bool
+	mark := tagPrefix + tx.Conn().Config().Database
 	err := tx.QueryRow(ctx, `
 		SELECT r.rolconnlimit,
 		       COALESCE((SELECT setconfig FROM pg_db_role_setting WHERE setrole = r.oid AND setdatabase = 0), '{}'),
 		       COALESCE((SELECT array_agg(d.datname::text) FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase
 		                 WHERE s.setrole = r.oid), '{}'),
-		       has_parameter_privilege(current_user, 'temp_file_limit', 'SET')
-		FROM pg_roles r WHERE r.rolname = $1`, l.Role).Scan(&limit, &have, &elsewhere, &canLimit)
+		       has_parameter_privilege(current_user, 'temp_file_limit', 'SET'),
+		       COALESCE(shobj_description(r.oid, 'pg_authid') = $2, false)
+		FROM pg_roles r WHERE r.rolname = $1`, l.Role, mark).Scan(&limit, &have, &elsewhere, &canLimit, &marked)
 	if err != nil {
 		return fmt.Errorf("pgconn: read the role's settings: %w", err)
+	}
+	if !marked {
+		if _, err := tx.Exec(ctx, "COMMENT ON ROLE "+sqlbuilder.Ident(l.Role)+" IS "+sqlbuilder.Literal(mark)); err != nil {
+			return fmt.Errorf("pgconn: mark the role: %w", err)
+		}
 	}
 	if limit != l.ConnLimit {
 		if err := execf(ctx, tx, fmt.Sprintf("ALTER ROLE %%s CONNECTION LIMIT %d", l.ConnLimit), l.Role); err != nil {
