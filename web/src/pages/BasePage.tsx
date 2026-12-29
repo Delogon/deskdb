@@ -39,7 +39,7 @@ import {
 } from '../lib/api/queries'
 import { type AttachmentCellPath, uploadFile } from '../lib/attachments'
 import { dateValue, shiftEventDate } from '../lib/calendar'
-import { hasGroupTotal } from '../lib/fieldTypes'
+import { hasGroupTotal, isDerived } from '../lib/fieldTypes'
 import { useGridLabels } from '../lib/gridLabels'
 import { groupRows } from '../lib/groupedRows'
 import { fill, useI18n } from '../lib/i18n'
@@ -135,12 +135,7 @@ export function BasePage({
   })
   const tableQuery = useTable(activeTableId)
   const tableFields = tableQuery.data?.fields
-  useBaseRealtime(
-    baseId,
-    tableFields?.some((field) => field.type === 'lookup' || field.type === 'rollup')
-      ? activeTableId
-      : undefined,
-  )
+  useBaseRealtime(baseId, tableFields?.some(isDerived) ? activeTableId : undefined)
   // The tables the link fields point at are followed too, so a renamed
   // record shows up in the cells that link to it.
   const linkedTableIds = useMemo(

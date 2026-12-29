@@ -398,6 +398,14 @@ func (s *Service) checkRestorableField(ctx context.Context, q db.Querier, g *Gra
 	if chain := g.cycle(f.ID, deps); chain != nil {
 		return kernel.Invalid(cycleMessage(f.Name, g, chain))
 	}
+	if f.Type != fieldtypes.Formula {
+		return nil
+	}
+	// What a formula reads may have changed while nothing live read it.
+	self := fieldtypes.FieldRef{ID: f.ID, TableID: f.TableID, Name: f.Name, Type: f.Type}
+	if err := fieldtypes.RevalidateFormula(f.Options, self, g.refs(Field{ID: f.ID})); err != nil {
+		return kernel.Invalid(fmt.Sprintf("%q cannot come back, because a field it reads has changed: %s", f.Name, err))
+	}
 	return nil
 }
 

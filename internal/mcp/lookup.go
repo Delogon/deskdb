@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/Delogon/deskdb/internal/kernel"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -12,6 +12,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/tables"
 )
@@ -161,10 +162,7 @@ func (e *Env) operatorsOf(f tables.Field) []string {
 	if !ok {
 		return nil
 	}
-	ops := typ.Operators()
-	if f.Type == fieldtypes.Formula {
-		ops = fieldtypes.FormulaOperators(f.Options)
-	}
+	ops := fieldtypes.OperatorsOf(typ, f.Options)
 	out := make([]string, len(ops))
 	for i, op := range ops {
 		out[i] = string(op)
@@ -345,23 +343,32 @@ func (e *Env) findView(ctx context.Context, base api.Base, t tables.Table, ref s
 }
 
 // applyTo adds a saved view to a query: its filter joins the agent's filter,
-// its sorts, search and visible fields apply where the agent gave none.
-func (v savedView) applyTo(t tables.Table, q *records.Query) {
-	if v.Filter != nil {
+// its sorts, search and visible fields apply where the agent gave none. The
+// parts on fields that a query can no longer use are left out, as the app
+// leaves them out; ignored names those fields.
+func (v savedView) applyTo(t tables.Table, q *records.Query) (ignored []string) {
+	ignore := func(id uuid.UUID) {
+		if f, ok := t.Field(id); ok && f.IsDerived() && !slices.Contains(ignored, f.Name) {
+			ignored = append(ignored, f.Name)
+		}
+	}
+	filteredFields(v.Filter, ignore)
+	if filter := records.VisibleFilter(t, v.Filter); filter != nil {
 		if q.Filter == nil {
-			q.Filter = v.Filter
+			q.Filter = filter
 		} else {
-			q.Filter = &api.Filter{Operator: "and", Args: []api.Filter{*v.Filter, *q.Filter}}
+			q.Filter = &api.Filter{Operator: "and", Args: []api.Filter{*filter, *q.Filter}}
 		}
 	}
 	if len(q.Sorts) == 0 {
+		var sorts []api.Sort
 		for _, s := range v.Sorts {
 			if id, err := uuid.Parse(s.FieldID); err == nil {
-				if _, ok := t.Field(id); ok {
-					q.Sorts = append(q.Sorts, api.Sort{FieldID: id, Direction: s.Direction})
-				}
+				ignore(id)
+				sorts = append(sorts, api.Sort{FieldID: id, Direction: s.Direction})
 			}
 		}
+		q.Sorts = records.VisibleSorts(t, sorts)
 	}
 	if q.Search == "" {
 		q.Search = v.Search
@@ -376,6 +383,20 @@ func (v savedView) applyTo(t tables.Table, q *records.Query) {
 				q.FieldIDs = append(q.FieldIDs, f.ID)
 			}
 		}
+	}
+	return ignored
+}
+
+// filteredFields calls visit with every field a filter names.
+func filteredFields(f *api.Filter, visit func(uuid.UUID)) {
+	if f == nil {
+		return
+	}
+	if f.FieldID != nil {
+		visit(*f.FieldID)
+	}
+	for i := range f.Args {
+		filteredFields(&f.Args[i], visit)
 	}
 }
 

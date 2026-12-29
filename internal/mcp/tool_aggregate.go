@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/tablehealth"
 	"github.com/Delogon/deskdb/internal/tables"
@@ -97,7 +98,7 @@ func aggregate(ctx context.Context, env *Env, in aggregateInput) (Result, error)
 		if err != nil {
 			return Result{}, err
 		}
-		if typ, ok := env.Tables.FieldType(f.Type); ok && !typ.Sortable() {
+		if typ, ok := env.Tables.FieldType(f.Type); ok && !fieldtypes.SortableWith(typ, f.Options) {
 			return Result{}, UserErrorf("Field '%s' (type %s) cannot be grouped. Group by a text, number, select, date or checkbox field.", f.Name, f.Type)
 		}
 		groups = append(groups, f)

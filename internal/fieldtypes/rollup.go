@@ -61,6 +61,11 @@ func resultType(typ ID, options json.RawMessage) ID {
 		}
 		typ, options = cfg.TargetType, cfg.TargetOptions
 	}
+	if typ == Formula {
+		// A formula is aggregated as what it computes.
+		result, _ := formulaResult(options)
+		return result.ID()
+	}
 	return typ
 }
 

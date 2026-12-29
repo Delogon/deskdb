@@ -117,8 +117,9 @@ func queryRecords(ctx context.Context, env *Env, in queryRecordsInput) (Result, 
 		}
 		q.Sorts = append(q.Sorts, api.Sort{FieldID: f.ID, Direction: dir})
 	}
+	var ignored []string
 	if saved != nil {
-		saved.applyTo(table, &q)
+		ignored = saved.applyTo(table, &q)
 	}
 
 	rows0, class, sized := env.sizeOf(ctx, table) // M7-D18
@@ -151,6 +152,10 @@ func queryRecords(ctx context.Context, env *Env, in queryRecordsInput) (Result, 
 		res.hint = withNote(res.hint, largeNote(rows0, table))
 	}
 	res.hint = withNote(res.hint, timeSeriesNote(table, q))
+	if len(ignored) > 0 {
+		res.hint = withNote(res.hint, "The view's filter and sorts on "+strings.Join(ignored, ", ")+
+			" were ignored, so more records may match than the view was made for: such a field is "+notQueryable+".")
+	}
 	return res, nil
 }
 

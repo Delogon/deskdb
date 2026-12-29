@@ -254,7 +254,7 @@ func (c *checker) field(n *fieldRef) (string, Type) {
 	case Text, Number, Boolean, Date, DateTime:
 	default:
 		c.report(n, "unsupported", "The field "+quoteValue(f.Name)+" cannot be used in a formula.",
-			"Only text, number, boolean, date and date and time fields can be referenced.")
+			"Only fields that hold text, a number, a boolean, a date or a date and time can be referenced, and lookups and rollups that give one of these.")
 		return "NULL", Invalid
 	}
 	if !isIdentifier(f.Column) {

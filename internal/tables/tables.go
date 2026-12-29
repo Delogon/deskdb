@@ -409,8 +409,10 @@ func (s *Service) fieldsToAPIFor(a *Access, fields []Field) []api.Field {
 			// name the personal fields.
 			kept := map[string]any{}
 			if m, ok := options.(map[string]any); ok {
-				if rt, ok := m["resultType"]; ok {
-					kept["resultType"] = rt
+				for _, key := range []string{"resultType", "derived"} {
+					if v, ok := m[key]; ok {
+						kept[key] = v
+					}
 				}
 			}
 			options, link, lookup = kept, nil, nil
@@ -425,11 +427,7 @@ func (s *Service) fieldsToAPIFor(a *Access, fields []Field) []api.Field {
 		}
 		typ := s.mustType(f.Type)
 		var operators []string
-		available := typ.Operators()
-		if f.Type == fieldtypes.Formula {
-			available = fieldtypes.FormulaOperators(f.Options)
-		}
-		sortable := typ.Sortable()
+		available, sortable := fieldtypes.OperatorsOf(typ, f.Options), fieldtypes.SortableWith(typ, f.Options)
 		if handling := a.Handling(f.ID); handling != "" {
 			// A reduced form allows little (M6-A20): see access_reduce.go.
 			available, sortable = reducedOperators(handling), false
@@ -482,6 +480,11 @@ func linkOptions(f Field) *api.LinkFieldOptions {
 // link keeps its values in the links table, so neither one has a column of its
 // own to read or write.
 func (f Field) HasColumn() bool { return f.PhysicalName != "" }
+
+// IsDerived reports a field whose value comes from linked records: a lookup, a
+// rollup, or a formula that reads one. It has no SQL expression over the
+// record's own row, so it cannot be sorted, filtered, grouped or summarised.
+func (f Field) IsDerived() bool { return fieldtypes.IsDerived(f.Type, f.Options) }
 
 // IsReadOnly reports a field whose values come from the database or the
 // server, never from a client. An attachment is read-only to a record write

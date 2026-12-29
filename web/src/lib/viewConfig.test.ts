@@ -55,6 +55,33 @@ describe('parseViewConfig', () => {
 })
 
 describe('normalizeViewConfig', () => {
+  it('drops what a formula loses once it reads linked records', () => {
+    const total = field('total', 'formula', {
+      sortable: false,
+      filterOperators: [],
+      options: { resultType: 'number', derived: true },
+    })
+    const over = { fieldId: 'total', operator: 'gt', value: 10 }
+    const config = viewConfigFor(
+      {
+        sorts: [
+          { fieldId: 'total', direction: 'asc' },
+          { fieldId: 'n', direction: 'asc' },
+        ],
+        groups: [{ fieldId: 'total', direction: 'asc' }],
+        filter: { operator: 'and', args: [over, { fieldId: 'n', operator: 'eq', value: 1 }] },
+        summaries: [{ fieldId: 'total', operator: 'sum' }],
+        colorRules: [{ color: 'red', filter: over }],
+      },
+      [...fields, total],
+    )
+    expect(config.sorts).toEqual([{ fieldId: 'n', direction: 'asc' }])
+    expect(config.groups).toEqual([])
+    expect(config.filter?.args).toEqual([{ fieldId: 'n', operator: 'eq', value: 1 }])
+    expect(config.summaries).toEqual([])
+    expect(config.colorRules).toEqual([])
+  })
+
   it('drops entries that name a field the table no longer has', () => {
     const config = viewConfigFor(
       {

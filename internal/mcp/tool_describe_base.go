@@ -259,7 +259,7 @@ func (e *Env) fieldLine(ctx context.Context, t tables.Table, f tables.Field, tab
 		if json.Unmarshal(f.Options, &o) == nil && f.NotPersonal && !t.Access.SeesPersonal() {
 			// An excepted formula over personal data: its result is shown,
 			// its logic is not, as in the REST API.
-			line.Options = mustJSON(map[string]string{"resultType": o.ResultType})
+			line.Options = formulaOptions(o)
 		} else if json.Unmarshal(f.Options, &o) == nil {
 			line.Formula = formulaRef.ReplaceAllStringFunc(o.Formula, func(m string) string {
 				id, err := uuid.Parse(m[1 : len(m)-1])
@@ -271,7 +271,7 @@ func (e *Env) fieldLine(ctx context.Context, t tables.Table, f tables.Field, tab
 				}
 				return "{a field you cannot see}"
 			})
-			line.Options = mustJSON(map[string]string{"resultType": o.ResultType})
+			line.Options = formulaOptions(o)
 		}
 		line.Operators = e.operatorsOf(f)
 	case fieldtypes.Lookup, fieldtypes.Rollup:
@@ -284,6 +284,19 @@ func (e *Env) fieldLine(ctx context.Context, t tables.Table, f tables.Field, tab
 	}
 	return line
 }
+
+// formulaOptions is what a formula's options tell an agent besides its text.
+func formulaOptions(o fieldtypes.FormulaOptions) json.RawMessage {
+	out := map[string]any{"resultType": o.ResultType}
+	if o.Derived {
+		out["derived"] = true
+		out["note"] = notQueryable
+	}
+	return mustJSON(out)
+}
+
+// notQueryable says what an agent cannot do with a derived formula.
+const notQueryable = "calculated from linked records: it cannot be sorted, filtered, grouped or aggregated"
 
 // readsOf says what a lookup or rollup shows, as "Members.Salary (sum)".
 func (e *Env) readsOf(ctx context.Context, t tables.Table, f tables.Field, loaded map[uuid.UUID]tables.Table) string {
