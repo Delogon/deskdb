@@ -1,0 +1,103 @@
+# Pages
+
+A base can have **pages** besides its tables: a page puts blocks on a grid, such as headings,
+text and links. This document describes how a page is stored, checked and changed. The code is in
+`internal/pages`; the kinds of block are in `internal/pages/blocks`, one file each.
+
+## The document
+
+What a page shows is one JSON document:
+
+```json
+{
+  "version": 1,
+  "variables": [ { "name": "status", "type": "select", "tableId": "…", "fieldId": "…" } ],
+  "blocks": [
+    { "id": "b1", "type": "heading", "x": 0, "y": 0, "w": 12, "h": 1, "props": { "text": "Open orders" } }
+  ]
+}
+```
+
+- The grid has 12 columns. `x` and `w` count columns, `y` and `h` count rows. Blocks do not overlap.
+- A block's `id` is unique in its page. `props` depend on the `type`.
+- A **variable** is a value of one visit, that some blocks set and others use. In a filter,
+  `{"var": "status"}` stands in the place of a value. `me`, `today` and `now` are always there.
+- Documents name tables, fields, views, automations and pages by **id**, never by name.
+- At most 40 blocks and 64 KB, at most 200 pages in a base.
+
+`GET /api/v1/page-blocks` lists the kinds of block with a summary, the JSON Schema of their props
+and an example.
+
+## Endpoints
+
+| Request | What it does | Action |
+| --- | --- | --- |
+| `GET /bases/{id}/pages` | The pages you see, in order, without documents | `page.read` |
+| `GET /pages/{id}` | One page with its document | `page.read` |
+| `POST /bases/{id}/pages` | Adds a page at the end | `page.write` |
+| `PATCH /pages/{id}` | Changes name, icon, document or access | `page.write`; access also `page.access` |
+| `PUT /bases/{id}/pages/order` | Sets the order: the ids of all pages you see | `page.write` |
+| `DELETE /pages/{id}` | Moves the page to the trash | `page.write` |
+| `GET /pages/{id}/versions`, `…/versions/{version}` | The history of a page | `page.write` |
+| `POST /pages/{id}/versions/{version}/restore` | Takes back an older version | `page.write` |
+
+`PATCH` takes the whole `document`, or `operations` that change it step by step:
+
+| `op` | Needs | Does |
+| --- | --- | --- |
+| `add` | `block` | Adds a block. With an empty `id` it gets the next free one. |
+| `move` | `blockId` and some of `x`, `y`, `w`, `h` | Moves or resizes it |
+| `remove` | `blockId` | Takes it away |
+| `set` | `blockId`, `props` | Changes the props it names; others stay, and `null` removes one |
+| `setVariables` | `variables` | Replaces all variables |
+
+The steps run in order, and only the result is checked, so two blocks can trade places. With
+`baseVersion` the change is refused with 409 when the page has another version by now.
+
+## Checks
+
+Every write of a document is checked against the base: the grid, the props of each block, that
+every id exists, that filters and orders work on their table, and that every variable is
+declared. If anything is wrong, nothing is saved. The answer is 422 with **all** problems in
+`problems`, each with a `code`, the `blockId`, the `path` and a sentence that says what to do.
+
+`?dryRun=true` checks and saves nothing. The answer is 200 with the page as it would be stored,
+and its `problems`.
+
+A page never holds up the rest of its base. When a table, field, view, automation or page that
+it uses goes away, the page stays and has problems. `GET /pages/{id}` lists them to people who
+may change the page. The name, icon, access and order can be changed all the same. When the
+document changes, its problems have to be fixed.
+
+## Who sees a page
+
+`access` is `base` (everybody who may read the base) or `draft` (its creator only). `roles` is
+reserved and refused for now. Only its creator can make a page a draft.
+
+What a page names is narrowed for each reader, see
+[PERMISSIONS.md](PERMISSIONS.md#pages).
+
+## Versions and undo
+
+Each change of the name, the icon or the document is a **version** with its author, time and
+source. The newest 100 versions stay, and every version of the last 30 days. Access and order
+have no versions.
+
+Creating, changing, trashing and restoring a page is also a
+[change set](API.md#change-sets-and-undo), with its id in the `DeskDB-Change` header. Undo puts
+back only the parts the change touched. When one of those was changed again since, the undo is
+refused with 409, and restoring a version is the way back. An undo and a restored version are
+new versions themselves. Neither is refused because the base has changed: the page then has
+problems.
+
+## Copies
+
+Snapshots and forks hold the pages and their versions; in a fork every id is the copy's own
+([SNAPSHOTS.md](SNAPSHOTS.md)). Templates hold pages that are not drafts
+([TEMPLATES.md](TEMPLATES.md)).
+
+## Adding a kind of block
+
+Call `pages.Define` in an `init` function in `internal/pages/blocks`. Mark ids in the props
+struct with the tags `ref` and `of`, as described at `pages.WalkRefs`: checks, imports and
+narrowing find them there. Then run `make gen-api`.

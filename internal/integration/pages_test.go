@@ -651,6 +651,8 @@ func TestPagesAreInSnapshotsAndForks(t *testing.T) {
 	patchPage(admin, page.ID, pages.UpdateInput{Operations: []pages.Operation{{Op: pages.OpSetVariables, Variables: []pages.Variable{
 		{Name: "task", Type: pages.VarRecord, TableID: &in.tasks.ID, Default: toJSON(in.records[0].ID)}}}}})
 	want := getPage(admin, page.ID)
+	eve := in.s.member(in.ws.ID, "eve@example.org", "Eve", authz.RoleEditor)
+	eve.send(http.MethodPost, url("bases", in.base.ID.String(), "pages"), pages.CreateInput{Name: "Eve's draft", Access: pages.AccessDraft}).wantStatus(http.StatusCreated)
 	snap := in.take("With pages")
 
 	// The page changes, one goes and one comes.
@@ -666,6 +668,9 @@ func TestPagesAreInSnapshotsAndForks(t *testing.T) {
 	fork := listPages(admin, *run.ResultBaseID)
 	if len(fork) != 2 || fork[0].Name != "First" || fork[1].Name != "Work" || fork[1].ID == page.ID {
 		t.Fatalf("the fork has the pages %+v", fork)
+	}
+	if n := in.s.count(`SELECT count(*) FROM deskdb.pages WHERE base_id = $1`, *run.ResultBaseID); n != 2 {
+		t.Fatalf("the fork has %d pages, and with them a draft of somebody else", n)
 	}
 	got := getPage(admin, fork[1].ID)
 	raw := jsonOf(got.Document)
@@ -689,6 +694,9 @@ func TestPagesAreInSnapshotsAndForks(t *testing.T) {
 	}
 	if got := pageNames(admin, in.base.ID); got != "First Work" {
 		t.Fatalf("after the restore: %q", got)
+	}
+	if got := pageNames(eve, in.base.ID); got != "First Work Eve's draft" {
+		t.Fatalf("after the restore Eve sees %q", got)
 	}
 	if back := getPage(admin, page.ID); jsonOf(back.Document) != jsonOf(want.Document) || back.Name != "Work" || len(back.Problems) != 0 {
 		t.Fatalf("the restored page: %s", jsonOf(back))

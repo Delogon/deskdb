@@ -59,7 +59,8 @@ A template is JSON, `api.Template` in `internal/api/template.go`:
       "views": [ { "id": "…", "name": "Grid", "kind": "grid", "config": { "sorts": […] } } ],
       "records": [ { "id": "…", "values": { "<field id>": <value>, "<link field id>": ["<record id>"] } } ]
     }
-  ]
+  ],
+  "pages": [ { "id": "…", "name": "Overview", "icon": "📋", "document": { "version": 1, "blocks": […] } } ]
 }
 ```
 
@@ -82,6 +83,9 @@ A template is JSON, `api.Template` in `internal/api/template.go`:
   the stored `config`: columns, sorts, groups, filters, summaries, colour rules, the
   kanban, calendar and gallery settings, and the form configuration with its fields,
   labels, conditions and appearance.
+- **Pages** are the pages of the base that are not drafts, in order, with their
+  [document](PAGES.md). It names tables, fields, views and pages by the identifiers of the
+  template. The key is left out when there are none. Versions of a page are not exported.
 - **Records** are the values users set, keyed by field id, exactly as stored. A link names
   the records it points at by the record ids *of the document*. A record identifier is
   unique within its table and may be reused in another table.
@@ -102,7 +106,10 @@ A template describes what a base is made of, never who uses it or what opens it.
     of the `createdBy`/`lastModifiedBy` system columns in records;
   - filter clauses and colour rules of a view that compare a collaborator field with a
     user. Those clauses are removed; the rest of the filter stays. A rule whose filter
-    would be left empty is removed with it.
+    would be left empty is removed with it;
+  - drafts, and in the other pages the conditions that compare a field about people with a
+    chosen user, and the default of a person variable. A condition on "the person who
+    looks" names nobody and stays.
 - **Files.** Attachment values point at blobs in storage outside the database; they are
   never in a document, in the field's default or in a record.
 - **Trash.** Nothing in the trash is exported, and a base in the trash cannot be
@@ -170,6 +177,11 @@ counts bases, tables, fields, views and schemas before and after).
    One difference to saving a view: a column order or hidden list that names a missing
    field is refused rather than dropped, because a broken template should not quietly
    become a different view. A table whose template has no views gets the default grid.
+   Then the pages (`pages.ImportTx`): every reference gets its new id, and records named by
+   a filter or a variable too when they are imported. What the template does not have, such
+   as an automation or a page that was a draft, gets an identifier nothing has, so the page
+   shows a problem there and never names something else. A document that is wrong in any
+   other way is refused.
 5. **Records** (`records.CreateBatchesTx`): the first pass validates required values
    including links and inserts every table's rows. The second pass checks link target
    membership and writes the edges. A link can name a row in a later table, and two
