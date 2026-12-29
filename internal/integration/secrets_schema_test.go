@@ -45,6 +45,8 @@ var notSecrets = map[string]string{
 	"record_history.token_id":        "the id of the access token a write was made with (M6-A02), not the token, which is stored only as a hash",
 	"changes.token_id":               "the id of the access token a change was made with (M6-A02), to tell whose change it is; not the token, which is stored only as a hash",
 	"oauth_connections.token_id":     "the id of the access token row of an OAuth connection (M6-A13), not the token, which is stored only as a hash",
+	"pg_logins.password_set":         "whether the PostgreSQL role has a password",
+	"pg_logins.pending_verifier":     "PostgreSQL's own SCRAM verifier of 256 random bits, a one-way hash; removed as soon as the role has it",
 	"bulk_jobs.token_id":             "the id of the access token a bulk edit or delete was started with (M7-D08), so its change carries it; not the token",
 }
 

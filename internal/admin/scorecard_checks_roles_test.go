@@ -22,6 +22,7 @@ func TestTheDBRoleCheckDecides(t *testing.T) {
 		{"superuser", db.RoleStatus{User: "postgres", Superuser: true}, roleFacts{}, scorecard.StatusFailing, "superuser"},
 		{"file access", db.RoleStatus{User: "x", Dangerous: []string{"pg_read_server_files"}}, roleFacts{}, scorecard.StatusFailing, "dangerous"},
 		{"createrole", db.RoleStatus{User: "x", CreateRole: true}, roleFacts{}, scorecard.StatusFailing, "dangerous"},
+		{"another role makes roles", db.RoleStatus{User: "deskdb_app", RoleMakers: []string{"deskdb_sql"}}, roleFacts{}, scorecard.StatusFailing, "role_makers"},
 		{"one role does everything", db.RoleStatus{User: "deskdb", OwnsSchema: true}, roleFacts{}, scorecard.StatusWarning, "owner"},
 		{"least privilege", app, roleFacts{}, scorecard.StatusPass, "least_privilege"},
 		// M5 review S1

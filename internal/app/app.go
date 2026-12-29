@@ -48,6 +48,7 @@ import (
 	"github.com/Delogon/deskdb/internal/overview"
 	"github.com/Delogon/deskdb/internal/partition"
 	"github.com/Delogon/deskdb/internal/permissions"
+	"github.com/Delogon/deskdb/internal/pgconn"
 	"github.com/Delogon/deskdb/internal/pgext"
 	"github.com/Delogon/deskdb/internal/pitr"
 	"github.com/Delogon/deskdb/internal/pqsign"
@@ -203,6 +204,9 @@ type App struct {
 	Convert     *convert.Service
 
 	// PC01
+
+	// PgConn makes and checks the PostgreSQL logins of people and other apps.
+	PgConn *pgconn.Service
 
 	// PC03
 

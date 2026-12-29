@@ -183,6 +183,7 @@ internal/
   mcp/                  the MCP endpoint /mcp: server, result builder, one file per tool (docs/MCP.md)
   oauth/                the OAuth 2.1 server for hosted apps: clients, requests, tokens, consent API (docs/OAUTH.md)
   sqlaccess/            read-only SQL for agents: the role, the views, the statement runner (docs/SQL.md)
+  pgconn/               PostgreSQL logins for people and apps: the roles, their jobs and the self-check (INSTALL.md, Roles for Postgres connections)
   ai/  ai/nl/           the provider layer, redaction and personal data guard (docs/AI.md); filter and formula from a sentence
   history/              record history and change sets (grouped, undoable agent changes)
   naming/               names users choose, and the random ids tables and columns are stored under

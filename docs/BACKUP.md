@@ -59,7 +59,7 @@ Because the files are read after the snapshot ends, a file can be gone by then (
 
 pg_dump dumps every object of the schemas it dumps, so nothing in a base schema is left out, whatever made it (a view or a comment someone added by hand comes back too). A database with a schema DeskDB did not create, or with tables in `public`, is still refused for a whole-instance backup: the target of a restore must be a database of DeskDB's own.
 
-Outside DeskDB's own schemas, DeskDB creates nothing: no roles, no extensions, no event triggers. The dump of a whole instance holds the extensions and event triggers of the source (`CREATE EXTENSION IF NOT EXISTS`); the manifest lists them in `notes` and a restore prints them as warnings, because the target server must offer the extensions and restoring event triggers needs a superuser. Table ownership and grants are not restored (`pg_restore --no-owner --no-privileges`): restored objects belong to the restoring role.
+Outside DeskDB's own schemas, DeskDB creates nothing but the roles of [PostgreSQL logins](INSTALL.md#roles-for-postgres-connections), which are not in a backup (after a restore they are made again, without a password), and the schemas of their views (`c_*`), which are left out and built again. It makes no extensions and no event triggers. The dump of a whole instance holds the extensions and event triggers of the source (`CREATE EXTENSION IF NOT EXISTS`); the manifest lists them in `notes` and a restore prints them as warnings, because the target server must offer the extensions and restoring event triggers needs a superuser. Table ownership and grants are not restored (`pg_restore --no-owner --no-privileges`): restored objects belong to the restoring role.
 
 ## Restore
 

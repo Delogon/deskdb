@@ -41,6 +41,10 @@ variable's name, and refuses to change it.
 | `storage.auto_index` | | On (default): DeskDB builds the indexes the views and API calls of a table need, one at a time. A base can turn it off for itself. [Automatic indexes](guide/automatic-indexes.md). |
 | `storage.max_indexes_per_table` | | Indexes DeskDB may build on one table, 6 by default. |
 | `traverse.max_depth`, `traverse.max_nodes` | | Limits of tree and network questions: 6 links deep and 2,000 records by default. [Hierarchies and networks](guide/hierarchies-and-networks.md). |
+| `pgconn.enabled` | | Off by default. Whether people may get PostgreSQL logins of their own. Switched off again, no login is made or brought back; the ones that exist keep working until they are disabled. [Roles for Postgres connections](INSTALL.md#roles-for-postgres-connections). |
+| `pgconn.read_connection_limit`, `pgconn.appdb_connection_limit` | | Sessions one read connection (3) or the login of an app database (10) may have open at once. They apply to logins made from then on. |
+| `pgconn.appdb_max` | | App databases of the instance: 5, or 2 on `pi`. 0 is unlimited. |
+| `pgconn.public_host`, `pgconn.public_port`, `pgconn.sslmode_hint` | | What connection strings show: the host other machines reach PostgreSQL at (empty), the port (5432) and the `sslmode` (`verify-full`). They open nothing by themselves. |
 | `quota.default_bases` | | Bases per workspace without its own limit. 0 is unlimited. |
 | `quota.default_attachment_bytes` | | Attachment storage per workspace without its own limit. 0 is unlimited. |
 | `security.admin_second_factor` | | On (default): an instance admin without a second factor can only set one up. [Sign-in security](#sign-in-security-m5-s11). |
