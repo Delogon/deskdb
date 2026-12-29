@@ -48,8 +48,7 @@ export function hasDefault(value: unknown): boolean {
 }
 
 export type ParsedDefault =
-  | { ok: true; value?: unknown; empty?: boolean }
-  | { ok: false; error: string }
+  { ok: true; value?: unknown; empty?: boolean } | { ok: false; error: string }
 
 /** The default to save from what the dialog holds; `empty` when there is none to save. */
 export function parseDefault(

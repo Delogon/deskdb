@@ -14,14 +14,7 @@ export interface RichTextEditorProps {
 }
 
 type ToolbarActionKey =
-  | 'bold'
-  | 'italic'
-  | 'strike'
-  | 'code'
-  | 'heading2'
-  | 'bulletList'
-  | 'orderedList'
-  | 'blockquote'
+  'bold' | 'italic' | 'strike' | 'code' | 'heading2' | 'bulletList' | 'orderedList' | 'blockquote'
 
 interface ToolbarItem {
   key: ToolbarActionKey

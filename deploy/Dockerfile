@@ -5,7 +5,7 @@
 ARG BUILDPLATFORM=linux/amd64
 
 # Stage 1: build the static React single-page app.
-FROM --platform=$BUILDPLATFORM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS web-builder
+FROM --platform=$BUILDPLATFORM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS web-builder
 WORKDIR /src
 
 # pnpm comes from deploy/pnpm, whose package-lock.json pins it by hash. Keep its version in step
@@ -26,7 +26,7 @@ COPY web ./web
 RUN pnpm gen:api && pnpm -r build
 
 # Stage 2: compile the static Go server with the built web app embedded.
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS go-builder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go-builder
 WORKDIR /src
 
 ARG TARGETOS=linux
@@ -68,7 +68,7 @@ RUN ARCH="${TARGETARCH:-$(go env GOARCH)}" && \
 # which is what makes the all-in-one image and the image of `postgres-pgvector` below need no
 # manual step. The container is the single-purpose sandbox of one DeskDB, which is the case for
 # which PostgreSQL has trusted extensions; pgvector's install script runs no code of its own.
-FROM postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f AS pgvector
+FROM postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8 AS pgvector
 ARG PGVECTOR_VERSION=0.8.7
 ARG PGVECTOR_COMMIT=f37c13f
 RUN set -eu; \
@@ -88,13 +88,13 @@ RUN set -eu; \
 # deploy/compose.yml. Same user (uid 70), same data layout, so an existing database volume works
 # unchanged. Build it with `docker build -f deploy/Dockerfile --target postgres-pgvector -t
 # deskdb-postgres:19 .` and set `image: deskdb-postgres:19` on the postgres service.
-FROM postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f AS postgres-pgvector
+FROM postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8 AS postgres-pgvector
 COPY --from=pgvector /out/ /
 
 # Stage 3 (target "aio"): app and PostgreSQL 19 in one container, for home labs.
 # Build it with `--target aio`. The default target below is the app-only image.
 # No RUN instructions here (the pgvector stage above has them), so this stage itself needs no emulation.
-FROM postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f AS aio
+FROM postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8 AS aio
 COPY --from=go-builder /out/deskdb /usr/local/bin/deskdb.real
 # M7-D06: pgvector (search by meaning). DeskDB creates it in its own schema at the first start.
 COPY --from=pgvector /out/ /
@@ -151,11 +151,11 @@ ENTRYPOINT ["/usr/local/bin/deskdb-aio"]
 # The RUN steps run on the target platform, so a multi-arch build needs QEMU (release.yml has it).
 # The last lines prove the copy is complete by running both programs in a root that holds nothing
 # else but the C library, which is added for that check only and removed again.
-FROM postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f AS pgclient
+FROM postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8 AS pgclient
 # The Alpine release of this stage and of the runtime stage below must be the same, because the
 # libraries are linked against that release's musl. Bump both digests together; this check fails
 # the build when they drift apart.
-ARG ALPINE_RELEASE=3.24.4
+ARG ALPINE_RELEASE=3.25.1
 # Take the security fixes the Alpine release has shipped since the digest was pinned, so the
 # copied libraries (OpenSSL above all) are current.
 RUN apk upgrade --no-cache
@@ -193,7 +193,7 @@ RUN set -eu; \
 # pg_restore need the C library and a few shared libraries. It still runs as 65532, with nothing
 # writable but /data. The user entry for 65532 is there because libpq looks the user name up when
 # the connection URL names none, as distroless's nonroot user allowed.
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS runtime
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS runtime
 # Security fixes released for this Alpine release since the digest was pinned (busybox, OpenSSL).
 # The image scan in CI fails on fixable HIGH and CRITICAL findings.
 RUN apk upgrade --no-cache
