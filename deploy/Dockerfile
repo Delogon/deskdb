@@ -155,7 +155,7 @@ FROM postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a
 # The Alpine release of this stage and of the runtime stage below must be the same, because the
 # libraries are linked against that release's musl. Bump both digests together; this check fails
 # the build when they drift apart.
-ARG ALPINE_RELEASE=3.24.4
+ARG ALPINE_RELEASE=3.25.1
 # Take the security fixes the Alpine release has shipped since the digest was pinned, so the
 # copied libraries (OpenSSL above all) are current.
 RUN apk upgrade --no-cache

@@ -90,9 +90,7 @@ function draftOf(w: Webhook): Draft {
 }
 
 type Screen =
-  | { kind: 'list' }
-  | { kind: 'edit'; webhook: Webhook | null }
-  | { kind: 'log'; webhook: Webhook }
+  { kind: 'list' } | { kind: 'edit'; webhook: Webhook | null } | { kind: 'log'; webhook: Webhook }
 
 /**
  * The webhooks of a base, for its owners and admins: what each sends where,
