@@ -97,6 +97,8 @@ A program that keeps prepared statements can get PostgreSQL's error `cached plan
 
 DeskDB ends a session that is in the way when it builds the views or changes a table. Keep transactions short.
 
+A restore over a base, and a restore of the whole instance, build the views again. Before you restore the instance, close the programs that are connected: DeskDB is stopped then and cannot end their sessions, and an open transaction makes the restore wait.
+
 ### What a read connection can still do
 
 - **See names in PostgreSQL's catalog.** Every role can read it. It holds the names of schemas, tables and columns, and the definitions of the views of other connections and of read-only SQL. These contain names of tables and fields of other bases and names of select options, but no records. Give connections only to people who may know these names.

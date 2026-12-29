@@ -26,6 +26,7 @@ import (
 	"github.com/Delogon/deskdb/internal/app"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/httpx"
@@ -1002,6 +1003,41 @@ func TestAConnectionSurvivesARestoreOfItsBase(t *testing.T) {
 		t.Fatalf("restore: %+v", run)
 	}
 	active()
+	if got := h.viewColumns(h.open(c), "People"); !slices.Contains(got, "Note") {
+		t.Errorf("columns %v", got)
+	}
+}
+
+// After a restore of the whole instance on the same server the logins are
+// still there, so their views must be the archive's.
+func TestAConnectionAfterAnInstanceRestore(t *testing.T) {
+	h := startPgBase(t)
+	ctx := context.Background()
+	c := h.connection(h.ada, api.PgConnectionCreate{}).Connection
+	owner := testutil.OwnerPool(t, h.pool)
+	eng := &backup.Engine{Pool: owner, Tools: toolsFor(owner), DataDir: t.TempDir(), Version: "test-1.2.3"}
+	path, _ := writeArchive(t, eng, backup.Instance())
+	trashField(h.ada, h.note.ID).wantStatus(http.StatusNoContent)
+	h.settle()
+	h.pool.Reset() // as if the server and the maintenance process were stopped
+	h.owner.Reset()
+	testutil.EventuallyState(t, 10*time.Second, "their sessions to end", func() (bool, string) {
+		var n int
+		err := h.admin.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'deskdb'
+			AND pid <> pg_backend_pid() AND usename <> $1`, owner.Config().ConnConfig.User).Scan(&n)
+		return err == nil && n == 0, fmt.Sprint(n, err)
+	})
+	if _, err := eng.Restore(ctx, openArchive(t, path), backup.RestoreOptions{ForceReplace: true}); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	if _, err := h.open(c).Exec(ctx, `SELECT * FROM "People"`); err == nil {
+		t.Error("the connection reads before its views are built")
+	}
+	h.check()
+	if err := h.app.PgReads.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
 	if got := h.viewColumns(h.open(c), "People"); !slices.Contains(got, "Note") {
 		t.Errorf("columns %v", got)
 	}
