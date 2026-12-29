@@ -344,6 +344,16 @@ const (
 
 // PC01
 
+// What the maintenance process does to PostgreSQL logins by itself. What a
+// person asks for is recorded by the feature they use.
+const (
+	// PgLoginDisable: the check switched a login off.
+	PgLoginDisable Action = "pg_login.disable"
+	// PgLoginRecreate: the role was missing, as after a restore, and was made
+	// again, disabled and without a password.
+	PgLoginRecreate Action = "pg_login.recreate"
+)
+
 // PC03
 
 // PC04
@@ -576,6 +586,9 @@ var definitions = []Definition{
 	{WorkspaceAIPersonalUpdate, ScopeWorkspace, false},
 
 	// PC01
+
+	{PgLoginDisable, ScopeInstance, false},
+	{PgLoginRecreate, ScopeInstance, false},
 
 	// PC03
 

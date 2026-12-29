@@ -29,8 +29,10 @@ var errOwnerURLInServe = errors.New("DESKDB_OWNER_DATABASE_URL is set for `deskd
 	"which runs the jobs that need it (docs/UPGRADING.md, \"The maintenance process\")")
 
 // maintainPoolSize is the owner pool of `deskdb maintain`: two job workers,
-// the queue's own polling and the server lock's connection.
-const maintainPoolSize = 4
+// the queue's own polling, the server lock's connection, and the second
+// connection of a job on a PostgreSQL login, whose first one holds the login's
+// lock. Connections are opened when they are needed.
+const maintainPoolSize = 6
 
 // maintainEnviron gives `deskdb maintain` the owner URL as its own database
 // connection: DESKDB_DATABASE_URL becomes the owner's, so that the app treats

@@ -482,6 +482,15 @@ fields, tables, members and counts only.
 
 <!-- PC01 -->
 
+### PostgreSQL logins
+
+What the maintenance process does to PostgreSQL logins by itself ([INSTALL.md](INSTALL.md#roles-for-postgres-connections)). No entry holds a password or its verifier.
+
+| Action | Object | Details |
+|---|---|---|
+| `pg_login.disable` | PostgreSQL login | `role`, `kind` (`read`, `app`), `reason` (`check_failed`, `owner_inactive`), `findings`: the check found the role with more or less than its design, or its owner's account closed, and switched it off. |
+| `pg_login.recreate` | PostgreSQL login | `role`, `kind`: the role was missing, as after a restore, and was made again, disabled and without a password. |
+
 <!-- PC03 -->
 
 <!-- PC04 -->

@@ -30,6 +30,8 @@ func RoleChecks() []scorecard.Check {
 					"Führen Sie `deskdb migrate` mit dieser Verbindung aus, um die Rollen anzulegen, und setzen Sie dann DESKDB_DATABASE_URL auf deskdb_app (docs/INSTALL.md, „Database roles“)."),
 				"dangerous": scorecard.Format("Die Rolle %v des Servers hat %v; das gibt Zugriff auf den Datenbankrechner oder auf andere Rollen. " +
 					"Nutzen Sie eine Rolle ohne diese Rechte (docs/INSTALL.md, „Database roles“)."),
+				"role_makers": scorecard.Format("%v darf Datenbankrollen anlegen (CREATEROLE). Das darf nur deskdb_owner, denn die Zugänge von DeskDB legt der Wartungsprozess an. " +
+					"Führen Sie als Superuser aus: ALTER ROLE ... NOCREATEROLE (docs/INSTALL.md, „Database roles“)."),
 				"owner": scorecard.Format("Der Server verbindet als %v, das auch die Tabellen von DeskDB besitzt; ein Fehler, der SQL erreicht, könnte das Schema ändern. " +
 					"Nutzen Sie die Einrichtung mit drei Rollen: deskdb_app für `deskdb serve` und deskdb_owner in DESKDB_OWNER_DATABASE_URL für migrate, backup und restore (docs/INSTALL.md, „Database roles“)."),
 				"owner_url": scorecard.Format("DESKDB_OWNER_DATABASE_URL ist in der Umgebung des Servers gesetzt. Wer den Serverprozess übernimmt, könnte sie lesen und die Eigentümerrolle nutzen; deshalb startet `deskdb serve` damit nicht. " +
@@ -42,7 +44,7 @@ func RoleChecks() []scorecard.Check {
 					return "Seit " + since + " hat kein `deskdb maintain`-Prozess die Wartungsaufgaben ausgeführt: Die Wiederherstellungsprobe, die Aufbewahrung des Audit-Protokolls, der signierte Audit-Anker und der Neuaufbau nach einer Collation-Änderung warten darauf. " +
 						"Starten Sie ihn mit DESKDB_OWNER_DATABASE_URL (docs/OPERATIONS.md, „The maintenance process“)."
 				},
-				"least_privilege": scorecard.Format("Der Server verbindet als %v; die Rolle kann die Tabellen von DeskDB nicht ändern, keine Rollen anlegen und den Datenbankrechner nicht erreichen."),
+				"least_privilege": scorecard.Format("Der Server verbindet als %v; die Rolle kann die Tabellen von DeskDB nicht ändern, keine Rollen anlegen und den Datenbankrechner nicht erreichen; die Rolle für lesendes SQL ebenso wenig. Rollen anlegen darf nur deskdb_owner, den der Wartungsprozess nutzt."),
 			},
 		},
 	}
@@ -93,6 +95,11 @@ func decideDBRole(st db.RoleStatus, f roleFacts) (scorecard.Result, error) {
 		list := strings.Join(what, ", ")
 		return scorecard.Found(scorecard.StatusFailing, "dangerous", fmt.Sprintf(
 			"The server's role %s has %s, which gives access to the database host or to other roles. Use a role without it (docs/INSTALL.md, \"Database roles\").", st.User, list), st.User, list)
+	case len(st.RoleMakers) > 0: // PC01: only deskdb_owner makes roles
+		list := strings.Join(st.RoleMakers, ", ")
+		return scorecard.Found(scorecard.StatusFailing, "role_makers", fmt.Sprintf(
+			"%s may create database roles (CREATEROLE); only deskdb_owner may, because DeskDB's logins are made by the maintenance process. "+
+				"Run as a superuser: ALTER ROLE ... NOCREATEROLE (docs/INSTALL.md, \"Database roles\").", list), list)
 	case st.OwnsSchema:
 		return scorecard.Found(scorecard.StatusWarning, "owner", fmt.Sprintf(
 			"The server connects as %s, which also owns DeskDB's tables, so a flaw that reaches SQL could change the schema. "+
@@ -106,5 +113,5 @@ func decideDBRole(st db.RoleStatus, f roleFacts) (scorecard.Result, error) {
 			"No `deskdb maintain` process has run the maintenance jobs since %s: the restore drill, audit retention, the signed audit anchor and the collation rebuild wait for it. "+
 				"Start it with DESKDB_OWNER_DATABASE_URL (docs/OPERATIONS.md, \"The maintenance process\").", f.Maintain.LastSeenText()), f.Maintain.LastSeenText())
 	}
-	return scorecard.Pass("least_privilege", fmt.Sprintf("The server connects as %s, which cannot change DeskDB's tables, create roles or reach the host.", st.User), st.User)
+	return scorecard.Pass("least_privilege", fmt.Sprintf("The server connects as %s, which cannot change DeskDB's tables, create roles or reach the host; neither can the role for read-only SQL. Only deskdb_owner, used by the maintenance process, may create roles.", st.User), st.User)
 }

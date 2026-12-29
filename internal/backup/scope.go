@@ -133,6 +133,9 @@ var instanceOnly = map[string]bool{
 
 	// PC01
 
+	// Logins belong to the instance; their roles are not in a backup, so a restore makes them again without a password.
+	"pg_logins": true, "pgconn_state": true,
+
 	// PC03
 
 	// PC04
