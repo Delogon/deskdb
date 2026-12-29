@@ -14,11 +14,13 @@ import { pendingOAuthRequest, rememberOAuthRequest, validRequestId } from './lib
 import { RealtimeProvider } from './lib/realtime-context'
 import { useSetupKitPending } from './lib/setupKit'
 import { validateViewSearch } from './lib/viewLocation'
+import { validatePageSearch } from './pages/base/pageVariables'
 import { NotFoundPage } from './pages/NotFoundPage'
 
 const BaseOverviewPage = lazy(() =>
   import('./pages/BaseOverviewPage').then((m) => ({ default: m.BaseOverviewPage })),
 )
+const PagePage = lazy(() => import('./pages/base/PagePage').then((m) => ({ default: m.PagePage })))
 const PublicFormPage = lazy(() =>
   import('./pages/PublicFormPage').then((m) => ({ default: m.PublicFormPage })),
 )
@@ -226,6 +228,18 @@ const viewRoute = createRoute({
   },
 })
 
+// A page of a base. Its variables are in the address, as v.<name>.
+const pageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/bases/$baseId/pages/$pageId',
+  validateSearch: validatePageSearch,
+  component: function PageRouteComponent() {
+    const { baseId, pageId } = pageRoute.useParams()
+    const search = pageRoute.useSearch()
+    return <PagePage key={pageId} baseId={baseId} pageId={pageId} search={search} />
+  },
+})
+
 const publicFormRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/forms/$token',
@@ -307,6 +321,7 @@ const routeTree = rootRoute.addChildren([
   baseRoute,
   tableRoute,
   viewRoute,
+  pageRoute,
   // Sign-up and password reset
   signUpRoute,
   verifySignUpRoute,
