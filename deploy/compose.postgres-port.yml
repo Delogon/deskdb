@@ -1,0 +1,60 @@
+# PostgreSQL for other programs: publishes the port of the postgres service, on 127.0.0.1 unless
+# DESKDB_POSTGRES_BIND says otherwise (docs/POSTGRES.md). Use it as an overlay:
+#
+#   export DESKDB_PG_TLS_HOSTS=db.example.org   # the name the programs connect to, for the certificate
+#   export DESKDB_POSTGRES_BIND=0.0.0.0         # only to accept other machines
+#   docker compose -f deploy/compose.yml -f deploy/compose.postgres-port.yml up -d
+#
+# Over that port only the database logins that DeskDB makes are accepted, with TLS 1.3 and a
+# password. DeskDB's own roles and the superuser are rejected (postgres-conf/pg_hba.conf).
+# Needs Docker Compose 2.24.4 or newer (`!override`).
+#
+# How the rules tell the two apart: the published port arrives on a network of its own with a
+# fixed subnet, and DeskDB talks to PostgreSQL on an internal one. Docker publishes a port only
+# through a network that is not internal, so what comes in from outside cannot arrive on DeskDB's.
+services:
+  pg-tls-init:
+    # "postgres" is what DeskDB connects to; the rest are the names other programs use.
+    command:
+      [
+        "pg-tls-init",
+        "--dir",
+        "/pgtls",
+        "--hosts",
+        "postgres,localhost,127.0.0.1,${DESKDB_PG_TLS_HOSTS:-}",
+        "--owner-uid",
+        "70",
+      ]
+
+  postgres:
+    networks: !override
+      - pgdb
+      - pgpublic
+    ports:
+      - "${DESKDB_POSTGRES_BIND:-127.0.0.1}:${DESKDB_POSTGRES_PORT:-5432}:5432"
+
+  deskdb:
+    networks:
+      - default
+      - pgdb
+    environment:
+      # The port and CA certificate that the connection panel shows.
+      DESKDB_POSTGRES_PORT: ${DESKDB_POSTGRES_PORT:-5432}
+      DESKDB_POSTGRES_CA_FILE: /pgtls/ca.crt
+
+  deskdb-maintain:
+    networks:
+      - default
+      - pgdb
+    environment:
+      DESKDB_POSTGRES_PORT: ${DESKDB_POSTGRES_PORT:-5432}
+
+networks:
+  pgdb:
+    internal: true
+  pgpublic:
+    enable_ipv6: false
+    ipam:
+      config:
+        # postgres-conf/pg_hba.conf names this subnet.
+        - subnet: 172.30.97.0/28

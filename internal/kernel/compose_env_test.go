@@ -17,7 +17,8 @@ func TestComposeFilesPassTheSettingsTheyAdvertise(t *testing.T) {
 		return string(b)
 	}
 	for file, vars := range map[string][]string{
-		"../../deploy/compose.aio.yml": {"DESKDB_TLS", "DESKDB_TLS_ADDR", "DESKDB_TLS_EMAIL"},
+		"../../deploy/compose.aio.yml": {"DESKDB_TLS", "DESKDB_TLS_ADDR", "DESKDB_TLS_EMAIL", "DESKDB_POSTGRES_PORT",
+			"DESKDB_PG_TLS_HOSTS", "DESKDB_POSTGRES_TLS_CERT", "DESKDB_POSTGRES_TLS_KEY", "DESKDB_PG_SSL_GROUPS"},
 		"../../deploy/compose.yml":     {"DESKDB_PITR_SPOOL_CAP_BYTES"},
 	} {
 		text := read(file)
