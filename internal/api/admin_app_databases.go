@@ -1,0 +1,87 @@
+package api
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// AppDatabase is a database of its own on DeskDB's PostgreSQL server, for
+// another program (docs/POSTGRES.md).
+type AppDatabase struct {
+	ID uuid.UUID `json:"id"`
+	// Name is what the admin chose; Database is the PostgreSQL database.
+	Name     string `json:"name"`
+	Database string `json:"database"`
+	// Role is the PostgreSQL role the program signs in as.
+	Role string `json:"role"`
+	Note string `json:"note"`
+	// State: pending (being made or changed), active, disabled (switched off
+	// by the check), failed, to_be_deleted (until deleteAfter), dropping.
+	State string `json:"state" enum:"pending,active,disabled,failed,to_be_deleted,dropping"`
+	// DisabledReason says why the login is switched off.
+	DisabledReason string `json:"disabledReason,omitempty"`
+	// Error is why maintain could not do what was asked.
+	Error string `json:"error,omitempty"`
+	// NeedsPassword: set a new password to use the database again.
+	NeedsPassword   bool  `json:"needsPassword,omitempty"`
+	ConnectionLimit int   `json:"connectionLimit"`
+	SizeLimitBytes  int64 `json:"sizeLimitBytes" doc:"0 is no limit."`
+	// SizeBytes is what the health job measured last, at MeasuredAt.
+	SizeBytes  int64      `json:"sizeBytes"`
+	MeasuredAt *time.Time `json:"measuredAt,omitempty"`
+	// ReadOnly is why new sessions cannot write: size (above 110 % of the
+	// limit) or disk (the disk is nearly full). Empty when they can.
+	ReadOnly    string     `json:"readOnly,omitempty" enum:"size,disk"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	CreatedBy   *uuid.UUID `json:"createdBy,omitempty"`
+	RotatedAt   *time.Time `json:"rotatedAt,omitempty"`
+	LastSeenAt  *time.Time `json:"lastSeenAt,omitempty"`
+	DeleteAfter *time.Time `json:"deleteAfter,omitempty"`
+}
+
+// PostgresExtension is an extension that the owner of an app database may
+// create in it.
+type PostgresExtension struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Comment string `json:"comment"`
+}
+
+// AppDatabaseList is what the admin page shows.
+type AppDatabaseList struct {
+	Databases []AppDatabase `json:"databases" nullable:"false"`
+	// Available says whether databases can be made now; Reason why not.
+	Available bool   `json:"available"`
+	Reason    string `json:"reason,omitempty" enum:"off,single_role,no_createrole,no_maintain"`
+	// Max is how many there may be; 0 is no limit.
+	Max        int                 `json:"max"`
+	Extensions []PostgresExtension `json:"extensions" nullable:"false"`
+}
+
+// AppDatabaseCreate is the request to make an app database.
+type AppDatabaseCreate struct {
+	Name string `json:"name" pattern:"^[a-z][a-z0-9_]{0,40}$" doc:"Lower-case letters, digits and underscores. The database is app_<name>."`
+	Note string `json:"note,omitempty" maxLength:"500"`
+	// SizeLimitBytes is advisory; 0 or absent is no limit.
+	SizeLimitBytes int64 `json:"sizeLimitBytes,omitempty" minimum:"0"`
+}
+
+// AppDatabaseUpdate changes an app database. Absent fields stay as they are.
+type AppDatabaseUpdate struct {
+	Note            *string `json:"note,omitempty" maxLength:"500"`
+	SizeLimitBytes  *int64  `json:"sizeLimitBytes,omitempty" minimum:"0" doc:"0 removes the limit."`
+	ConnectionLimit *int    `json:"connectionLimit,omitempty" minimum:"1" maximum:"100"`
+}
+
+// AppDatabaseSecret is an app database with a new password, shown this once.
+type AppDatabaseSecret struct {
+	Database      AppDatabase `json:"database"`
+	Password      string      `json:"password"`
+	ConnectionURL string      `json:"connectionUrl"`
+}
+
+// AppDatabaseDrop drops an app database at once.
+type AppDatabaseDrop struct {
+	ConfirmDatabase string `json:"confirmDatabase" doc:"The database's name (app_<name>), typed to confirm."`
+}

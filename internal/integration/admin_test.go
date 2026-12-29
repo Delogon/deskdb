@@ -146,6 +146,14 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		{http.MethodGet, adminURL("backups", "pitr"), nil},
 		// M7-D06 PostgreSQL extensions
 		{http.MethodGet, adminURL("extensions"), nil},
+		// PC04 app databases
+		{http.MethodGet, adminURL("app-databases"), nil},
+		{http.MethodPost, adminURL("app-databases"), map[string]any{"name": "shop"}},
+		{http.MethodPatch, adminURL("app-databases", someone), map[string]any{}},
+		{http.MethodPost, adminURL("app-databases", someone, "rotate"), nil},
+		{http.MethodPost, adminURL("app-databases", someone, "disable"), nil},
+		{http.MethodPost, adminURL("app-databases", someone, "restore"), nil},
+		{http.MethodPost, adminURL("app-databases", someone, "drop"), map[string]any{"confirmDatabase": "app_shop"}},
 		// M7-D01 table health
 		{http.MethodGet, adminURL("table-health"), nil},
 		{http.MethodPost, adminURL("table-health", "jobs", someone, "cancel"), nil},

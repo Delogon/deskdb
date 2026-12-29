@@ -136,6 +136,8 @@ DeskDB can hand out PostgreSQL logins of their own: read connections to a base, 
 
 ```sql
 ALTER ROLE deskdb_owner CREATEROLE;
+-- In DeskDB's database, if maintain writes the include file of pg_hba.conf (POSTGRES.md).
+GRANT EXECUTE ON FUNCTION pg_catalog.pg_reload_conf() TO deskdb_owner;
 -- Optional: lets DeskDB limit the temporary files of each login (64 MB).
 GRANT SET ON PARAMETER temp_file_limit TO deskdb_owner;
 ```

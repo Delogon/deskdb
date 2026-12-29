@@ -495,6 +495,20 @@ What the maintenance process does to PostgreSQL logins by itself ([INSTALL.md](I
 
 <!-- PC04 -->
 
+### App databases
+
+What an instance admin does to [app databases](POSTGRES.md#app-databases). The object is the app database; `name` and `database` are in the details.
+
+| Action | Object | Details |
+|---|---|---|
+| `app_database.create` | app database | `sizeLimitBytes`, `connectionLimit`. |
+| `app_database.rotate` | app database | A new password. |
+| `app_database.update` | app database | The note changed. |
+| `app_database.limit_change` | app database | The new `sizeLimitBytes` or `connectionLimit`. |
+| `app_database.disable` | app database | Switched off, to be deleted after seven days. |
+| `app_database.restore` | app database | Kept after all, or its login switched on again. |
+| `app_database.drop` | app database | The drop was asked for. No actor: the seven days were over. |
+
 <!-- M8-P01 -->
 
 <!-- M8-P04 -->

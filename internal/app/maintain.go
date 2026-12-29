@@ -64,6 +64,7 @@ func MaintenanceKinds() []string {
 		// PC02
 
 		// PC04
+		pgconn.KindAppDB,
 
 		// PC05
 	}
@@ -110,6 +111,7 @@ func (a *App) StartMaintenance(parent context.Context) error {
 		return err
 	}
 	a.startPgConn(ctx)
+	a.startAppDatabases(ctx, a.log)
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()

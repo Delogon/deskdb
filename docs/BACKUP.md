@@ -342,6 +342,7 @@ Restoring a base archive works on a running instance, in **one transaction** of 
 - A dump restores to the moment of an archive. To reach a moment in between, use [point-in-time recovery](#point-in-time-recovery) (compose and all-in-one out of the box; a self-managed external PostgreSQL with `DESKDB_PITR_SPOOL` too, see [PITR.md](PITR.md#external-postgresql); not a managed database service).
 - Archives are signed (hybrid Ed25519 and ML-DSA-65, see [Signed archives](#signed-archives)) when the instance has a signing key; one written before signing existed, or before `deskdb maintain` made the key, is not, and `restore` warns about it. Checksums alone find damage, not tampering. Whether an archive came from your instance is proved only by comparing its signing key with the kit, which `restore --kit` and `backup verify --kit` do.
 - Attachment objects in S3 are not in the archive.
+- [App databases](POSTGRES.md#app-databases) are not in the archive.
 - Restore needs the archive as a seekable file. A base restore reads it once per section of the dump.
 - Backup, restore and snapshots need `pg_dump` and `pg_restore` of the server's major version or newer ([INSTALL.md](INSTALL.md)). An archive written by a newer pg_dump may need an equally new pg_restore.
 - The restore target is an empty database; merging into a live instance exists only for base archives.

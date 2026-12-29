@@ -29,6 +29,7 @@ func (a *App) wireDataShapes(opts Options, module moduleLogger) error {
 		// PC03
 
 		// PC04
+		func() error { return a.wireAppDatabases(opts) },
 
 		// PC07
 

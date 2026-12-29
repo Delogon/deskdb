@@ -358,6 +358,18 @@ const (
 
 // PC04
 
+// What an admin does to app databases.
+const (
+	AppDatabaseCreate      Action = "app_database.create"
+	AppDatabaseRotate      Action = "app_database.rotate"
+	AppDatabaseUpdate      Action = "app_database.update"
+	AppDatabaseLimitChange Action = "app_database.limit_change"
+	AppDatabaseDisable     Action = "app_database.disable"
+	AppDatabaseRestore     Action = "app_database.restore"
+	// AppDatabaseDrop has no actor when the seven days are over.
+	AppDatabaseDrop Action = "app_database.drop"
+)
+
 // M8-P01
 
 // M8-P04
@@ -593,6 +605,13 @@ var definitions = []Definition{
 	// PC03
 
 	// PC04
+	{AppDatabaseCreate, ScopeInstance, false},
+	{AppDatabaseRotate, ScopeInstance, false},
+	{AppDatabaseUpdate, ScopeInstance, false},
+	{AppDatabaseLimitChange, ScopeInstance, false},
+	{AppDatabaseDisable, ScopeInstance, false},
+	{AppDatabaseRestore, ScopeInstance, false},
+	{AppDatabaseDrop, ScopeInstance, false},
 
 	// M8-P01
 

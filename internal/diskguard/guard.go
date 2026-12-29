@@ -58,6 +58,8 @@ type Options struct {
 	// FS replaces the disk reading, for tests. Nil: the real one.
 	FS  FS
 	Log *slog.Logger
+	// OnCheck is told the result of every check, outside the guard's lock.
+	OnCheck func(ctx context.Context, s Status)
 	// Interval is the time between checks while all is well. Default 30s.
 	Interval time.Duration
 	// Now replaces the clock, for tests.
@@ -198,13 +200,20 @@ func (g *Guard) paths(ctx context.Context) []watched {
 // Check reads every volume once, updates the read-only mode, the alerts and
 // the ballast, and returns the new status. The watcher calls it; so can tests
 // and the release action.
-func (g *Guard) Check(ctx context.Context) Status { return g.check(ctx, true) }
+func (g *Guard) Check(ctx context.Context) Status { return g.report(ctx, g.check(ctx, true)) }
 
 // CheckDisks is Check without making the ballast file: the server calls it
 // before it listens, so that a start on a full disk is read-only from the
 // first request, while writing the ballast (up to 1 GiB where the filesystem
 // cannot preallocate) is left to Run.
-func (g *Guard) CheckDisks(ctx context.Context) Status { return g.check(ctx, false) }
+func (g *Guard) CheckDisks(ctx context.Context) Status { return g.report(ctx, g.check(ctx, false)) }
+
+func (g *Guard) report(ctx context.Context, s Status) Status {
+	if g != nil && g.o.OnCheck != nil {
+		g.o.OnCheck(ctx, s)
+	}
+	return s
+}
 
 func (g *Guard) check(ctx context.Context, ballast bool) Status {
 	if g == nil {

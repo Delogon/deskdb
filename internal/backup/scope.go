@@ -139,6 +139,8 @@ var instanceOnly = map[string]bool{
 	// PC03
 
 	// PC04
+	// Which app databases there are, next to their logins. Their content is not in a DeskDB backup.
+	"app_databases": true,
 
 	// PC05
 
