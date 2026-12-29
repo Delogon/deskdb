@@ -28,7 +28,7 @@ A lookup is read-only. It updates by itself when the source changes.
 
 A **Rollup** works like a lookup but combines the values into one: **count**, **sum**, **average**, **min**, **max**, **unique count**, and for text or checkboxes **concat**, **all** and **any**. For example a Projects table can roll up the **Hours** of its tasks into a total.
 
-Numbers are exact: sums do not lose cents to rounding. A rollup cannot be sorted or filtered.
+Numbers are exact: sums do not lose cents to rounding. A rollup cannot be sorted or filtered. It can also combine the results of a formula in the linked records. A value that could not be calculated, for example after a division by zero, is left out like an empty one.
 
 ## Formula: calculate within a record
 
@@ -36,7 +36,7 @@ A **Formula** field computes a value from the other fields of the same record. W
 
 ```
 {Price} * {Quantity}
-IF({Status} = "Done", "Finished", "Open")
+IF({Paid}, "Finished", "Open")
 DATEADD({Start}, 14, "days")
 {First name} & " " & {Last name}
 ```
@@ -46,7 +46,21 @@ DATEADD({Start}, 14, "days")
 - If a formula has a mistake, DeskDB marks where and says what is wrong before you can save it.
 - A formula that reads a field depends on it. If you rename that field, the formula keeps working. DeskDB refuses to trash a field that other fields read, and tells you which ones. See [Tables and fields](tables-and-fields.md#before-you-trash-a-field).
 
-Formulas can use text, number, checkbox, date and select fields of the same record. They cannot use attachments, collaborators, links, lookups or rollups.
+Formulas can use text, number, checkbox and date fields of the same record, and other formulas, lookups and rollups. They cannot use attachments, collaborators, links or select fields.
+
+### Calculate with values from linked records
+
+A formula can read a lookup or a rollup. This is how an order adds up its lines:
+
+1. **Products** has a **Price**.
+2. **Order lines** links to Products, and has a **Quantity** and a lookup **Unit price** that shows the price of the product.
+3. A formula **Amount** in Order lines calculates `{Quantity} * {Unit price}`.
+4. **Orders** links to Order lines, and a rollup **Total** adds up the **Amount** of the lines.
+5. A formula in Orders can go on from there, for example `{Total} * 1.19`.
+
+When a price changes, every amount and total follows by itself.
+
+A formula that reads a lookup or a rollup has the same limits as they do: you can show it, export it and roll it up, but you cannot sort, filter, group or summarise by it. If a view already sorts or filters by a formula and you change it to read a lookup, the view stops doing so and shows all its records. A shared link of a view that filters by it stops working until you change the filter.
 
 ## Hidden and read-only
 
