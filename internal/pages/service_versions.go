@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -153,13 +152,8 @@ func (s *Service) RestoreVersion(ctx context.Context, actor auth.Actor, pageID u
 		}
 		next := old
 		next.Name, next.Icon, next.Document = c.Name, c.Icon, c.Document
-		if err := s.save(ctx, tx, actor, old, &next); err != nil {
+		if err := s.save(ctx, tx, actor, old, &next, version); err != nil {
 			return err
-		}
-		if next.Version != old.Version {
-			if err := auditPage(ctx, tx, actor, next, audit.PageRestore, map[string]any{"restored": version, "version": next.Version}); err != nil {
-				return err
-			}
 		}
 		out, err = s.page(ctx, tx, next, reach{canEdit: true})
 		return err
@@ -232,7 +226,7 @@ func (s *Service) Undo(ctx context.Context, tx pgx.Tx, actor auth.Actor, c recor
 		}
 		next.Document = before.Document
 	}
-	return s.save(ctx, tx, actor, old, &next)
+	return s.save(ctx, tx, actor, old, &next, 0)
 }
 
 // untrash takes a page out of the trash again.

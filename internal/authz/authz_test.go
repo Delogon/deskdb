@@ -110,7 +110,7 @@ func TestUnknownRolesAndActionsAreRefused(t *testing.T) {
 	if got := Capabilities("nobody"); len(got) != 0 {
 		t.Fatalf("an unknown role has capabilities %v", got)
 	}
-	if got := Capabilities(RoleViewer); !slices.Equal(got, []string{"workspace.read", "views.personal", "data.export"}) {
+	if got := Capabilities(RoleViewer); !slices.Equal(got, []string{"workspace.read", "views.personal", "data.export", "page.read"}) {
 		t.Fatalf("a viewer's capabilities are %v", got)
 	}
 }

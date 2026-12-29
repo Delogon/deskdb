@@ -735,7 +735,7 @@ func TestUndoOfWhatAnAutomationWroteIsForAdmins(t *testing.T) {
 		}
 		return automated.ID != uuid.Nil
 	})
-	if automated.Actor == nil && automated.TableID != f.people.ID {
+	if automated.Actor == nil && (automated.TableID == nil || *automated.TableID != f.people.ID) {
 		t.Fatalf("automation change = %+v", automated)
 	}
 	editor.send(http.MethodPost, undoPath(automated.ID), api.UndoRequest{}).wantStatus(http.StatusForbidden)

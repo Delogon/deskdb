@@ -448,7 +448,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, pageID uuid.UUID
 		if len(problems) > 0 {
 			return &ProblemsError{Problems: problems}
 		}
-		if err := s.save(ctx, tx, actor, old, &next); err != nil {
+		if err := s.save(ctx, tx, actor, old, &next, 0); err != nil {
 			return err
 		}
 		out, err = s.page(ctx, tx, next, reach{canEdit: true})
@@ -472,8 +472,9 @@ func (s *Service) mayChangeAccess(ctx context.Context, tx pgx.Tx, actor auth.Act
 }
 
 // save stores what differs between old and next, with a new version when the
-// name, the icon or the document does. The caller has checked both.
-func (s *Service) save(ctx context.Context, tx pgx.Tx, actor auth.Actor, old Stored, next *Stored) error {
+// name, the icon or the document does. restored is the version that next comes
+// from, or 0. The caller has checked both.
+func (s *Service) save(ctx context.Context, tx pgx.Tx, actor auth.Actor, old Stored, next *Stored, restored int) error {
 	var changed []string
 	if next.Name != old.Name {
 		changed = append(changed, "name")
@@ -497,7 +498,11 @@ func (s *Service) save(ctx context.Context, tx pgx.Tx, actor auth.Actor, old Sto
 		if err := s.noteVersion(ctx, tx, actor, next, history.KindUpdate); err != nil {
 			return err
 		}
-		if err := auditPage(ctx, tx, actor, *next, audit.PageUpdate, map[string]any{"changed": changed, "version": next.Version}); err != nil {
+		action, details := audit.PageUpdate, map[string]any{"changed": changed, "version": next.Version}
+		if restored > 0 {
+			action, details = audit.PageRestore, map[string]any{"restored": restored, "version": next.Version}
+		}
+		if err := auditPage(ctx, tx, actor, *next, action, details); err != nil {
 			return err
 		}
 	}
