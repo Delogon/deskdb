@@ -67,6 +67,12 @@ const (
 	// every active instance admin, and carries no content: the client fetches
 	// the list from the admin API.
 	EventAlertsChanged = "alerts.changed"
+
+	// EventPageChanged: a page of the base was made, changed, ordered or
+	// deleted, or who sees it changed. The payload has pageId, or nothing when
+	// the order changed. A draft tells only its creator (TopicUser, with
+	// baseId).
+	EventPageChanged = "page.changed"
 )
 
 // Event is one change to announce.

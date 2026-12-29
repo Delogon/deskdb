@@ -55,6 +55,10 @@ var baseFilters = map[string]string{
 
 	// M8-P01
 
+	// A fork gives every id in a page's document its new value, as in a view's configuration.
+	"pages":         "base_id = '%B%'",
+	"page_versions": "page_id IN (SELECT id FROM deskdb.pages WHERE base_id = '%B%')",
+
 	// M8-P11
 }
 

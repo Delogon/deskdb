@@ -47,23 +47,34 @@ type changeRow struct {
 	api.Change
 	workspaceID uuid.UUID
 	actorID     *uuid.UUID
+	// tableID is the table, or the nil id for a change to a page.
+	tableID uuid.UUID
+	// pageAccess and pageCreator say who sees the page of a change.
+	pageAccess  string
+	pageCreator *uuid.UUID
 }
 
 const changeColumns = `c.id, c.workspace_id, c.base_id, c.table_id, coalesce(t.name, ''), c.kind, c.source, c.record_count,
-	c.created_at, c.actor_id, coalesce(u.name, ''), c.token_id, c.undo_of, c.undone_by, c.state, coalesce(c.error, '')`
+	c.created_at, c.actor_id, coalesce(u.name, ''), c.token_id, c.undo_of, c.undone_by, c.state, coalesce(c.error, ''),
+	c.page_id, coalesce(p.name, ''), coalesce(p.access, ''), p.created_by`
 
 const changeFrom = `
 	FROM deskdb.changes c
 	LEFT JOIN deskdb.tables t ON t.id = c.table_id
+	LEFT JOIN deskdb.pages p ON p.id = c.page_id
 	LEFT JOIN deskdb.users u ON u.id = c.actor_id`
 
 func scanChange(r pgx.Row) (changeRow, error) {
 	var c changeRow
 	var actorName string
 	err := r.Scan(&c.ID, &c.workspaceID, &c.BaseID, &c.TableID, &c.TableName, &c.Kind, &c.Source, &c.RecordCount,
-		&c.CreatedAt, &c.actorID, &actorName, &c.TokenID, &c.UndoOf, &c.UndoneBy, &c.State, &c.Error)
+		&c.CreatedAt, &c.actorID, &actorName, &c.TokenID, &c.UndoOf, &c.UndoneBy, &c.State, &c.Error,
+		&c.PageID, &c.PageName, &c.pageAccess, &c.pageCreator)
 	if err != nil {
 		return c, err
+	}
+	if c.TableID != nil {
+		c.tableID = *c.TableID
 	}
 	c.CreatedAt = c.CreatedAt.UTC()
 	if c.actorID != nil && actorName != "" {
@@ -169,8 +180,11 @@ type changeCursor struct {
 // describe fills in what the caller may do with the change: the table name
 // when the caller may see the table, and whether and why not they may undo it.
 func (s *Service) describe(ctx context.Context, actor auth.Actor, caller baseCaller, c *changeRow) {
-	if !caller.access.TableVisible(c.TableID) {
+	if !caller.access.TableVisible(c.tableID) {
 		c.TableName = ""
+	}
+	if !c.pageVisible(actor) {
+		c.PageName = ""
 	}
 	c.CanUndo, c.WhyNot = s.undoVerdict(ctx, actor, caller, c)
 }
@@ -179,7 +193,11 @@ func (s *Service) describe(ctx context.Context, actor auth.Actor, caller baseCal
 // not. It does not look at the history: Undo does, and says whether the change
 // is too old.
 func (s *Service) undoVerdict(ctx context.Context, actor auth.Actor, caller baseCaller, c *changeRow) (bool, string) {
-	if err := caller.m.Allow(ctx, authz.ActionRecordWrite); err != nil {
+	if c.PageID != nil {
+		if why := pageUndoRefusal(ctx, actor, caller, c); why != "" {
+			return false, why
+		}
+	} else if err := caller.m.Allow(ctx, authz.ActionRecordWrite); err != nil {
 		return false, "Your role does not allow changing records."
 	}
 	switch {
@@ -332,7 +350,7 @@ func (s *Service) tooOld(ctx context.Context, q db.Querier, c *changeRow) (strin
 		} else if why != "" {
 			return why, nil
 		}
-		if days, ok := s.tableKeepDays(ctx, c.TableID); ok && time.Since(c.CreatedAt) > time.Duration(days)*24*time.Hour {
+		if days, ok := s.tableKeepDays(ctx, c.tableID); ok && time.Since(c.CreatedAt) > time.Duration(days)*24*time.Hour {
 			// M7-D08: the table's own retention ended the history.
 			return fmt.Sprintf("This table keeps its change history for %d days, and this change is older, so it cannot be undone.", days), nil
 		}

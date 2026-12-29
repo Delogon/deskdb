@@ -48,16 +48,37 @@ type Ref struct {
 // References are visited in the order of the struct, so changing table ids and
 // field ids in one walk works: TableID is read before anything changes.
 func WalkRefs(props any, fn func(Ref)) {
-	walkStruct(reflect.ValueOf(props), "", nil, fn)
+	walkStruct(reflect.ValueOf(props), "", nil, walker{ref: fn})
+}
+
+// WalkFilters calls fn for every filter in props (a *api.Filter), with the
+// table it is about, and puts what fn returns in its place. A nil filter
+// matches everything.
+func WalkFilters(props any, fn func(path string, tableID uuid.UUID, f *api.Filter) *api.Filter) {
+	walkStruct(reflect.ValueOf(props), "", nil, walker{filter: fn})
+}
+
+// walkSorts calls fn for every order in props.
+func walkSorts(props any, fn func(path string, tableID uuid.UUID, sorts []api.Sort)) {
+	walkStruct(reflect.ValueOf(props), "", nil, walker{sorts: fn})
+}
+
+// walker is what a walk calls; the ones it leaves out are nil.
+type walker struct {
+	ref    func(Ref)
+	filter func(path string, tableID uuid.UUID, f *api.Filter) *api.Filter
+	sorts  func(path string, tableID uuid.UUID, sorts []api.Sort)
 }
 
 var (
-	uuidType   = reflect.TypeOf(uuid.UUID{})
-	filterType = reflect.TypeOf(api.Filter{})
-	sortType   = reflect.TypeOf(api.Sort{})
+	uuidType      = reflect.TypeOf(uuid.UUID{})
+	filterType    = reflect.TypeOf(api.Filter{})
+	filterPtrType = reflect.TypeOf((*api.Filter)(nil))
+	sortType      = reflect.TypeOf(api.Sort{})
+	sortsType     = reflect.TypeOf([]api.Sort(nil))
 )
 
-func walkStruct(v reflect.Value, path string, scope map[string]uuid.UUID, fn func(Ref)) {
+func walkStruct(v reflect.Value, path string, scope map[string]uuid.UUID, w walker) {
 	for v.Kind() == reflect.Pointer {
 		if v.IsNil() {
 			return
@@ -95,11 +116,15 @@ func walkStruct(v reflect.Value, path string, scope map[string]uuid.UUID, fn fun
 		if path != "" {
 			p = path + "." + name
 		}
-		walkValue(v.Field(i), p, RefKind(sf.Tag.Get("ref")), inner[sf.Tag.Get("of")], inner, fn)
+		walkValue(v.Field(i), p, RefKind(sf.Tag.Get("ref")), inner[sf.Tag.Get("of")], inner, w)
 	}
 }
 
-func walkValue(v reflect.Value, path string, kind RefKind, tableID uuid.UUID, scope map[string]uuid.UUID, fn func(Ref)) {
+func walkValue(v reflect.Value, path string, kind RefKind, tableID uuid.UUID, scope map[string]uuid.UUID, w walker) {
+	if v.Type() == filterPtrType && w.filter != nil && !v.IsNil() {
+		v.Set(reflect.ValueOf(w.filter(path, tableID, v.Interface().(*api.Filter))))
+		return
+	}
 	for v.Kind() == reflect.Pointer {
 		if v.IsNil() {
 			return
@@ -107,36 +132,42 @@ func walkValue(v reflect.Value, path string, kind RefKind, tableID uuid.UUID, sc
 		v = v.Elem()
 	}
 	switch {
+	case w.ref == nil && v.Kind() != reflect.Slice && v.Kind() != reflect.Struct:
+	case w.ref == nil && (v.Type() == filterType || v.Type() == sortType):
+	case w.sorts != nil && v.Type() == sortsType:
+		if v.Len() > 0 {
+			w.sorts(path, tableID, v.Interface().([]api.Sort))
+		}
 	case v.Type() == filterType:
-		walkFilter(v.Addr().Interface().(*api.Filter), path, tableID, fn)
+		walkFilter(v.Addr().Interface().(*api.Filter), path, tableID, w)
 	case v.Type() == sortType:
 		s := v.Addr().Interface().(*api.Sort)
-		fn(Ref{Kind: RefField, ID: &s.FieldID, TableID: tableID, Path: path + ".fieldId"})
+		w.ref(Ref{Kind: RefField, ID: &s.FieldID, TableID: tableID, Path: path + ".fieldId"})
 	case v.Type() == uuidType:
 		if kind != "" && v.Interface().(uuid.UUID) != uuid.Nil {
-			fn(Ref{Kind: kind, ID: v.Addr().Interface().(*uuid.UUID), TableID: tableID, Path: path})
+			w.ref(Ref{Kind: kind, ID: v.Addr().Interface().(*uuid.UUID), TableID: tableID, Path: path})
 		}
 	case v.Kind() == reflect.String:
 		if kind == RefVariable && v.String() != "" {
-			fn(Ref{Kind: RefVariable, Variable: v.String(), Path: path})
+			w.ref(Ref{Kind: RefVariable, Variable: v.String(), Path: path})
 		}
 	case v.Kind() == reflect.Slice:
 		for i := 0; i < v.Len(); i++ {
-			walkValue(v.Index(i), fmt.Sprintf("%s[%d]", path, i), kind, tableID, scope, fn)
+			walkValue(v.Index(i), fmt.Sprintf("%s[%d]", path, i), kind, tableID, scope, w)
 		}
 	case v.Kind() == reflect.Struct:
-		walkStruct(v, path, scope, fn)
+		walkStruct(v, path, scope, w)
 	}
 }
 
-func walkFilter(f *api.Filter, path string, tableID uuid.UUID, fn func(Ref)) {
+func walkFilter(f *api.Filter, path string, tableID uuid.UUID, w walker) {
 	if f.FieldID != nil {
-		fn(Ref{Kind: RefField, ID: f.FieldID, TableID: tableID, Path: path + ".fieldId"})
+		w.ref(Ref{Kind: RefField, ID: f.FieldID, TableID: tableID, Path: path + ".fieldId"})
 	}
 	if name, ok := VarName(f.Value); ok {
-		fn(Ref{Kind: RefVariable, Variable: name, Path: path + ".value"})
+		w.ref(Ref{Kind: RefVariable, Variable: name, Path: path + ".value"})
 	}
 	for i := range f.Args {
-		walkFilter(&f.Args[i], fmt.Sprintf("%s.args[%d]", path, i), tableID, fn)
+		walkFilter(&f.Args[i], fmt.Sprintf("%s.args[%d]", path, i), tableID, w)
 	}
 }

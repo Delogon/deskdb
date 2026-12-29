@@ -104,6 +104,11 @@ func (s *Service) ExportTemplate(ctx context.Context, baseID uuid.UUID, includeR
 		}
 		doc.Tables = append(doc.Tables, table)
 	}
+	if s.pages != nil {
+		if doc.Pages, err = s.pages.ExportTx(ctx, tx, baseID); err != nil {
+			return api.Template{}, err
+		}
+	}
 	return doc, nil
 }
 
@@ -346,6 +351,10 @@ type templatePlan struct {
 	tables []plannedTable
 	// order lists the fields that read others, each after everything it reads.
 	order []plannedNode
+	// records has the new record ids by table, and links the same by the link
+	// field whose target the records are in. Both are keyed by the template's
+	// ids and empty when the import takes no records.
+	records, links map[uuid.UUID]map[uuid.UUID]uuid.UUID
 }
 
 // ImportTemplateTx installs a template in the transaction that creates its
@@ -357,7 +366,7 @@ type templatePlan struct {
 // another. Then the tables are created with the fields that read nothing, the
 // fields that read others follow in the order of what they read, so a lookup
 // meets its link and a formula meets the fields it computes from, and the
-// views and, with includeRecords, the records come last. The field types and
+// views, the pages and, with includeRecords, the records come last. The field types and
 // the views check themselves again as they are stored, and the database
 // checks the rest; any refusal rolls back the whole base.
 //
@@ -468,6 +477,11 @@ func (s *Service) ImportTemplateTx(ctx context.Context, tx pgx.Tx, actor auth.Ac
 			}
 		}
 	}
+	if s.pages != nil {
+		if err := s.pages.ImportTx(ctx, tx, actor, seed, doc.Pages, PageIDs{CopyIDs: plan.ids, Records: plan.records, Links: plan.links}); err != nil {
+			return 0, err
+		}
+	}
 	if !includeRecords {
 		return 0, nil
 	}
@@ -504,8 +518,8 @@ func (plan templatePlan) newField(f *plannedField, options json.RawMessage) NewF
 // the fresh identifiers, the validated options, and the creation order.
 func (s *Service) planTemplate(doc api.Template, includeRecords bool) (templatePlan, error) {
 	plan := templatePlan{ids: CopyIDs{
-		Fields: map[uuid.UUID]uuid.UUID{}, Tables: map[uuid.UUID]uuid.UUID{},
-	}}
+		Fields: map[uuid.UUID]uuid.UUID{}, Tables: map[uuid.UUID]uuid.UUID{}, Views: map[uuid.UUID]uuid.UUID{},
+	}, records: map[uuid.UUID]map[uuid.UUID]uuid.UUID{}, links: map[uuid.UUID]map[uuid.UUID]uuid.UUID{}}
 	if doc.Version != api.TemplateVersion {
 		return plan, kernel.Invalid(fmt.Sprintf(
 			"The template is of version %d, and this server reads version %d.", doc.Version, api.TemplateVersion))
@@ -778,6 +792,7 @@ func planRecords(plan *templatePlan, tableIndex map[uuid.UUID]int) error {
 			ids[record.ID] = fresh[j]
 		}
 		recordIDs[i] = ids
+		plan.records[table.def.ID] = ids
 		total += len(ids)
 	}
 	if total > maxTemplateRecords {
@@ -793,6 +808,7 @@ func planRecords(plan *templatePlan, tableIndex map[uuid.UUID]int) error {
 			var cfg api.LinkFieldOptions
 			_ = kernel.Unmarshal(f.options, &cfg) // templateReads validated the target.
 			linkTargets[f.def.ID] = recordIDs[tableIndex[cfg.TargetTableID]]
+			plan.links[f.def.ID] = linkTargets[f.def.ID]
 		}
 		for _, record := range table.def.Records {
 			values, err := remapRecordValues(plan.ids.Fields, table, record, linkTargets)

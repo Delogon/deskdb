@@ -78,13 +78,13 @@ func FieldReadOnlyForbidden(name string) error {
 }
 
 // Structural reports whether the action changes the structure of a base or
-// how the whole workspace sees it: its tables and fields, shared views and
-// share links. While a rule narrows a role in a base, the role may not take
+// how the whole workspace sees it: its tables and fields, shared views, pages
+// and share links. While a rule narrows a role in a base, the role may not take
 // these actions there, so that nothing it cannot see is changed, copied or
 // named back to it.
 func Structural(action Action) bool {
 	switch action {
-	case ActionSchemaEdit, ActionViewEdit, ActionShareManage:
+	case ActionSchemaEdit, ActionViewEdit, ActionShareManage, ActionPageWrite, ActionPageAccess:
 		return true
 	default:
 		return false

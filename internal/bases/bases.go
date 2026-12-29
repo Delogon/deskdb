@@ -592,14 +592,14 @@ func (s *Service) purge(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) err
 		return fmt.Errorf("bases: purge: drop schema: %w", err)
 	}
 	// The base's tables, fields and views go with it, and so do the trash
-	// entries of its tables and of the fields and records inside them.
+	// entries of its tables and pages and of the fields and records inside them.
 	tables, err := tableIDs(ctx, tx, snap.ObjectID)
 	if err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM deskdb.trash
-		WHERE (kind = 'table' AND parent_id = $1)
+		WHERE (kind IN ('table', 'page') AND parent_id = $1)
 		   OR (kind IN ('field', 'record', 'view') AND parent_id = ANY($2::uuid[]))`,
 		snap.ObjectID, tables); err != nil {
 		return fmt.Errorf("bases: purge: trash: %w", err)

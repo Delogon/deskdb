@@ -497,6 +497,18 @@ What the maintenance process does to PostgreSQL logins by itself ([INSTALL.md](I
 
 <!-- M8-P01 -->
 
+### Pages
+
+Pages of a base ([PAGES.md](PAGES.md)). No entry holds the text of a block.
+
+| Action | Object | Details |
+|---|---|---|
+| `page.create` | page | `name`, `baseId`, `access`, `blocks` (how many). |
+| `page.update` | page | `name`, `baseId`, `changed` (`name`, `icon`, `document`), `version`; also for an undo. For a new order of a base's pages the object is the base, with `changed` (`order`) and `pages` (how many). |
+| `page.delete` | page | `name`, `baseId`: moved to the trash. Restoring it from there is `trash.restore`, deleting it for good `trash.purge`. |
+| `page.restore` | page | `name`, `baseId`, `restored` (the version put back), `version` (the new one). |
+| `page.access_update` | page | `name`, `baseId`, `from`, `to` (`base`, `draft`). |
+
 <!-- M8-P04 -->
 
 <!-- M8-P11 -->

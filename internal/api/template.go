@@ -11,7 +11,7 @@ import (
 // is never read as if it meant what this version means.
 const TemplateVersion = 1
 
-// Template is a base as a portable document: its tables, fields, views and,
+// Template is a base as a portable document: its tables, fields, views, pages and,
 // when the exporter chose so, its records. It describes what a base is made
 // of and nothing about who uses it:
 //
@@ -39,6 +39,18 @@ type Template struct {
 	// IncludesRecords says whether the tables carry their records.
 	IncludesRecords bool            `json:"includesRecords"`
 	Tables          []TemplateTable `json:"tables"`
+	// Pages are the pages everybody who may read the base sees; a draft
+	// belongs to its creator and stays behind.
+	Pages []TemplatePage `json:"pages,omitempty" maxItems:"200"`
+}
+
+// TemplatePage is one page of a template. Document names the tables, fields,
+// views and pages of the template by the ids they have in it.
+type TemplatePage struct {
+	ID       uuid.UUID       `json:"id"`
+	Name     string          `json:"name" maxLength:"120"`
+	Icon     string          `json:"icon,omitempty" maxLength:"32"`
+	Document json.RawMessage `json:"document"`
 }
 
 // TemplateTable is one table of a template, with its fields, its shared

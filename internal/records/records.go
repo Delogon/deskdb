@@ -57,6 +57,8 @@ type Service struct {
 	words WordSearch
 	// safety takes a safety snapshot before a token's write (SetSafety).
 	safety SafetyHook
+	// pageUndo reverses changes to pages (changes_page.go).
+	pageUndo PageUndo
 	// retention is how long record history is kept.
 	retention time.Duration
 	// jobs runs the undo of a change too large for a request (SetUndoJobs).

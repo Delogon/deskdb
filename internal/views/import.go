@@ -53,10 +53,14 @@ func (s *Service) ImportTx(ctx context.Context, tx pgx.Tx, t tables.Table, defs 
 		if config, err = s.normalizeConfig(ctx, t, def.Kind, config); err != nil {
 			return fmt.Errorf("views: import view %q: %w", name, err)
 		}
+		id := kernel.NewID()
+		if ids.Views != nil && def.ID != uuid.Nil {
+			ids.Views[def.ID] = id
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO deskdb.views (id, table_id, name, kind, owner_user_id, locked, config, ordinal)
 			VALUES ($1, $2, $3, $4, NULL, $5, $6, $7)`,
-			kernel.NewID(), t.ID, name, def.Kind, def.Locked, config, i); err != nil {
+			id, t.ID, name, def.Kind, def.Locked, config, i); err != nil {
 			return fmt.Errorf("views: import: %w", err)
 		}
 	}

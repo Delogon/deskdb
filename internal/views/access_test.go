@@ -28,7 +28,7 @@ func TestNarrowConfigRemovesEveryReferenceToAHiddenField(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &config); err != nil {
 		t.Fatal(err)
 	}
-	out, err := json.Marshal(narrowConfig(config, visible))
+	out, err := json.Marshal(NarrowConfig(config, visible))
 	if err != nil {
 		t.Fatal(err)
 	}
