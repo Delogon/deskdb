@@ -1477,7 +1477,8 @@ export const en = {
   fieldRequiredTag: 'Required',
   fieldUniqueTag: 'Unique',
   fieldModalFormulaLabel: 'Formula',
-  fieldModalFormulaHint: 'Reference a field by name, for example {example}.',
+  fieldModalFormulaHint:
+    'Reference a field by name, for example {example}. Lookups and rollups work too, but a formula that reads one cannot be sorted, filtered or grouped.',
   lookupLinkField: 'Link field',
   lookupChooseField: 'Choose a field',
   lookupTargetField: 'Target field',
@@ -2086,7 +2087,7 @@ export const en = {
 
   chartNotSetUp: 'This chart is not set up yet.',
   chartHiddenField:
-    'This chart uses a field that is hidden from you, for example one with personal data. It is not shown.',
+    'This chart uses a field that it cannot show: one that is hidden from you, for example with personal data, or one that is calculated from linked records.',
   chartSetup: 'Chart settings',
   chartType: 'Chart type',
   chartTypeLine: 'Line',

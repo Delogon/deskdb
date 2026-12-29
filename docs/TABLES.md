@@ -227,7 +227,7 @@ test it.
 
 ### What stays instant, and what is not here
 
-Formulas, lookups and rollups are virtual: Postgres evaluates them in the query, nothing is stored
+Formulas, lookups and rollups are virtual: they are worked out when records are read, nothing is stored
 per record, so adding one to a large table or changing a formula's expression writes no value and
 has no backfill. They are instant at any size, and only a type conversion needs the background
 path. Materialising computed values would be a separate design.

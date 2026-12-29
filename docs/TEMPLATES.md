@@ -76,7 +76,8 @@ A template is JSON, `api.Template` in `internal/api/template.go`:
   the stored form has them: a link's `targetTableId`, the `linkFieldId` and
   `targetFieldId` of a lookup or rollup, and a formula's `{field id}` tokens and
   `fieldIds`. The options of a lookup or rollup also carry the derived `targetType` and
-  `targetOptions`; the import recomputes both when it prepares the field.
+  `targetOptions`, and those of a formula `resultType` and `derived`; the import recomputes
+  them when it prepares the field.
 - **Views** are the shared views of the table, in order, with `name`, `kind`, `locked` and
   the stored `config`: columns, sorts, groups, filters, summaries, colour rules, the
   kanban, calendar and gallery settings, and the form configuration with its fields,

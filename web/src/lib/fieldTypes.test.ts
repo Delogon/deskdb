@@ -4,6 +4,7 @@ import {
   canStackKanban,
   hasGroupTotal,
   isDayOnly,
+  isDerived,
   isNumeric,
   isTemporal,
   summaryOperatorsFor,
@@ -39,6 +40,22 @@ describe('fieldTypes', () => {
     expect(summaryOperatorsFor(formula('date'))).toContain('earliest')
     expect(summaryOperatorsFor(formula('boolean'))).toContain('checked')
     expect(summaryOperatorsFor({ type: 'text' })).toEqual(['count', 'empty', 'filled', 'unique'])
+  })
+
+  it('offers no calculation over a value that comes from linked records', () => {
+    const derived = { type: 'formula', options: { resultType: 'number', derived: true } }
+    for (const field of [derived, { type: 'lookup' }, { type: 'rollup' }]) {
+      expect(isDerived(field)).toBe(true)
+      expect(isNumeric(field)).toBe(false)
+      expect(hasGroupTotal(field)).toBe(false)
+      expect(summaryOperatorsFor(field)).toEqual(['count'])
+    }
+    expect(isTemporal({ type: 'formula', options: { resultType: 'date', derived: true } })).toBe(
+      false,
+    )
+    expect(isDerived(formula('number'))).toBe(false)
+    // Its values still show as what they are.
+    expect(valueTypeOf(derived)).toBe('number')
   })
 
   it('names the fields a board stacks by and rows are coloured by', () => {

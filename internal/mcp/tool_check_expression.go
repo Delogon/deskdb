@@ -41,6 +41,8 @@ type checkAnswer struct {
 	InWords    string    `json:"inWords,omitempty"`
 	ResultType string    `json:"resultType,omitempty"`
 	Problems   []problem `json:"problems,omitempty"`
+	// Note says what a valid formula cannot be used for.
+	Note string `json:"note,omitempty"`
 }
 
 func checkExpressionTool() Tool {
@@ -152,5 +154,11 @@ func checkFormula(t tables.Table, source string) checkAnswer {
 	ans.Valid = true
 	ans.Normal = normal
 	ans.ResultType = c.Type.String()
+	for _, id := range c.FieldIDs {
+		if f, ok := t.Field(id); ok && f.IsDerived() {
+			ans.Note = "The field would be " + notQueryable + "."
+			break
+		}
+	}
 	return ans
 }

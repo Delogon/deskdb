@@ -286,7 +286,7 @@ const MinGroupSize = 5
 func (s *Service) groupable(t tables.Table, f tables.Field) bool {
 	switch t.Access.Handling(f.ID) {
 	case "":
-		return s.mustType(f.Type).Sortable()
+		return fieldtypes.SortableWith(s.mustType(f.Type), f.Options)
 	case tables.HandlingPseudonym:
 		return true
 	}

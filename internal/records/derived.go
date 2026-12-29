@@ -19,7 +19,10 @@ import (
 
 // attachDerived projects values through links. Loading only the requested
 // target derived field allows chains across tables without recursively reading
-// unrelated lookups; the dependency graph prevents cycles.
+// unrelated lookups; the dependency graph prevents cycles. The formulas that
+// read a lookup or a rollup are evaluated last (derived_formula.go), so a
+// lookup of such a formula, a rollup over it and a formula over that rollup
+// work through the same path.
 //
 // A failure travels with the value it left blank: a lookup or a rollup whose
 // result is blank because a linked record's value failed reports that
@@ -34,10 +37,45 @@ func (s *Service) attachDerived(ctx context.Context, q db.Querier, t tables.Tabl
 			return err
 		}
 	}
-	for _, field := range t.Fields {
-		if (field.Type != fieldtypes.Lookup && field.Type != fieldtypes.Rollup) || (wanted != uuid.Nil && wanted != field.ID) {
-			continue
+	formulas := derivedFormulas(t, wanted)
+	var linked []tables.Field
+	if wanted == uuid.Nil {
+		linked = linkedFields(t)
+	} else if field, ok := t.Field(wanted); ok && len(formulas) > 0 {
+		// Only what the wanted formula reads, as far as the requester sees it.
+		inputs, err := linkedInputs(t.Unrestricted(), formulas)
+		if err != nil {
+			return err
 		}
+		for _, input := range inputs {
+			if _, visible := t.Field(input.ID); visible {
+				linked = append(linked, input)
+			}
+		}
+	} else if ok && field.IsDerived() {
+		linked = []tables.Field{field}
+	}
+	if err := s.attachLinked(ctx, q, t, records, linked); err != nil {
+		return err
+	}
+	return s.attachDerivedFormulas(ctx, q, t, records, formulas)
+}
+
+// linkedFields lists the lookups and rollups of a table.
+func linkedFields(t tables.Table) []tables.Field {
+	var out []tables.Field
+	for _, f := range t.Fields {
+		if f.Type == fieldtypes.Lookup || f.Type == fieldtypes.Rollup {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// attachLinked reads the linked records of the records and puts the values of
+// the given lookups and rollups of the table into them.
+func (s *Service) attachLinked(ctx context.Context, q db.Querier, t tables.Table, records []api.Record, fields []tables.Field) error {
+	for _, field := range fields {
 		var cfg fieldtypes.LookupOptions
 		if err := json.Unmarshal(field.Options, &cfg); err != nil {
 			return err

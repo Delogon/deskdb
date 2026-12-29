@@ -1499,7 +1499,8 @@ export const de: Messages = {
   fieldRequiredTag: 'Pflichtfeld',
   fieldUniqueTag: 'Eindeutig',
   fieldModalFormulaLabel: 'Formel',
-  fieldModalFormulaHint: 'Verweisen Sie über den Namen auf ein Feld, zum Beispiel {example}.',
+  fieldModalFormulaHint:
+    'Verweisen Sie über den Namen auf ein Feld, zum Beispiel {example}. Nachschlagefelder und Rollups gehen auch, aber nach einer Formel, die eines davon liest, lässt sich nicht sortieren, filtern oder gruppieren.',
   lookupLinkField: 'Verknüpfungsfeld',
   lookupChooseField: 'Feld auswählen',
   lookupTargetField: 'Zielfeld',
@@ -2123,7 +2124,7 @@ export const de: Messages = {
 
   chartNotSetUp: 'Dieses Diagramm ist noch nicht eingerichtet.',
   chartHiddenField:
-    'Dieses Diagramm verwendet ein Feld, das für Sie verborgen ist, zum Beispiel mit personenbezogenen Daten. Es wird nicht angezeigt.',
+    'Dieses Diagramm verwendet ein Feld, das es nicht zeigen kann: eines, das für Sie verborgen ist, zum Beispiel mit personenbezogenen Daten, oder eines, das aus verknüpften Datensätzen berechnet wird.',
   chartSetup: 'Diagrammeinstellungen',
   chartType: 'Diagrammtyp',
   chartTypeLine: 'Linie',

@@ -3,6 +3,7 @@ package fieldtypes
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
@@ -27,6 +28,8 @@ func (formulaType) ValidateOptions(raw json.RawMessage) (json.RawMessage, error)
 	if err := decodeOptions(raw, &o); err != nil {
 		return nil, err
 	}
+	// Prepare decides it from what the formula reads, never the client.
+	o.Derived = false
 	return json.Marshal(o)
 }
 func (formulaType) Prepare(raw json.RawMessage, self FieldRef, fields []FieldRef) (json.RawMessage, error) {
@@ -121,13 +124,18 @@ type FormulaOptions struct {
 	Formula    string      `json:"formula"`
 	FieldIDs   []uuid.UUID `json:"fieldIds"`
 	ResultType string      `json:"resultType"`
+	// Derived marks a formula that reads a lookup or a rollup, directly or
+	// through another such formula. Ask IsDerived, not this field.
+	Derived bool `json:"derived,omitempty"`
 }
 
 // CompileFormula resolves references only within self's table. Formula
 // references use a synthetic column name; query composition must replace those
 // references with the referenced formula's expression before executing SQL. A
 // reference to a formula also gets a synthetic failure column, for the
-// referenced formula's failure expression. collation, when not empty, is the
+// referenced formula's failure expression. A reference to a lookup or a rollup
+// names two columns as well (LinkedColumns), which the statement that
+// evaluates a derived formula has to provide. collation, when not empty, is the
 // collation that text comparisons with <, <=, > and >= use (see
 // formulas.Options).
 func CompileFormula(source string, self FieldRef, fields []FieldRef, collation string) (*formulas.Compiled, error) {
@@ -139,7 +147,10 @@ func CompileFormula(source string, self FieldRef, fields []FieldRef, collation s
 			kind := formulaKind(f)
 			col := f.PhysicalName
 			failure := ""
-			if f.Type == Formula {
+			switch f.Type {
+			case Lookup, Rollup:
+				col, failure = LinkedColumns(f.ID)
+			case Formula:
 				id := strings.ReplaceAll(f.ID.String(), "-", "")
 				col = "formula_" + id
 				failure = "failure_" + id
@@ -151,8 +162,17 @@ func CompileFormula(source string, self FieldRef, fields []FieldRef, collation s
 	return formulas.CompileWith(source, resolver, formulas.Options{TextCollation: collation})
 }
 
+// LinkedColumns names the two columns a compiled formula reads a lookup or a
+// rollup from: its value, and the failure that left the value blank.
+func LinkedColumns(id uuid.UUID) (value, failure string) {
+	hex := strings.ReplaceAll(id.String(), "-", "")
+	return "linked_" + hex, "linked_failure_" + hex
+}
+
 func formulaKind(f FieldRef) formulas.Type {
 	switch f.Type {
+	case Lookup, Rollup:
+		return linkedKind(f)
 	case Text, LongText, URL, Email, Phone:
 		return formulas.Text
 	case Number, Rating, AutoNumber:
@@ -183,6 +203,31 @@ func formulaKind(f FieldRef) formulas.Type {
 	return formulas.Invalid
 }
 
+// linkedKind is the kind of a lookup or a rollup: a number for what counts or
+// calculates, a boolean for all and any, and what the linked field holds for
+// first and last. Joined values are text, as long as the linked field itself
+// could be used in a formula: the others join to ids, not to words.
+func linkedKind(f FieldRef) formulas.Type {
+	var cfg LookupOptions
+	if json.Unmarshal(f.Options, &cfg) != nil {
+		return formulas.Invalid
+	}
+	target := FieldRef{Type: cfg.TargetType, Options: cfg.TargetOptions}
+	switch cfg.Mode {
+	case "count", "uniqueCount", "sum", "average", "min", "max":
+		return formulas.Number
+	case "all", "any":
+		return formulas.Boolean
+	case "first", "last":
+		return formulaKind(target)
+	case "join", "concat":
+		if formulaKind(target) != formulas.Invalid {
+			return formulas.Text
+		}
+	}
+	return formulas.Invalid
+}
+
 // PrepareFormula compiles and canonicalizes a definition. Only the compiler's
 // own field IDs are persisted; clients cannot supply dependency metadata.
 func PrepareFormula(raw json.RawMessage, self FieldRef, fields []FieldRef) (json.RawMessage, error) {
@@ -202,10 +247,23 @@ func PrepareFormula(raw json.RawMessage, self FieldRef, fields []FieldRef) (json
 		ref := c.References[i]
 		source = source[:ref.Start.Offset] + "{" + ref.ID.String() + "}" + source[ref.End.Offset:]
 	}
-	return json.Marshal(FormulaOptions{Formula: source, FieldIDs: c.FieldIDs, ResultType: c.Type.String()})
+	return json.Marshal(FormulaOptions{
+		Formula: source, FieldIDs: c.FieldIDs, ResultType: c.Type.String(), Derived: readsDerived(c.FieldIDs, fields),
+	})
 }
 
-// RevalidateFormula verifies that a dependent retains its original result type.
+// readsDerived reports whether any of the fields a formula reads takes its
+// value from linked records, which makes the formula a derived one.
+func readsDerived(reads []uuid.UUID, fields []FieldRef) bool {
+	return slices.ContainsFunc(fields, func(f FieldRef) bool {
+		return slices.Contains(reads, f.ID) && IsDerived(f.Type, f.Options)
+	})
+}
+
+// RevalidateFormula verifies that a dependent retains its original result
+// type, and that a formula calculated in the page query does not have to
+// become a derived one: views may sort and filter by it. A derived formula
+// whose reads no longer need linked records keeps computing as before.
 func RevalidateFormula(raw json.RawMessage, self FieldRef, fields []FieldRef) error {
 	var o FormulaOptions
 	if err := json.Unmarshal(raw, &o); err != nil {
@@ -217,6 +275,9 @@ func RevalidateFormula(raw json.RawMessage, self FieldRef, fields []FieldRef) er
 	}
 	if c.Type.String() != o.ResultType {
 		return kernel.Invalid(fmt.Sprintf("The formula result type would change from %s to %s.", o.ResultType, c.Type.String()))
+	}
+	if !o.Derived && readsDerived(c.FieldIDs, fields) {
+		return kernel.Invalid("The formula would read values of linked records through this field, and could no longer be sorted, filtered or grouped by. Take the field out of the formula first, and put it back afterwards.")
 	}
 	return nil
 }

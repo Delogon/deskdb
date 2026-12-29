@@ -51,6 +51,9 @@ func (s *Service) summaries(t tables.Table, spec []api.ColumnSummary) ([]summary
 				return nil, kernel.Invalid("A link field can only be counted.")
 			}
 		}
+		if field.IsDerived() && item.Operator != "count" {
+			return nil, kernel.Invalid(fmt.Sprintf("The field %q can only be counted.%s", field.Name, whyDerived(field)))
+		}
 		switch item.Operator {
 		case "count", "empty", "filled", "unique":
 		case "sum", "average", "min", "max":
