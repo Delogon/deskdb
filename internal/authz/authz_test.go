@@ -80,6 +80,9 @@ func TestTheRoleMatrix(t *testing.T) {
 		ActionAutomationManage: {o, a, e},
 		ActionAuditRead:        {o, a},
 		ActionSnapshotsManage:  {o, a},
+		ActionPageRead:         {o, a, e, c, v},
+		ActionPageWrite:        {o, a, e},
+		ActionPageAccess:       {o, a, e},
 	}
 	if len(want) != len(Actions) {
 		t.Fatalf("the table covers %d actions, the package has %d", len(want), len(Actions))

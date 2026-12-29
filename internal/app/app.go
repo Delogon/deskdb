@@ -46,6 +46,7 @@ import (
 	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/overview"
+	"github.com/Delogon/deskdb/internal/pages"
 	"github.com/Delogon/deskdb/internal/partition"
 	"github.com/Delogon/deskdb/internal/permissions"
 	"github.com/Delogon/deskdb/internal/pgconn"
@@ -213,6 +214,9 @@ type App struct {
 	// PC04
 
 	// M8-P01
+
+	// Pages stores the pages of bases.
+	Pages *pages.Service
 
 	// M8-P04
 

@@ -31,7 +31,7 @@ type Page struct {
 	CanEdit bool `json:"canEdit"`
 	// Problems are what no longer fits the base, such as a field that was
 	// removed. Only people who may change the page get them.
-	Problems  []Problem  `json:"problems,omitempty"`
+	Problems  []Problem  `json:"problems,omitempty" nullable:"false"`
 	CreatedBy *uuid.UUID `json:"createdBy,omitempty"`
 	CreatedAt time.Time  `json:"createdAt"`
 	UpdatedAt time.Time  `json:"updatedAt"`

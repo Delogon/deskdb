@@ -701,6 +701,7 @@ func announce(ctx context.Context, tx pgx.Tx, ws, base uuid.UUID) error {
 	for _, ev := range []outbox.Event{
 		{WorkspaceID: ws, Topic: outbox.TopicBase, Key: base, Name: outbox.EventBaseChanged},
 		{WorkspaceID: ws, Topic: outbox.TopicBase, Key: base, Name: outbox.EventPermissionsChanged},
+		{WorkspaceID: ws, Topic: outbox.TopicBase, Key: base, Name: outbox.EventPageChanged},
 		{WorkspaceID: ws, Topic: outbox.TopicWorkspace, Key: ws, Name: outbox.EventWorkspaceChanged},
 	} {
 		if err := outbox.Add(ctx, tx, ev); err != nil {

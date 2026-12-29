@@ -14,7 +14,6 @@ import (
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/kernel"
 	kpage "github.com/Delogon/deskdb/internal/kernel/page"
-	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/tables"
 	"github.com/Delogon/deskdb/internal/trash"
@@ -47,7 +46,7 @@ type VersionDetail struct {
 
 // VersionList is a page of a page's versions, newest first.
 type VersionList struct {
-	Versions []Version `json:"versions"`
+	Versions []Version `json:"versions" nullable:"false"`
 	// NextCursor continues with older versions. It is absent at the end.
 	NextCursor string `json:"nextCursor,omitempty"`
 }
@@ -157,8 +156,10 @@ func (s *Service) RestoreVersion(ctx context.Context, actor auth.Actor, pageID u
 		if err := s.save(ctx, tx, actor, old, &next); err != nil {
 			return err
 		}
-		if err := auditPage(ctx, tx, actor, next, audit.PageRestore, map[string]any{"restored": version, "version": next.Version}); err != nil {
-			return err
+		if next.Version != old.Version {
+			if err := auditPage(ctx, tx, actor, next, audit.PageRestore, map[string]any{"restored": version, "version": next.Version}); err != nil {
+				return err
+			}
 		}
 		out, err = s.page(ctx, tx, next, reach{canEdit: true})
 		return err
@@ -303,12 +304,4 @@ func (s *Service) purge(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) err
 		return fmt.Errorf("pages: purge: %w", err)
 	}
 	return nil
-}
-
-// AnnounceBase tells the clients of a base to read its pages again, after a
-// snapshot replaced them.
-func AnnounceBase(ctx context.Context, tx pgx.Tx, workspaceID, baseID uuid.UUID) error {
-	return outbox.Add(ctx, tx, outbox.Event{
-		WorkspaceID: workspaceID, Topic: outbox.TopicBase, Key: baseID, Name: outbox.EventPageChanged,
-	})
 }

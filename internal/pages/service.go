@@ -533,6 +533,8 @@ func sameDocument(a, b Document) bool {
 	return reflect.DeepEqual(plain(a), plain(b))
 }
 
+func errOrder() error { return kernel.Invalid("The order must contain every item exactly once.") }
+
 // Reorder sets the order of the pages the actor sees; ids names each of them
 // once. The drafts of others keep their places between them.
 func (s *Service) Reorder(ctx context.Context, actor auth.Actor, baseID uuid.UUID, ids []uuid.UUID) error {
@@ -560,12 +562,12 @@ func (s *Service) Reorder(ctx context.Context, actor auth.Actor, baseID uuid.UUI
 		}
 		for _, id := range ids {
 			if !seen[id] {
-				return kernel.Invalid("Name every page of the base once.")
+				return errOrder()
 			}
 			delete(seen, id)
 		}
 		if len(seen) > 0 {
-			return kernel.Invalid("Name every page of the base once.")
+			return errOrder()
 		}
 		for i, slot := range slots {
 			order[slot] = ids[i]

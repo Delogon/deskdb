@@ -33,6 +33,7 @@ func (a *App) wireDataShapes(opts Options, module moduleLogger) error {
 		// PC07
 
 		// M8-P01
+		func() error { a.wirePages(opts.Pool); return nil },
 
 		// M8-P02
 
