@@ -2,18 +2,22 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect } from 'react'
 import { AppShell } from '../../components/AppShell'
-import { TableCreateDialog } from '../../components/TableCreateDialog'
 import { Button, focusRing } from '../../components/ui'
 import { describe as describeError, missing } from '../../lib/api/errors'
 import { getPage, pageKeys } from '../../lib/api/pages'
 import { useBase, useBases, useSession, useTables } from '../../lib/api/queries'
 import { useI18n } from '../../lib/i18n'
+import { lazyDialog } from '../../lib/lazyDialog'
 import { usePermissionsIn } from '../../lib/permissions'
 import { useBaseRealtime, useWorkspaceRealtime } from '../../lib/realtime-context'
 import { PageBody } from './PageBody'
 import type { PageSearch } from './pageVariables'
 import { TableTabBar } from './TableTabBar'
 import { useTableCommands } from './useTableCommands'
+
+const TableCreateDialog = lazyDialog(() =>
+  import('../../components/TableCreateDialog').then((m) => m.TableCreateDialog),
+)
 
 const noTable = async () => {}
 
