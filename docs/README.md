@@ -39,6 +39,7 @@ The [admin guide](admin/README.md) is the map. It links these pages.
 | Big tables, time series, pgvector | [OPERATIONS.md](OPERATIONS.md#big-tables-and-time-series), [What DeskDB does by itself](guide/automatic.md), [SCALE.md](SCALE.md) |
 | Backups | [BACKUP.md](BACKUP.md), [backup checklist](admin/backup-checklist.md) |
 | Upgrades | [UPGRADING.md](UPGRADING.md) |
+| PostgreSQL for other programs: app databases, read connections, the network port | [POSTGRES.md](POSTGRES.md) |
 | Security | [What is protected](admin/protection.md), [SECURITY.md](SECURITY.md), [security checklist](admin/security-checklist.md) |
 | AI agents | [MCP.md](MCP.md), [OAUTH.md](OAUTH.md) (hosted apps), [SQL.md](SQL.md) (read-only SQL), [AI.md](AI.md), [a public HTTPS address](admin/public-address.md) |
 | Audit log | [AUDIT.md](AUDIT.md) |

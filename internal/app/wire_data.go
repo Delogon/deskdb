@@ -23,6 +23,7 @@ import (
 	"github.com/Delogon/deskdb/internal/overview"
 	"github.com/Delogon/deskdb/internal/partition"
 	"github.com/Delogon/deskdb/internal/permissions"
+	"github.com/Delogon/deskdb/internal/pgconn"
 	"github.com/Delogon/deskdb/internal/realtime"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/search"
@@ -57,6 +58,7 @@ func (a *App) wireAccounts(opts Options, module moduleLogger) error {
 		return err
 	}
 	maps.Copy(locks, backupLocks)
+	maps.Copy(locks, pgconn.Locks(opts.Cfg))
 	a.Settings = settings.New(opts.Pool, locks)
 	settings.DefineInstance(a.Settings)
 	settings.DefineSignIn(a.Settings)

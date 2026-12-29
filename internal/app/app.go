@@ -212,6 +212,9 @@ type App struct {
 
 	// PC04
 
+	// AppDatabases makes and drops the databases of other programs.
+	AppDatabases *pgconn.AppDatabases
+
 	// M8-P01
 
 	// M8-P04

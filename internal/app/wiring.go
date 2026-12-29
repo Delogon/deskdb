@@ -72,6 +72,7 @@ func (a *App) routes(s *httpx.Server) {
 	// PC03
 
 	// PC04
+	a.AppDatabases.Register(s)
 
 	// M8-P01
 

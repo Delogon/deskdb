@@ -94,37 +94,6 @@ func (p *viewProvisioner) Deprovision(ctx context.Context, owner *pgxpool.Pool, 
 	return err
 }
 
-// databaseProvisioner is a small app provisioner: it makes and drops the
-// login's database.
-type databaseProvisioner struct{}
-
-func (databaseProvisioner) Provision(ctx context.Context, owner *pgxpool.Pool, l pgconn.Login) error {
-	var there bool
-	if err := owner.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)`, l.Database).Scan(&there); err != nil || there {
-		return err
-	}
-	return pgconn.AsLogin(ctx, owner, l, func(ctx context.Context, conn *pgx.Conn) error {
-		d := sqlbuilder.Ident(l.Database)
-		if _, err := conn.Exec(ctx, "CREATE DATABASE "+d+" OWNER "+sqlbuilder.Ident(l.Role)); err != nil {
-			return err
-		}
-		_, err := conn.Exec(ctx, "REVOKE ALL ON DATABASE "+d+" FROM PUBLIC")
-		return err
-	})
-}
-
-func (databaseProvisioner) Deprovision(ctx context.Context, owner *pgxpool.Pool, l pgconn.Login) error {
-	var owns bool
-	if err := owner.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1 AND pg_get_userbyid(datdba) = $2)`,
-		l.Database, l.Role).Scan(&owns); err != nil || !owns {
-		return err
-	}
-	return pgconn.AsLogin(ctx, owner, l, func(ctx context.Context, conn *pgx.Conn) error {
-		_, err := conn.Exec(ctx, "DROP DATABASE "+sqlbuilder.Ident(l.Database)+" WITH (FORCE)")
-		return err
-	})
-}
-
 // logins is an instance with both processes, whose jobs the test runs itself.
 type logins struct {
 	t               *testing.T
@@ -160,7 +129,6 @@ func startLoginsOn(t *testing.T, pool, owner *pgxpool.Pool) *logins {
 			t.Fatalf("build the application: %v", err)
 		}
 		a.PgConn.RegisterProvisioner(pgconn.KindRead, f.views)
-		a.PgConn.RegisterProvisioner(pgconn.KindApp, databaseProvisioner{})
 		t.Cleanup(a.Close)
 		return a
 	}
@@ -1256,11 +1224,11 @@ func TestOnlyTheOwnerRoleMayCreateRoles(t *testing.T) {
 	var may string
 	var limit bool
 	if err := tx.QueryRow(ctx, `
-		SELECT string_agg(rolname, ' ' ORDER BY rolname), has_parameter_privilege('deskdb_owner', 'temp_file_limit', 'SET')
+		SELECT string_agg(rolname, ' ' ORDER BY rolname), has_parameter_privilege('deskdb_owner', 'temp_file_limit', 'SET') AND has_function_privilege('deskdb_owner', 'pg_catalog.pg_reload_conf()', 'EXECUTE')
 		FROM pg_roles WHERE rolname IN ('deskdb_owner', 'deskdb_bases', 'deskdb_app', 'deskdb_sql') AND rolcreaterole`).Scan(&may, &limit); err != nil {
 		t.Fatal(err)
 	}
 	if may != "deskdb_owner" || !limit {
-		t.Errorf("may create roles: %s; temp_file_limit %v", may, limit)
+		t.Errorf("may create roles: %s; temp_file_limit and pg_reload_conf %v", may, limit)
 	}
 }

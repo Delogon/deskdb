@@ -230,6 +230,9 @@ func EnsureRoles(ctx context.Context, q interface {
 		`DO $$ BEGIN
 			IF (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
 				GRANT SET ON PARAMETER temp_file_limit TO deskdb_owner;
+				-- PC04: maintain reloads after it has written the include file of
+				-- pg_hba.conf. The grant is per database: this one.
+				GRANT EXECUTE ON FUNCTION pg_catalog.pg_reload_conf() TO deskdb_owner;
 			END IF;
 		END $$`,
 	} {

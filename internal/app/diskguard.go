@@ -37,5 +37,6 @@ func (a *App) newDiskGuard(opts Options, log *slog.Logger) *diskguard.Guard {
 		}
 		return cfg.LocalDir, cfg.Target == "local", nil
 	}
+	o.OnCheck = a.noteDisk
 	return diskguard.New(o)
 }

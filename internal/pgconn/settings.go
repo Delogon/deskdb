@@ -24,6 +24,15 @@ const maxConnLimit = 100
 
 var hostRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
 
+// Locks are the settings the environment forces: DESKDB_POSTGRES_PORT is the
+// port that connection strings show.
+func Locks(cfg *kernel.Config) map[string]settings.Lock {
+	if cfg.PostgresPort == 0 {
+		return nil
+	}
+	return map[string]settings.Lock{KeyPublicPort: {Env: "DESKDB_POSTGRES_PORT", Value: int64(cfg.PostgresPort)}}
+}
+
 // DefineSettings declares the settings.
 func DefineSettings(s *settings.Store, profile kernel.Profile) {
 	appMax := int64(5)

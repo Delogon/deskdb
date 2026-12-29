@@ -7,6 +7,27 @@ DeskDB runs on PostgreSQL, and other programs can use that server too. They sign
 
 This page describes the **endpoint**: how a program reaches PostgreSQL over the network, and which connections are accepted.
 
+## App databases
+
+An app database is a database of its own on DeskDB's PostgreSQL, for a program that wants its own tables, migrations or ORM. An instance admin makes and drops them with the admin API under `/api/v1/admin/app-databases`. The setting `pgconn.enabled` must be on, and the [logins](INSTALL.md#roles-for-postgres-connections) must be available.
+
+You give a name (`shop`: lower-case letters, digits and `_`), and if you like a note and a size limit. DeskDB makes the database `app_shop` and the role `deskdb_a_…` that owns it, and shows the password and the connection string once. `pgconn.appdb_max` says how many there may be.
+
+The login may create schemas, tables and functions in its database, and the **trusted extensions** of the server, which the list shows. It cannot create roles or databases, cannot connect to DeskDB's database or to another app database, and cannot create untrusted extensions such as `dblink` or `postgres_fdw`. pgvector is not trusted, so the login cannot create it.
+
+A new database has `statement_timeout` 10 minutes, `lock_timeout` 1 minute and `idle_in_transaction_session_timeout` 5 minutes as its defaults. Its owner may change them.
+
+**The size limit is advisory.** PostgreSQL has no quota per database. Every five minutes DeskDB measures each database:
+
+- above the limit, it raises the alert `pgconn.appdb_size`;
+- above 110 % of it, it sets `default_transaction_read_only = on` for the database and ends its sessions, until the database is no larger than the limit or the limit is raised. To delete data meanwhile, run `SET default_transaction_read_only = off;` in one session.
+
+The same happens to every app database when the [disk guard](OPERATIONS.md#disk-full) reaches its warning line, before DeskDB itself stops taking changes. These are defaults: a program that sets `default_transaction_read_only = off` itself can still write.
+
+**Dropping** takes two steps. Switching a database off stops the login and ends its sessions. The database is kept for 7 days, and you can restore it. Then DeskDB drops it. You can also drop it at once; you type its name for that.
+
+**Backups.** App databases are not in DeskDB's backups. Back them up yourself. After a restore of DeskDB on another server, an app database does not exist there; setting a new password makes an empty one with the same name.
+
 ## The default: nothing is on the network
 
 Without the settings below, the compose file keeps PostgreSQL on its internal network and the all-in-one image listens on a Unix socket only. Nothing changes until you turn the endpoint on.
