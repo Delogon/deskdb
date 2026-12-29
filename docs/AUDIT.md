@@ -493,6 +493,15 @@ What the maintenance process does to PostgreSQL logins by itself ([INSTALL.md](I
 
 <!-- PC03 -->
 
+Read connections to a base ([POSTGRES.md](POSTGRES.md#read-connections)). These entries are in the workspace's log. No entry holds a password. What a program reads over a connection is not recorded.
+
+| Action | Object | Details |
+|---|---|---|
+| `pg_connection.create` | read connection | `name`, `baseId`, `userId` (whose it is), `personalData` and, when it has one, `expiresAt`: a member made a read connection to a base. |
+| `pg_connection.rotate` | read connection | as above: the member set a new password. The old one stopped working. |
+| `pg_connection.revoke` | read connection | as above: the member or a workspace owner revoked it. |
+| `pg_connection.disable` | read connection | `name`, `baseId`, `userId`, `reason` (`no_access`, `two_factor`, `owner_inactive`, `expired`): DeskDB switched it off, because the member may not read the base any more or its time is over. |
+
 <!-- PC04 -->
 
 <!-- M8-P01 -->

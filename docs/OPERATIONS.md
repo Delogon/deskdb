@@ -20,7 +20,7 @@ and checked as `deskdb_app` (see [BACKUP.md](BACKUP.md#the-weekly-restore-drill)
 | Audit retention (`audit.prune`) | `deskdb.audit_prune` is the owner's ([`AUDIT.md`](AUDIT.md)) |
 | Daily audit anchor and the signatures of anchors and pruning markers (`audit.anchor`) | `deskdb.audit_set_signature` is the owner's |
 | Collation rebuild (`admin.reindex_collation`) | `REINDEX` needs the table owner |
-| PostgreSQL logins: making, changing and dropping them (`pgconn.apply`) and the check every five minutes (`pgconn.check`) | `CREATE ROLE`; see [INSTALL.md](INSTALL.md#roles-for-postgres-connections) |
+| PostgreSQL logins: making, changing and dropping them (`pgconn.apply`) and the check every five minutes (`pgconn.check`). The server asks for the work: when rights or tables change, and once a minute for what expired or was missed (`pgconn.read_sweep`) | `CREATE ROLE`; see [INSTALL.md](INSTALL.md#roles-for-postgres-connections) |
 | Creating the instance's signing key, once | the runtime role only reads `deskdb.signing_keys` |
 
 Both processes share the job table. The server enqueues these jobs (on their schedules, or when an

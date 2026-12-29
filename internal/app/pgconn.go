@@ -29,6 +29,7 @@ func (a *App) wireReadConnections() error {
 	}
 	a.Tables.OnStorageChange(a.PgReads.BeforeStorageChange)
 	a.Bases.OnPurge(a.PgReads.BeforeStorageChange)
+	a.engine.OnReplace = a.PgReads.BeforeStorageChange
 	return nil
 }
 

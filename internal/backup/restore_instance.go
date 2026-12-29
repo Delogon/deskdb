@@ -168,6 +168,14 @@ func (e *Engine) restoreInstance(ctx context.Context, src io.ReadSeeker, plan *P
 	if err != nil {
 		return result, fmt.Errorf("restore: the data is restored but the newer migrations failed: %w", err)
 	}
+	// PC03: the views of the read connections went with the replaced schemas.
+	// They stay closed until the maintenance process has built them again,
+	// which the server asks for.
+	if _, err := e.Pool.Exec(ctx, `
+		INSERT INTO deskdb.pg_read_changes (connection_id, kind, at)
+		SELECT id, 'shrink', now() - interval '1 hour' FROM deskdb.pg_read_connections`); err != nil {
+		return result, fmt.Errorf("restore: the data is restored but its read connections could not be marked: %w", err)
+	}
 	// An archive from an older data layout is upgraded to this build's.
 	if _, _, err := db.UpgradeLayout(ctx, e.Pool); err != nil {
 		return result, fmt.Errorf("restore: the data is restored but its layout could not be upgraded: %w", err)

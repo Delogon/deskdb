@@ -31,6 +31,7 @@ import (
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/pgconn"
 	"github.com/Delogon/deskdb/internal/secrets/secretstest"
+	"github.com/Delogon/deskdb/internal/snapshots"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
 
@@ -49,7 +50,8 @@ func init() {
 		login, id := uuid.New(), uuid.New()
 		if _, err := f.s.pool.Exec(ctx, `
 			INSERT INTO deskdb.pg_logins (id, kind, role_name, owner_user_id, conn_limit)
-			VALUES ($1, 'read', 'deskdb_c_' || translate(left(replace($1::text, '-', ''), 12), '0189', 'wxyz'), $2, 3)`, login, user); err != nil {
+			VALUES ($1, 'read', 'deskdb_c_' || $2::text, $3, 3)`,
+			login, strings.NewReplacer("0", "w", "1", "x", "8", "y", "9", "z").Replace(strings.ReplaceAll(login.String(), "-", "")[:12]), user); err != nil {
 			f.s.t.Fatal(err)
 		}
 		if _, err := f.s.pool.Exec(ctx, `
@@ -175,7 +177,7 @@ func startPgBase(t *testing.T) *pgBase {
 	h.people = createTable(ada, h.base.ID, "People")
 	name := primary(ada, h.people)
 	h.note = addField(ada, h.people.ID, "Note", "text", nil)
-	h.status = addField(ada, h.people.ID, "Status", "singleSelect", map[string]any{"options": []map[string]any{{"name": "Here"}, {"name": "Away"}}})
+	h.status = tableField(t, h.people, "Status")
 	h.salary = addField(ada, h.people.ID, "Salary", "number", map[string]any{"format": "integer"})
 	ada.ok(http.MethodPatch, url("fields", h.salary.ID.String()), map[string]any{"personalData": true}, &h.salary)
 	h.bonus = addField(ada, h.people.ID, "Bonus", "formula", map[string]any{"formula": "{Salary} * 2"})
@@ -258,6 +260,9 @@ func (h *pgBase) dial(c api.PgConnection) (*pgx.Conn, error) {
 	cfg := h.pool.Config().ConnConfig.Copy()
 	cfg.User, cfg.Password = c.Role, "x"
 	delete(cfg.RuntimeParams, "options")
+	// A statement that a client keeps prepared fails once when the columns
+	// change; that is PostgreSQL's own answer, not what is tested here.
+	cfg.DefaultQueryExecMode = pgx.QueryExecModeExec
 	conn, err := pgx.ConnectConfig(context.Background(), cfg)
 	if err == nil {
 		h.t.Cleanup(func() { _ = conn.Close(context.Background()) })
@@ -361,7 +366,7 @@ func TestAReadConnectionReadsTheMembersViews(t *testing.T) {
 	if name != "Grace" || note != "a note" || status != nil || team != "Research" {
 		t.Fatalf("read %s %s %v %s", name, note, status, team)
 	}
-	want := []string{"id", "created_at", "updated_at", "Name", "Note", "Status", "Team"}
+	want := []string{"id", "created_at", "updated_at", "Name", "Notes", "Status", "Created", "Last modified", "Note", "Team"}
 	if got := h.viewColumns(conn, "People"); !slices.Equal(got, want) {
 		t.Fatalf("columns %v, want %v", got, want)
 	}
@@ -376,11 +381,11 @@ func TestAReadConnectionReadsTheMembersViews(t *testing.T) {
 
 	var layout api.PgConnectionLayout
 	viewer.ok(http.MethodGet, url("pg-connections", c.ID.String(), "describe"), nil, &layout)
-	if layout.Schema != c.Schema || len(layout.Views) != 2 || layout.PersonalLeftOut != 2 || len(layout.LeftOut) != 0 {
+	if layout.Schema != c.Schema || len(layout.Views) != 3 || layout.PersonalLeftOut != 2 || len(layout.LeftOut) != 0 {
 		t.Errorf("the description: %+v", layout)
 	}
 	var cols []string
-	for _, col := range layout.Views[1].Columns {
+	for _, col := range layout.Views[len(layout.Views)-1].Columns {
 		cols = append(cols, col.Column)
 	}
 	if !slices.Equal(cols, want) {
@@ -394,7 +399,7 @@ func TestAReadConnectionReadsTheMembersViews(t *testing.T) {
 }
 
 // What a member's connection may never do, whatever it does to its session.
-func TestReadConnectionAttacks(t *testing.T) {
+func TestSQLAttacksReadConnection(t *testing.T) {
 	h := startPgBase(t)
 	ctx := context.Background()
 	other := createBase(h.ada, h.ws.ID, "Other")
@@ -406,7 +411,7 @@ func TestReadConnectionAttacks(t *testing.T) {
 
 	viewer := h.member("viewer@example.org", authz.RoleViewer)
 	mine := h.connection(viewer, api.PgConnectionCreate{}).Connection
-	schema, table := h.server.physical(h.people.ID)
+	schema, table := h.physical(h.people.ID)
 	base := pgx.Identifier{schema, table}.Sanitize()
 	// The closed writers of db.EnsureRoles, which the test server may lack.
 	if err := pgx.BeginFunc(ctx, h.admin, func(tx pgx.Tx) error { return db.EnsureRoles(ctx, tx, db.Passwords{}) }); err != nil {
@@ -423,7 +428,7 @@ func TestReadConnectionAttacks(t *testing.T) {
 		`CREATE TABLE x (a int)`, `CREATE TABLE ` + mine.Schema + `.x (a int)`, `CREATE VIEW v AS SELECT 1`, `CREATE SCHEMA evil`,
 		`CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1'`, `CREATE FUNCTION pg_temp.f() RETURNS int LANGUAGE sql AS 'SELECT 1'`,
 		`DROP VIEW "People"`, `ALTER VIEW "People" SET (security_barrier = false)`, `CREATE OR REPLACE VIEW "People" AS SELECT 1 AS id`,
-		`GRANT SELECT ON "People" TO PUBLIC`, `GRANT ` + mine.Role + ` TO ` + theirs.Connection.Role,
+		`GRANT ` + mine.Role + ` TO ` + theirs.Connection.Role,
 		`CREATE TEMP TABLE t (a int)`, `SELECT * INTO TEMP t FROM "People"`,
 		`COPY (SELECT 1) TO PROGRAM 'true'`, `COPY (SELECT 1) TO '/tmp/pc03'`, `COPY "People" FROM STDIN`, `SELECT pg_read_file('/etc/passwd')`,
 		`SET ROLE deskdb_app`, `SET ROLE deskdb_bases`, `SET ROLE ` + theirs.Connection.Role, `SET SESSION AUTHORIZATION deskdb_app`,
@@ -445,6 +450,14 @@ func TestReadConnectionAttacks(t *testing.T) {
 		_ = conn.Close(ctx)
 	}
 	conn := h.open(mine)
+	// PostgreSQL only warns about a right that is not one's own to give.
+	if _, err := conn.Exec(ctx, `SET default_transaction_read_only = off`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, `GRANT SELECT ON "People" TO PUBLIC; RESET default_transaction_read_only`); err != nil {
+		t.Fatal(err)
+	}
+	refusedSQL(t, h.open(theirs.Connection), `SELECT * FROM `+mine.Schema+`."People"`, "permission denied")
 	// Without lifting it, the session is read-only.
 	refusedSQL(t, conn, `CREATE TABLE x (a int)`, "read-only transaction")
 
@@ -454,7 +467,7 @@ func TestReadConnectionAttacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, sql := range []string{
-		`SELECT * FROM "People"`, `SELECT count(*) FROM "People" WHERE false`, `SELECT 1 FROM "People" WHERE "Name"::int = 1`,
+		`SELECT * FROM "People"`, `SELECT 1 FROM "People" WHERE "Name"::int = 1`,
 		`SELECT 1/("Name" = 'Grace')::int FROM "People"`, `SELECT id FROM "People" ORDER BY "Note" LIMIT 1`,
 		`SELECT xmin FROM (SELECT "Name"::numeric AS xmin FROM "People" OFFSET 0) q`,
 		`EXPLAIN ANALYZE SELECT * FROM "People"`,
@@ -487,7 +500,7 @@ func TestAConnectionFollowsTheMembersRights(t *testing.T) {
 	viewerID := h.user("viewer@example.org")
 	c := h.connection(viewer, api.PgConnectionCreate{}).Connection
 	conn := h.open(c)
-	people := []string{"id", "created_at", "updated_at", "Name", "Note", "Status", "Team"}
+	people := []string{"id", "created_at", "updated_at", "Name", "Notes", "Status", "Created", "Last modified", "Note", "Team"}
 	without := func(names ...string) []string {
 		return slices.DeleteFunc(slices.Clone(people), func(s string) bool { return slices.Contains(names, s) })
 	}
@@ -501,7 +514,7 @@ func TestAConnectionFollowsTheMembersRights(t *testing.T) {
 	// closed: the next statement of the open session is refused.
 	closed := func(what string) {
 		t.Helper()
-		if _, err := conn.Exec(ctx, `SELECT "Note" FROM "People"`); err == nil || !strings.Contains(err.Error(), rebuilding) {
+		if _, err := conn.Exec(ctx, `SELECT id FROM "People"`); err == nil || !strings.Contains(err.Error(), rebuilding) {
 			t.Fatalf("%s: %v", what, err)
 		}
 		if !h.find(c.ID).Updating {
@@ -557,7 +570,9 @@ func TestAConnectionFollowsTheMembersRights(t *testing.T) {
 
 	h.ada.ok(http.MethodPatch, url("fields", h.note.ID.String()), map[string]any{"name": "Remark"}, nil)
 	open("a rename")
-	want("a rename", []string{"id", "created_at", "updated_at", "Name", "Remark", "Status", "Team"})
+	renamed := slices.Clone(people)
+	renamed[slices.Index(renamed, "Note")] = "Remark"
+	want("a rename", renamed)
 	h.ada.ok(http.MethodPatch, url("fields", h.note.ID.String()), map[string]any{"name": "Note"}, nil)
 	extra := addField(h.ada, h.people.ID, "Extra", "text", nil)
 	open("a new field")
@@ -569,9 +584,12 @@ func TestAConnectionFollowsTheMembersRights(t *testing.T) {
 	h.ada.send(http.MethodDelete, url("trash", trashItem(h.ada, h.ws.ID, "field", extra.ID).ID.String()), nil).wantStatus(http.StatusNoContent)
 	want("a purged field", people)
 	// So does a change of its type.
-	h.ada.ok(http.MethodPost, url("fields", h.note.ID.String(), "conversion"), map[string]any{"type": "longText"}, nil)
+	h.ada.ok(http.MethodPost, url("fields", h.note.ID.String(), "conversion"),
+		map[string]any{"type": "longText", "token": conversionPreview(h.ada, h.note.ID, "longText").Token}, nil)
 	want("a converted field", people)
 
+	trashField(h.ada, h.team.ID).wantStatus(http.StatusNoContent)
+	want("a link in the trash", without("Team"))
 	h.ada.send(http.MethodDelete, url("tables", h.teams.ID.String()), nil).wantStatus(http.StatusNoContent)
 	closed("a table in the trash")
 	want("a table in the trash", without("Team"))
@@ -685,6 +703,7 @@ func TestPersonalDataNeedsBothFlags(t *testing.T) {
 	ctx := context.Background()
 	salary := func(c api.PgConnection) (n int, shown bool) {
 		conn := h.open(c)
+		defer func() { _ = conn.Close(ctx) }()
 		if !slices.Contains(h.viewColumns(conn, "People"), "Salary") {
 			return 0, false
 		}
@@ -708,7 +727,7 @@ func TestPersonalDataNeedsBothFlags(t *testing.T) {
 	}
 
 	// Only an owner may ask for it.
-	admin := h.member("admin@example.org", authz.RoleAdmin)
+	admin := h.member("second@example.org", authz.RoleAdmin)
 	admin.send(http.MethodPost, h.path(), map[string]any{"name": "x", "personalData": true}).refused(http.StatusForbidden, "owner")
 
 	// The flag without the permission shows nothing: an owner who became an editor.
@@ -735,7 +754,7 @@ func TestPersonalDataNeedsBothFlags(t *testing.T) {
 func TestOwnersSeeAndRevokeEveryConnection(t *testing.T) {
 	h := startPgBase(t)
 	viewer := h.member("viewer@example.org", authz.RoleViewer)
-	admin := h.member("admin@example.org", authz.RoleAdmin)
+	admin := h.member("second@example.org", authz.RoleAdmin)
 	mine := h.connection(h.ada, api.PgConnectionCreate{Name: "Ada's"}).Connection
 	theirs := h.connection(viewer, api.PgConnectionCreate{Name: "Viewer's"}).Connection
 	names := func(c *client) (out []string) {
@@ -776,12 +795,12 @@ func TestMakingAConnectionNeedsARecentSignIn(t *testing.T) {
 	rotate := url("pg-connections", c.ID.String(), "rotate")
 	token := createGrantToken(h.ada, "everything", api.TokenGrant{WorkspaceID: h.ws.ID,
 		Capabilities: []string{"read", "records", "schema", "delete", "manage", "personal"}})
-	bot := &client{t: t, base: h.server.url, http: &http.Client{Transport: &recordingTransport{token: token.Secret}, Timeout: 20 * time.Second}}
+	bot := &client{t: t, base: h.url, http: &http.Client{Transport: &recordingTransport{token: token.Secret}, Timeout: 20 * time.Second}}
 	bot.send(http.MethodPost, h.path(), map[string]any{"name": "x"}).refused(http.StatusForbidden, "API tokens cannot")
 	bot.send(http.MethodPost, rotate, nil).refused(http.StatusForbidden, "API tokens cannot")
 	age(h.server, adminEmail)
 	for _, r := range []response{h.ada.send(http.MethodPost, h.path(), map[string]any{"name": "x"}), h.ada.send(http.MethodPost, rotate, nil)} {
-		if r.status != http.StatusForbidden || !strings.Contains(problemType(r), "reauthenticate") {
+		if r.status != http.StatusForbidden || !strings.HasSuffix(problemType(r), "reauthentication-required") {
 			t.Errorf("without a recent sign-in: %d %s", r.status, r.body)
 		}
 	}
@@ -944,4 +963,46 @@ func TestAMembersConnectionsAreCounted(t *testing.T) {
 		h.ada.ok(http.MethodPost, h.path(), map[string]any{"name": fmt.Sprint(i)}, nil)
 	}
 	h.ada.send(http.MethodPost, h.path(), map[string]any{"name": "one more"}).refused(http.StatusConflict, "10 read connections")
+}
+
+// A snapshot restored over the base drops and loads the tables that the views
+// read, also while a session holds them.
+func TestAConnectionSurvivesARestoreOfItsBase(t *testing.T) {
+	h := startPgBase(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := h.connection(h.ada, api.PgConnectionCreate{}).Connection
+	for _, start := range []func(context.Context) error{h.app.Start, h.manager.StartMaintenance} {
+		if err := start(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var run snapshots.SnapshotRun
+	h.ada.ok(http.MethodPost, url("bases", h.base.ID.String(), "snapshots"), map[string]string{"name": "Before"}, &run)
+	if run = waitSnapRun(t, h.ada, run.ID); run.State != "done" {
+		t.Fatalf("snapshot: %+v", run)
+	}
+	trashField(h.ada, h.note.ID).wantStatus(http.StatusNoContent)
+	active := func() {
+		t.Helper()
+		testutil.EventuallyState(t, 30*time.Second, "the new views", func() (bool, string) {
+			got := h.find(c.ID)
+			return got.State == "active" && !got.Updating, fmt.Sprintf("%+v", got)
+		})
+	}
+	active()
+	conn := h.open(c)
+	for _, sql := range []string{`SET idle_in_transaction_session_timeout = 0`, `BEGIN`, `SELECT * FROM "People"`} {
+		if _, err := conn.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.ada.ok(http.MethodPost, url("snapshots", run.SnapshotID.String(), "restore"), nil, &run)
+	if run = waitSnapRun(t, h.ada, run.ID); run.State != "done" {
+		t.Fatalf("restore: %+v", run)
+	}
+	active()
+	if got := h.viewColumns(h.open(c), "People"); !slices.Contains(got, "Note") {
+		t.Errorf("columns %v", got)
+	}
 }

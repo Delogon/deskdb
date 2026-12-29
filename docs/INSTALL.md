@@ -138,6 +138,10 @@ DeskDB can hand out PostgreSQL logins of their own: read connections to a base, 
 ALTER ROLE deskdb_owner CREATEROLE;
 -- Optional: lets DeskDB limit the temporary files of each login (64 MB).
 GRANT SET ON PARAMETER temp_file_limit TO deskdb_owner;
+-- Optional, in DeskDB's database: functions that PostgreSQL lets every role
+-- call and that write (POSTGRES.md, "What a read connection can still do").
+REVOKE EXECUTE ON FUNCTION lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea),
+  lo_put(oid, bigint, bytea), lowrite(integer, bytea) FROM PUBLIC;
 ```
 
 An install with one role for everything cannot use the feature.
@@ -146,7 +150,7 @@ An install with one role for everything cannot use the feature.
 
 **Passwords.** A password is 32 random bytes, made by the server and shown once. PostgreSQL gets only its SCRAM verifier, so the password is in no log, table, job or backup. A new password ends the open sessions. A login can change its own password with `ALTER ROLE`, as every PostgreSQL role can.
 
-**The check.** When the maintenance process starts and every five minutes it compares every login with this design, from PostgreSQL's catalog: attributes, memberships, every object the role owns or has rights on in any database, and what `PUBLIC` may do. A login that has more than it should is switched off, its sessions end, and the alert `pgconn.logins` says what was found. The same happens to a role with one of the two prefixes that DeskDB does not know. A read login whose owner's account is closed is switched off too. A role that DeskDB may not change, because a superuser made it, is named in the alert: switch it off with `ALTER ROLE <role> NOLOGIN;`. After you took the extra right back, enable the login again; it is checked before it opens.
+**The check.** When the maintenance process starts and every five minutes it compares every login with this design, from PostgreSQL's catalog: attributes, memberships, every object the role owns or has rights on in any database, and what `PUBLIC` may do. A login that has more than it should is switched off, its sessions end, and the alert `pgconn.logins` says what was found. The same happens to a role with one of the two prefixes that DeskDB does not know. A read login whose owner's account is closed is switched off too. A read login that takes PostgreSQL's advisory locks is switched off as well (`locks`), and a transaction of a read login that is open for more than five minutes is ended, because both can hold up DeskDB. A role that DeskDB may not change, because a superuser made it, is named in the alert: switch it off with `ALTER ROLE <role> NOLOGIN;`. After you took the extra right back, enable the login again; it is checked before it opens.
 
 **After a restore.** Roles belong to the PostgreSQL server and are not in a DeskDB backup. After a restore on another server DeskDB makes the missing roles again, switched off and without a password. Set a new password to use a connection again. A copy restored next to the live database on the same server leaves the live logins alone.
 

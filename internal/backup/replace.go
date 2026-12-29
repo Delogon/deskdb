@@ -60,6 +60,11 @@ func (l *loader) replaceBegin(ctx context.Context) error {
 	if err := db.SetLocalTimeouts(ctx, l.tx, db.KeepTimeout, time.Minute); err != nil {
 		return fmt.Errorf("restore: set lock timeout: %w", err)
 	}
+	if l.e.OnReplace != nil {
+		if err := l.e.OnReplace(ctx, l.tx, base); err != nil {
+			return fmt.Errorf("restore: %w", err)
+		}
+	}
 	for _, k := range replaceKeep {
 		sql := fmt.Sprintf("CREATE TEMP TABLE %s ON COMMIT DROP AS SELECT * FROM %s WHERE %s",
 			sqlbuilder.Ident("keep_"+k.table), sqlbuilder.Ident("deskdb", k.table), baseFilter(k.table, base))

@@ -204,7 +204,7 @@ func (l *loader) prepare(ctx context.Context) error {
 			return err
 		}
 		if len(stray) > 0 {
-			return fmt.Errorf("restore: the triggers %s do not check deskdb.restoring; add them to restoringAware in internal/backup/load.go once they do", strings.Join(stray, ", "))
+			return fmt.Errorf("restore: the triggers %s do not check deskdb.restoring; add them to restoringAware in internal/backup/loader.go once they do", strings.Join(stray, ", "))
 		}
 		if len(l.trigTables) > 0 {
 			if err := l.exec(ctx, "SELECT set_config('deskdb.restoring', 'on', true)"); err != nil {
@@ -219,9 +219,15 @@ func (l *loader) prepare(ctx context.Context) error {
 }
 
 // restoringAware are the triggers on deskdb tables whose functions return
-// early while deskdb.restoring is on (migration 0040). A base restore refuses
-// to run when a table it loads has any other trigger.
+// early while deskdb.restoring is on (migration 0040), and those that must run
+// during a restore. A base restore refuses to run when a table it loads has
+// any other trigger.
 var restoringAware = map[string]bool{
+	// PC03: they change no row of a base. They note that its read connections
+	// need new views, which a restore over the base makes true.
+	"bases.pg_read_changed": true, "tables.pg_read_changed": true, "fields.pg_read_changed": true,
+	"base_roles.pg_read_changed": true, "table_access.pg_read_changed": true, "field_access.pg_read_changed": true,
+
 	"links.links_one_to_many":           true,
 	"tables.tables_drop_record_history": true,
 }

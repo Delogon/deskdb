@@ -46,7 +46,7 @@ const (
 	// ReasonNoAccess: the member left the workspace.
 	ReasonNoAccess = "no_access"
 	// ReasonTwoFactor: the workspace requires two factors, and the session that
-	// made the connection had one.
+	// made the connection had only one.
 	ReasonTwoFactor = "two_factor"
 	// ReasonExpired: its time is over.
 	ReasonExpired = "expired"

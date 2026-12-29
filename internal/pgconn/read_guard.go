@@ -27,22 +27,27 @@ const readSessions = `FROM pg_stat_activity a WHERE a.datname = current_database
 // holdsLock: the session holds, or waits for, an advisory lock.
 const holdsLock = ` AND EXISTS (SELECT 1 FROM pg_locks k WHERE k.pid = a.pid AND k.locktype = 'advisory')`
 
-// endSessions ends those sessions of one login that where selects.
+// inTransaction: the session is in a transaction. Every role may see the locks
+// of a session, but not since when its transaction runs.
+const inTransaction = ` AND EXISTS (SELECT 1 FROM pg_locks k WHERE k.pid = a.pid AND k.locktype = 'virtualxid' AND k.granted)`
+
+// endSessions ends those sessions of one login that where selects, if some
+// may be. Only where can use what PostgreSQL shows a member of the role.
 func (m *Manager) endSessions(ctx context.Context, q interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
-}, role, where string, args ...any) error {
-	args = append(args, role)
-	from := readSessions + fmt.Sprintf(" AND a.usename = $%d", len(args)) + where
+}, role, may, where string, args ...any) error {
+	args = append([]any{role}, args...)
+	from := readSessions + " AND a.usename = $1" + may
 	return pgx.BeginFunc(ctx, q, func(tx pgx.Tx) error {
 		var some bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 `+from+`)`, args...).Scan(&some); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 `+from+`)`, role).Scan(&some); err != nil {
 			return fmt.Errorf("pgconn: list the sessions: %w", err)
 		}
 		if !some {
 			return nil
 		}
 		return m.asMember(ctx, tx, role, func() error {
-			if _, err := tx.Exec(ctx, `SELECT pg_terminate_backend(a.pid) `+from, args...); err != nil {
+			if _, err := tx.Exec(ctx, `SELECT pg_terminate_backend(a.pid) `+from+where, args...); err != nil {
 				return fmt.Errorf("pgconn: end the sessions: %w", err)
 			}
 			return nil
@@ -54,7 +59,7 @@ func (m *Manager) endSessions(ctx context.Context, q interface {
 func (m *Manager) endTransactions(ctx context.Context, q interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
 }, role string) error {
-	return m.endSessions(ctx, q, role, ` AND a.xact_start IS NOT NULL`)
+	return m.endSessions(ctx, q, role, inTransaction, "")
 }
 
 // endLockHolders ends the sessions of read logins that have an advisory lock,
@@ -65,7 +70,7 @@ func (m *Manager) endLockHolders(ctx context.Context) error {
 		return err
 	}
 	for _, role := range roles {
-		if err := m.endSessions(ctx, m.pool, role, holdsLock); err != nil {
+		if err := m.endSessions(ctx, m.pool, role, holdsLock, ""); err != nil {
 			return err
 		}
 	}
@@ -75,7 +80,8 @@ func (m *Manager) endLockHolders(ctx context.Context) error {
 // checkSessions ends transactions that are open for too long, and disables a
 // login that takes advisory locks: a reader has no use for them.
 func (m *Manager) checkSessions(ctx context.Context, conn *pgx.Conn, l Login) ([]Finding, error) {
-	if err := m.endSessions(ctx, conn, l.Role, ` AND a.xact_start < now() - $1 * interval '1 second'`, maxReadTransaction.Seconds()); err != nil {
+	if err := m.endSessions(ctx, conn, l.Role, inTransaction, ` AND a.xact_start < now() - $2 * interval '1 second'`,
+		maxReadTransaction.Seconds()); err != nil {
 		return nil, err
 	}
 	held, err := hasLock(ctx, conn, l.Role)

@@ -23,6 +23,8 @@ export type Action =
   | 'security.manage'
   | 'automations.manage'
   | 'audit.read'
+  | 'pgconn.own'
+  | 'pgconn.manage'
 
 export type Role = 'owner' | 'admin' | 'editor' | 'commenter' | 'viewer'
 
