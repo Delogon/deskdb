@@ -3,6 +3,8 @@ package mcp
 import (
 	"strings"
 	"testing"
+
+	"github.com/Delogon/deskdb/internal/toolschema"
 )
 
 // TestRegistrySafetyWalk holds every tool, including those that later items
@@ -40,7 +42,7 @@ func TestRegistrySafetyWalk(t *testing.T) {
 		if h.ReadOnly && h.Destructive {
 			t.Errorf("%s: read-only and destructive", name)
 		}
-		for _, p := range schemaProblems("input", inputSchema(tool.Input)) {
+		for _, p := range schemaProblems("input", toolschema.Of(tool.Input)) {
 			if recordValues[name+": "+p] {
 				continue
 			}
@@ -98,13 +100,13 @@ func TestSchemaWalkFindsFreeFormObjectsAndURLs(t *testing.T) {
 		Anything map[string]any `json:"anything"`
 		Fetch    string         `json:"fetchUrl"`
 	}
-	if got := schemaProblems("input", inputSchema(bad{})); len(got) != 2 {
+	if got := schemaProblems("input", toolschema.Of(bad{})); len(got) != 2 {
 		t.Errorf("want a free-form object and a URL found, got %v", got)
 	}
 	type fine struct {
 		Name string `json:"name"`
 	}
-	if got := schemaProblems("input", inputSchema(fine{})); len(got) != 0 {
+	if got := schemaProblems("input", toolschema.Of(fine{})); len(got) != 0 {
 		t.Errorf("a plain input was flagged: %v", got)
 	}
 }

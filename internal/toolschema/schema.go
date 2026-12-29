@@ -1,4 +1,6 @@
-package mcp
+// Package toolschema derives a JSON Schema from a Go struct, for the arguments
+// of the MCP tools and the properties of page blocks.
+package toolschema
 
 import (
 	"encoding"
@@ -8,8 +10,7 @@ import (
 	"strings"
 )
 
-// The JSON Schema (2020-12) of a tool's arguments is derived from its Go
-// struct. Field tags:
+// The JSON Schema (2020-12) is derived from the struct. Field tags:
 //
 //	json:"name,omitempty"  the property name; a property without omitempty
 //	                       (and not a pointer) is required
@@ -17,6 +18,8 @@ import (
 //	enum:"a,b"             the allowed values of a string
 //	min:"1" max:"200"      bounds of a number
 //	default:"25"           the default, as documentation
+//	ref:"field" of:"tableId"  what an id names (table, field, view, automation,
+//	                       page) and the property holding a field's table
 //
 // A type that refers to itself (a filter tree) becomes a $defs entry.
 
@@ -27,8 +30,8 @@ type schemaBuilder struct {
 	typeNames map[reflect.Type]string
 }
 
-// inputSchema returns the schema of a tool's input struct.
-func inputSchema(in any) map[string]any {
+// Of returns the schema of a struct.
+func Of(in any) map[string]any {
 	b := &schemaBuilder{inStack: map[reflect.Type]bool{}, needsDef: map[reflect.Type]bool{}, typeNames: map[reflect.Type]string{}}
 	t := reflect.TypeOf(in)
 	if t == nil {
@@ -49,8 +52,8 @@ func inputSchema(in any) map[string]any {
 	return root
 }
 
-// propertyNames lists the argument names of a tool's input, in declaration order.
-func propertyNames(in any) []string {
+// PropertyNames lists the property names of a struct, in declaration order.
+func PropertyNames(in any) []string {
 	t := reflect.TypeOf(in)
 	for t != nil && t.Kind() == reflect.Pointer {
 		t = t.Elem()
@@ -60,14 +63,16 @@ func propertyNames(in any) []string {
 	}
 	var out []string
 	for i := 0; i < t.NumField(); i++ {
-		if name, _, ok := jsonName(t.Field(i)); ok {
+		if name, _, ok := JSONName(t.Field(i)); ok {
 			out = append(out, name)
 		}
 	}
 	return out
 }
 
-func jsonName(f reflect.StructField) (name string, omitEmpty, ok bool) {
+// JSONName is the JSON name of a struct field, whether it may be left out, and
+// whether it is encoded at all.
+func JSONName(f reflect.StructField) (name string, omitEmpty, ok bool) {
 	if !f.IsExported() {
 		return "", false, false
 	}
@@ -149,7 +154,7 @@ func (b *schemaBuilder) structSchema(t reflect.Type) map[string]any {
 	var required []string
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
-		name, omit, ok := jsonName(f)
+		name, omit, ok := JSONName(f)
 		if !ok {
 			continue
 		}
@@ -175,6 +180,12 @@ func annotate(p map[string]any, f reflect.StructField) {
 	}
 	if e := f.Tag.Get("enum"); e != "" {
 		p["enum"] = strings.Split(e, ",")
+	}
+	if r := f.Tag.Get("ref"); r != "" {
+		p["x-ref"] = r
+		if of := f.Tag.Get("of"); of != "" {
+			p["x-of"] = of
+		}
 	}
 	num := func(tag string) (any, bool) {
 		s := f.Tag.Get(tag)

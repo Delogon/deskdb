@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/Delogon/deskdb/internal/toolschema"
 )
 
 // Markdown writes the reference of the tools in the registry, the content of
@@ -24,7 +26,7 @@ func markdownOf(list []Tool) string {
 	for _, t := range tools {
 		fmt.Fprintf(&b, "\n## %s\n\n**%s.** %s\n\n", t.Name, t.Title, t.Description)
 		fmt.Fprintf(&b, "Group: `%s`. Hints: %s.\n\n", t.Group, hintsText(t.Hints))
-		schema := inputSchema(t.Input)
+		schema := toolschema.Of(t.Input)
 		props, _ := schema["properties"].(map[string]any)
 		if len(props) == 0 {
 			b.WriteString("Arguments: none.\n")
@@ -32,7 +34,7 @@ func markdownOf(list []Tool) string {
 		}
 		required, _ := schema["required"].([]string)
 		b.WriteString("| Argument | Type | Required | What it is |\n|---|---|---|---|\n")
-		for _, name := range propertyNames(t.Input) {
+		for _, name := range toolschema.PropertyNames(t.Input) {
 			p, _ := props[name].(map[string]any)
 			desc, _ := p["description"].(string)
 			if e, ok := p["enum"].([]string); ok {

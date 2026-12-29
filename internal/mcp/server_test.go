@@ -20,6 +20,7 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/toolschema"
 )
 
 // ------------------------------------------------------------- fixtures
@@ -547,7 +548,7 @@ func TestBase64ToolNameHeader(t *testing.T) {
 }
 
 func TestSchemaDerivation(t *testing.T) {
-	s := inputSchema(queryRecordsInput{})
+	s := toolschema.Of(queryRecordsInput{})
 	b, _ := json.Marshal(s)
 	var m map[string]any
 	_ = json.Unmarshal(b, &m)
@@ -574,7 +575,7 @@ func TestSchemaDerivation(t *testing.T) {
 	if _, ok := m["$defs"].(map[string]any)["FilterNode"]; !ok {
 		t.Errorf("no definition of FilterNode: %s", b)
 	}
-	if got := inputSchema(listBasesInput{}); got["additionalProperties"] != false || got["type"] != "object" {
+	if got := toolschema.Of(listBasesInput{}); got["additionalProperties"] != false || got["type"] != "object" {
 		t.Errorf("no-argument tool: %v", got)
 	}
 }
