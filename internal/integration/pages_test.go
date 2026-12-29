@@ -36,7 +36,19 @@ func init() {
 	pages.Define(pages.Def[itemsProps]{Name: "zz_items", Summary: "A block of the tests."})
 
 	pagesPath := func(f *roleFixture) string { return url("bases", f.base.ID.String(), "pages") }
-	fresh := func(f *roleFixture) pages.Page { return createPage(f.ada, f.base.ID, f.name("Page")) }
+	// The matrix runs hundreds of times in one base, which has room for 200
+	// pages, so the cases share one page, and one that goes to the trash.
+	named := func(f *roleFixture, icon string) pages.Page {
+		for _, p := range listPages(f.ada, f.base.ID) {
+			if p.Icon == icon {
+				return getPage(f.ada, p.ID)
+			}
+		}
+		var p pages.Page
+		f.ada.ok(http.MethodPost, pagesPath(f), pages.CreateInput{Name: f.name("Page"), Icon: icon}, &p)
+		return p
+	}
+	shared := func(f *roleFixture) pages.Page { return named(f, "shared") }
 	roleCases = append(roleCases,
 		roleCase{"listPages", authz.ActionPageRead, send(http.MethodGet, pagesPath, nil)},
 		roleCase{"createPage", authz.ActionPageWrite, send(http.MethodPost, pagesPath,
@@ -50,22 +62,22 @@ func init() {
 			return c.send(http.MethodPut, pagesPath(f)+"/order", map[string]any{"ids": ids})
 		}},
 		roleCase{"getPage", authz.ActionPageRead, func(f *roleFixture, c *client) response {
-			return c.send(http.MethodGet, pagePath(fresh(f).ID), nil)
+			return c.send(http.MethodGet, pagePath(shared(f).ID), nil)
 		}},
 		roleCase{"updatePage", authz.ActionPageWrite, func(f *roleFixture, c *client) response {
-			return c.send(http.MethodPatch, pagePath(fresh(f).ID), map[string]any{"name": f.name("Renamed")})
+			return c.send(http.MethodPatch, pagePath(shared(f).ID), map[string]any{"name": f.name("Renamed")})
 		}},
 		roleCase{"trashPage", authz.ActionPageWrite, func(f *roleFixture, c *client) response {
-			return c.send(http.MethodDelete, pagePath(fresh(f).ID), nil)
+			return c.send(http.MethodDelete, pagePath(named(f, "doomed").ID), nil)
 		}},
 		roleCase{"listPageVersions", authz.ActionPageWrite, func(f *roleFixture, c *client) response {
-			return c.send(http.MethodGet, pagePath(fresh(f).ID)+"/versions", nil)
+			return c.send(http.MethodGet, pagePath(shared(f).ID)+"/versions", nil)
 		}},
 		roleCase{"getPageVersion", authz.ActionPageWrite, func(f *roleFixture, c *client) response {
-			return c.send(http.MethodGet, pagePath(fresh(f).ID)+"/versions/1", nil)
+			return c.send(http.MethodGet, pagePath(shared(f).ID)+"/versions/1", nil)
 		}},
 		roleCase{"restorePageVersion", authz.ActionPageWrite, func(f *roleFixture, c *client) response {
-			p := fresh(f)
+			p := shared(f)
 			patchPage(f.ada, p.ID, map[string]any{"name": f.name("Changed")})
 			return c.send(http.MethodPost, pagePath(p.ID)+"/versions/1/restore", nil)
 		}},
@@ -76,6 +88,7 @@ func init() {
 	auditedBy["trashPage"] = audit.PageDelete
 	auditedBy["restorePageVersion"] = audit.PageRestore
 	auditReadOnly = append(auditReadOnly, "listPages", "getPage", "listPageVersions", "getPageVersion")
+	auditedElsewhere[audit.PageAccessUpdate] = "TestADraftIsItsCreatorsAlone"
 	notInTheMatrix["listPageBlocks"] = "describes the software, no workspace; tested in TestPageBlocksDescribeThemselves"
 }
 

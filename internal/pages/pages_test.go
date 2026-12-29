@@ -139,7 +139,7 @@ func TestResolveFilter(t *testing.T) {
 // own type can read.
 func TestEveryBlockIsDescribed(t *testing.T) {
 	for _, typ := range pages.Types() {
-		if typ.Name == "zz_test" {
+		if strings.HasPrefix(typ.Name, "zz_") {
 			continue
 		}
 		raw, err := json.Marshal(typ.Example)
