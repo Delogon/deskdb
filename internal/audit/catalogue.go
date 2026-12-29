@@ -342,6 +342,18 @@ const (
 	WorkspaceAIPersonalUpdate Action = "workspace.ai_personal_update"
 )
 
+// PC01
+
+// PC03
+
+// PC04
+
+// M8-P01
+
+// M8-P04
+
+// M8-P11
+
 // Reserved for M3 features built in parallel. They are catalogued now so each
 // feature records under an agreed name; see docs/AUDIT.md.
 const (
@@ -562,6 +574,18 @@ var definitions = []Definition{
 	{PersonalHandlingSet, ScopeWorkspace, false},
 
 	{WorkspaceAIPersonalUpdate, ScopeWorkspace, false},
+
+	// PC01
+
+	// PC03
+
+	// PC04
+
+	// M8-P01
+
+	// M8-P04
+
+	// M8-P11
 }
 
 var catalogue = func() map[Action]Definition {

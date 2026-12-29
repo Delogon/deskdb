@@ -3021,4 +3021,39 @@ export const de: Messages = {
   // UX-G
   setupStepOf: 'Schritt {n} von 3',
   setupPasswordRule: 'Mindestens {n} Zeichen.',
+  // PC03
+
+  // PC04
+
+  // PC06
+
+  // PC07
+
+  // M8-P03
+
+  // M8-P04
+
+  // M8-P06
+
+  // M8-P07
+
+  // M8-P08
+
+  // M8-P09
+
+  // M8-N02
+
+  // M8-P11
+
+  // M8-P12
+
+  // M8-P13
+
+  // M8-P17
+
+  // M8-P18
+
+  // M8-P19
+
+  // M8-P20
 }

@@ -52,6 +52,10 @@ var baseFilters = map[string]string{
 
 	// The summary row of each change to the base's records (kept by a restore over the base, left out of a fork, like the history it summarises).
 	"changes": "base_id = '%B%'",
+
+	// M8-P01
+
+	// M8-P11
 }
 
 // baseNeverLoad are the deskdb tables of baseFilters whose rows a base restore
@@ -126,6 +130,16 @@ var instanceOnly = map[string]bool{
 
 	// The SQL setting of a base is a security decision of the instance's owners, and a lease belongs to a live connection.
 	"sql_bases": true, "sql_leases": true,
+
+	// PC01
+
+	// PC03
+
+	// PC04
+
+	// PC05
+
+	// M8-P19
 }
 
 func baseSelect(table string, columns []string, base uuid.UUID) string {

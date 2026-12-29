@@ -56,6 +56,14 @@ func MaintenanceKinds() []string {
 		partitionMaintainKind,
 
 		pgext.KindEnsure,
+
+		// PC01
+
+		// PC02
+
+		// PC04
+
+		// PC05
 	}
 }
 

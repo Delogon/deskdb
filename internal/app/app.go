@@ -202,6 +202,16 @@ type App struct {
 	Summaries   *manage.Summaries
 	Convert     *convert.Service
 
+	// PC01
+
+	// PC03
+
+	// PC04
+
+	// M8-P01
+
+	// M8-P04
+
 	pgextEnqueue func(ctx context.Context) error
 
 	// Background work, started by Start and stopped by Close. closers hold
