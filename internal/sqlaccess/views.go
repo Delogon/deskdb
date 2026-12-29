@@ -18,7 +18,12 @@ import (
 	"github.com/Delogon/deskdb/internal/kernel"
 )
 
-// The views of a base. For a base with SQL on there is one schema,
+// The view builder: LoadLayout reads what the views of a base would be, for
+// everybody (deskdb_run_sql) or for what one member may see (the read
+// connections of internal/pgconn), and Layout.DDL is the script that makes
+// them.
+//
+// The views of deskdb_run_sql. For a base with SQL on there is one schema,
 // sql_<suffix of the base schema>, owned by deskdb_bases. It holds one view
 // per live table, named after the table as people see it, with the columns
 // id, created_at, updated_at and one per live field that is stored and not
@@ -45,10 +50,49 @@ type Layout struct {
 	Views []View
 	// LeftOut are the fields that have no column, with the reason.
 	LeftOut []LeftOut
+	// PersonalLeftOut counts the fields that are left out as personal data
+	// and not named in LeftOut, because the reader may not know of them.
+	PersonalLeftOut int
+	// Deleted: the base is in the trash.
+	Deleted bool
 
 	baseSchema string
-	deleted    bool
 }
+
+// Shown says what one reader may see of a base. *tables.Access is one.
+type Shown interface {
+	TableVisible(tableID uuid.UUID) bool
+	// FieldVisible is false for what a rule hides and for personal data the
+	// reader does not see in clear.
+	FieldVisible(fieldID uuid.UUID) bool
+	// IsPersonal reports personal data, seen or not.
+	IsPersonal(fieldID uuid.UUID) bool
+	// PersonalOnlyHidden reports a field that is not visible only because it
+	// is personal data.
+	PersonalOnlyHidden(fieldID uuid.UUID) bool
+}
+
+// Spec says which views to build.
+type Spec struct {
+	BaseID uuid.UUID
+	// Schema is the schema of the views; empty is the base's schema for
+	// deskdb_run_sql.
+	Schema string
+	// Personal includes personal data, as far as Shown shows it.
+	Personal bool
+	// Shown reads what the reader may see. It is called after the tables and
+	// fields are read, so that a field that is created or flagged in between
+	// is left out rather than shown. fieldIDs are the fields read.
+	Shown func(ctx context.Context, fieldIDs []uuid.UUID) (Shown, error)
+}
+
+// everyone is what deskdb_run_sql shows: everything but personal data.
+type everyone struct{ personal map[uuid.UUID]bool }
+
+func (everyone) TableVisible(uuid.UUID) bool       { return true }
+func (everyone) FieldVisible(uuid.UUID) bool       { return true }
+func (e everyone) IsPersonal(id uuid.UUID) bool    { return e.personal[id] }
+func (everyone) PersonalOnlyHidden(uuid.UUID) bool { return false }
 
 // View is one table as a view.
 type View struct {
@@ -105,20 +149,41 @@ type fieldRow struct {
 	options             json.RawMessage
 }
 
-// loadLayout reads what the views of a base would be. withPersonal is the
-// option of M6-A21 (personal fields in the views); it is false until that
-// item enables it.
+// loadLayout is the layout for deskdb_run_sql. withPersonal is the option of
+// M6-A21 (personal fields in the views).
 func loadLayout(ctx context.Context, q db.Querier, personal PersonalFields, baseID uuid.UUID, withPersonal bool) (*Layout, error) {
+	return LoadLayout(ctx, q, Spec{BaseID: baseID, Personal: withPersonal, Shown: func(ctx context.Context, ids []uuid.UUID) (Shown, error) {
+		e := everyone{personal: map[uuid.UUID]bool{}}
+		if withPersonal || personal == nil {
+			return e, nil
+		}
+		list, err := personal(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range list {
+			e.personal[id] = true
+		}
+		return e, nil
+	}})
+}
+
+// LoadLayout reads what the views of a base would be. What a rule hides from
+// the reader is not in the layout at all, not even in LeftOut.
+func LoadLayout(ctx context.Context, q db.Querier, spec Spec) (*Layout, error) {
+	baseID := spec.BaseID
 	l := &Layout{BaseID: baseID}
 	err := q.QueryRow(ctx, `SELECT workspace_id, schema_name, deleted_at IS NOT NULL FROM deskdb.bases WHERE id = $1`, baseID).
-		Scan(&l.WorkspaceID, &l.baseSchema, &l.deleted)
+		Scan(&l.WorkspaceID, &l.baseSchema, &l.Deleted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, kernel.NotFound("base")
 	}
 	if err != nil {
 		return nil, fmt.Errorf("sqlaccess: read the base: %w", err)
 	}
-	l.Schema = viewSchema(l.baseSchema)
+	if l.Schema = spec.Schema; l.Schema == "" {
+		l.Schema = viewSchema(l.baseSchema)
+	}
 
 	rows, err := q.Query(ctx, `
 		SELECT id, name, physical_name FROM deskdb.tables
@@ -126,15 +191,14 @@ func loadLayout(ctx context.Context, q db.Querier, personal PersonalFields, base
 	if err != nil {
 		return nil, fmt.Errorf("sqlaccess: read the tables: %w", err)
 	}
-	byID := map[uuid.UUID]int{}
+	var all []View
 	for rows.Next() {
 		var v View
 		if err := rows.Scan(&v.TableID, &v.Table, &v.physical); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		byID[v.TableID] = len(l.Views)
-		l.Views = append(l.Views, v)
+		all = append(all, v)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -164,16 +228,15 @@ func loadLayout(ctx context.Context, q db.Querier, personal PersonalFields, base
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("sqlaccess: read the fields: %w", err)
 	}
-	// Personal data is decided after the fields are read, so that a field
-	// that is created or flagged in between is left out rather than shown.
-	isPersonal := map[uuid.UUID]bool{}
-	if !withPersonal && personal != nil {
-		list, err := personal(ctx, ids)
-		if err != nil {
-			return nil, err
-		}
-		for _, id := range list {
-			isPersonal[id] = true
+	shown, err := spec.Shown(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[uuid.UUID]int{}
+	for _, v := range all {
+		if shown.TableVisible(v.TableID) {
+			byID[v.TableID] = len(l.Views)
+			l.Views = append(l.Views, v)
 		}
 	}
 
@@ -194,7 +257,13 @@ func loadLayout(ctx context.Context, q db.Querier, personal PersonalFields, base
 		leave := func(reason string) {
 			l.LeftOut = append(l.LeftOut, LeftOut{TableID: v.TableID, FieldID: f.id, Table: v.Table, Field: f.name, Reason: reason})
 		}
-		if isPersonal[f.id] {
+		switch {
+		case !shown.FieldVisible(f.id):
+			if shown.PersonalOnlyHidden(f.id) {
+				l.PersonalLeftOut++
+			}
+			continue
+		case !spec.Personal && shown.IsPersonal(f.id):
 			leave(ReasonPersonal)
 			continue
 		}
@@ -304,9 +373,18 @@ func optionCase(options json.RawMessage, expr string) string {
 	return b.String()
 }
 
-// ddl is the script that builds the views: the schema is dropped and made
-// again, so nothing of an earlier build is left.
+// ddl is the script for deskdb_run_sql.
 func (l *Layout) ddl() []string {
+	return l.DDL("EXISTS (SELECT 1 FROM deskdb.sql_leases l WHERE l.pid = pg_catalog.pg_backend_pid() AND l.base_id = "+
+		sqlbuilder.Literal(l.BaseID.String())+"::uuid AND l.expires_at > pg_catalog.clock_timestamp())", db.RoleSQL)
+}
+
+// DDL is the script that builds the views: the schema is dropped and made
+// again, so nothing of an earlier build is left. Run it in one transaction
+// (db.ExecAsBases). condition is the SQL condition of every view, which
+// decides at each statement whether it answers; reader is the role that may
+// read them.
+func (l *Layout) DDL(condition, reader string) []string {
 	schema := sqlbuilder.Ident(l.Schema)
 	out := []string{
 		"SET LOCAL standard_conforming_strings = on",
@@ -314,25 +392,25 @@ func (l *Layout) ddl() []string {
 		"CREATE SCHEMA " + schema,
 		"REVOKE ALL ON SCHEMA " + schema + " FROM PUBLIC",
 	}
-	lease := "EXISTS (SELECT 1 FROM deskdb.sql_leases l WHERE l.pid = pg_catalog.pg_backend_pid() AND l.base_id = " +
-		sqlbuilder.Literal(l.BaseID.String()) + "::uuid AND l.expires_at > pg_catalog.clock_timestamp())"
 	for _, v := range l.Views {
 		cols := make([]string, len(v.Columns))
 		for i, c := range v.Columns {
 			cols[i] = c.expr + " AS " + sqlbuilder.Ident(c.Column)
 		}
 		out = append(out, "CREATE VIEW "+schema+"."+sqlbuilder.Ident(v.Name)+" WITH (security_barrier) AS SELECT "+
-			strings.Join(cols, ", ")+" FROM "+sqlbuilder.Ident(l.baseSchema)+"."+sqlbuilder.Ident(v.physical)+" AS t WHERE "+lease)
+			strings.Join(cols, ", ")+" FROM "+sqlbuilder.Ident(l.baseSchema)+"."+sqlbuilder.Ident(v.physical)+" AS t WHERE "+condition)
 		out = append(out, "REVOKE ALL ON "+schema+"."+sqlbuilder.Ident(v.Name)+" FROM PUBLIC")
 	}
 	out = append(out,
-		"GRANT USAGE ON SCHEMA "+schema+" TO "+db.RoleSQL,
-		"GRANT SELECT ON ALL TABLES IN SCHEMA "+schema+" TO "+db.RoleSQL,
+		"GRANT USAGE ON SCHEMA "+schema+" TO "+sqlbuilder.Ident(reader),
+		"GRANT SELECT ON ALL TABLES IN SCHEMA "+schema+" TO "+sqlbuilder.Ident(reader),
 	)
 	return out
 }
 
-// fingerprint identifies the views a script builds.
+// Fingerprint identifies the views a script builds.
+func Fingerprint(ddl []string) string { return fingerprint(ddl) }
+
 func fingerprint(ddl []string) string {
 	h := sha256.New()
 	h.Write([]byte(viewsVersion + "\x00"))

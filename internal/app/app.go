@@ -210,6 +210,9 @@ type App struct {
 
 	// PC03
 
+	// PgReads makes the read connections of members to a base.
+	PgReads *pgconn.Reads
+
 	// PC04
 
 	// M8-P01

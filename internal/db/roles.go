@@ -147,6 +147,8 @@ func SyncRoles(ctx context.Context, q Execer) error {
 			IF to_regprocedure('deskdb.sync_roles()') IS NOT NULL THEN PERFORM deskdb.sync_roles(); END IF;
 			-- M6-A15: the grants of the SQL role (migration 0067).
 			IF to_regprocedure('deskdb.sync_sql_grants()') IS NOT NULL THEN PERFORM deskdb.sync_sql_grants(); END IF;
+			-- PC03: what the views of read connections need (migration 0101).
+			IF to_regprocedure('deskdb.sync_pg_read_grants()') IS NOT NULL THEN PERFORM deskdb.sync_pg_read_grants(); END IF;
 		END $$`); err != nil {
 		return fmt.Errorf("apply the database role grants: %w", err)
 	}
@@ -232,6 +234,11 @@ func EnsureRoles(ctx context.Context, q interface {
 				GRANT SET ON PARAMETER temp_file_limit TO deskdb_owner;
 			END IF;
 		END $$`,
+		// PC03: PostgreSQL lets every role store large objects and write
+		// messages to the WAL, without any right in the database. DeskDB uses
+		// neither, and a login that may only read must not fill the disk with
+		// them. Only a superuser may close them, in this database.
+		closeWritersSQL,
 	} {
 		if _, err := q.Exec(ctx, stmt); err != nil {
 			return fmt.Errorf("configure the database roles (%s): %w", stmt, err)
@@ -252,6 +259,17 @@ func EnsureRoles(ctx context.Context, q interface {
 	// M6-A15: the login role of read-only SQL.
 	return EnsureSQLRole(ctx, q, pw.SQL)
 }
+
+const closeWritersSQL = `DO $$ DECLARE f text; BEGIN
+	IF (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+		FOR f IN SELECT p.oid::regprocedure::text FROM pg_proc p
+		         WHERE p.pronamespace = 'pg_catalog'::regnamespace
+		           AND p.proname IN ('lo_creat', 'lo_create', 'lo_from_bytea', 'lo_put', 'lowrite', 'pg_logical_emit_message')
+		           AND has_function_privilege('public', p.oid, 'EXECUTE') LOOP
+			EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', f);
+		END LOOP;
+	END IF;
+END $$`
 
 // adoptSQL moves an existing install to the owners of the design: the
 // database and the deskdb schema with its objects to RoleOwner, every base

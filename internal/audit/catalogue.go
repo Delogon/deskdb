@@ -356,6 +356,17 @@ const (
 
 // PC03
 
+const (
+	// PgConnectionCreate, PgConnectionRotate and PgConnectionRevoke: a member
+	// made a read connection to a base, set a new password, or it was revoked.
+	PgConnectionCreate Action = "pg_connection.create"
+	PgConnectionRotate Action = "pg_connection.rotate"
+	PgConnectionRevoke Action = "pg_connection.revoke"
+	// PgConnectionDisable: DeskDB switched one off, because the member lost
+	// access or its time was over.
+	PgConnectionDisable Action = "pg_connection.disable"
+)
+
 // PC04
 
 // M8-P01
@@ -591,6 +602,11 @@ var definitions = []Definition{
 	{PgLoginRecreate, ScopeInstance, false},
 
 	// PC03
+
+	{PgConnectionCreate, ScopeWorkspace, false},
+	{PgConnectionRotate, ScopeWorkspace, false},
+	{PgConnectionRevoke, ScopeWorkspace, false},
+	{PgConnectionDisable, ScopeWorkspace, false},
 
 	// PC04
 

@@ -19,6 +19,19 @@ func (a *App) wirePgConn(opts Options, log *slog.Logger) error {
 	return err
 }
 
+// wireReadConnections builds the read connections to a base: the provisioner
+// of their views, and the hooks that take the views out of the way of a
+// change of the tables.
+func (a *App) wireReadConnections() error {
+	var err error
+	if a.PgReads, err = pgconn.NewReads(a.PgConn, a.Jobs, a.Tables); err != nil {
+		return err
+	}
+	a.Tables.OnStorageChange(a.PgReads.BeforeStorageChange)
+	a.Bases.OnPurge(a.PgReads.BeforeStorageChange)
+	return nil
+}
+
 // startPgConn checks the logins once when the maintenance process starts; the
 // schedule does it from then on.
 func (a *App) startPgConn(ctx context.Context) {

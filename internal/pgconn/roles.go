@@ -119,14 +119,27 @@ func (m *Manager) withLogin(ctx context.Context, id uuid.UUID, wait bool, fn fun
 	defer c.Release()
 	conn := c.Conn()
 	const key = `hashtextextended('deskdb.pgconn:' || $1::text, 0)`
-	got := true
-	if wait {
-		_, err = conn.Exec(ctx, `SELECT pg_advisory_lock(`+key+`)`, id)
-	} else {
-		err = conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(`+key+`)`, id).Scan(&got)
-	}
-	if err != nil || !got {
-		return false, err
+	for {
+		var got bool
+		if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(`+key+`)`, id).Scan(&got); err != nil {
+			return false, err
+		}
+		if got {
+			break
+		}
+		if !wait {
+			return false, nil
+		}
+		// Usually another job. A read login can take the lock too, and must not
+		// keep itself from being switched off with it.
+		if err := m.endLockHolders(ctx); err != nil {
+			m.log.Warn("pgconn: sessions that hold locks could not be ended", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
 	}
 	defer func() {
 		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

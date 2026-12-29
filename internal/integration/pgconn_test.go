@@ -159,7 +159,7 @@ func startLoginsOn(t *testing.T, pool, owner *pgxpool.Pool) *logins {
 		if err != nil {
 			t.Fatalf("build the application: %v", err)
 		}
-		a.PgConn.RegisterProvisioner(pgconn.KindRead, f.views)
+		a.PgConn.ReplaceProvisioner(pgconn.KindRead, f.views)
 		a.PgConn.RegisterProvisioner(pgconn.KindApp, databaseProvisioner{})
 		t.Cleanup(a.Close)
 		return a
@@ -630,8 +630,11 @@ func TestWhatALoginDoesToItself(t *testing.T) {
 		strings.Count(settings, "statement_timeout") != 1 {
 		t.Errorf("settings %s", settings)
 	}
+	// As on a server where no superuser closed the large objects (db.EnsureRoles).
+	f.exec(f.admin, `GRANT EXECUTE ON FUNCTION lo_from_bytea(oid, bytea) TO PUBLIC`)
+	t.Cleanup(func() { f.exec(f.admin, `REVOKE EXECUTE ON FUNCTION lo_from_bytea(oid, bytea) FROM PUBLIC`) })
 	if _, err := c.Exec(ctx, `SELECT lo_from_bytea(0, 'x')`); err != nil {
-		t.Skipf("large objects are closed on this server: %v", err)
+		t.Fatal(err)
 	}
 	if got := f.findings(l.Role); !slices.Equal(got, []string{"owns"}) {
 		t.Fatalf("findings %v", got)

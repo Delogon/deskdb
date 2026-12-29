@@ -27,6 +27,7 @@ func (a *App) wireDataShapes(opts Options, module moduleLogger) error {
 		func() error { return a.wirePgConn(opts, module("pgconn")) },
 
 		// PC03
+		func() error { return a.wireReadConnections() },
 
 		// PC04
 

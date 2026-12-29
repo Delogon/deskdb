@@ -86,6 +86,9 @@ func (s *Service) RegisterProvisioner(kind Kind, p Provisioner) {
 	s.Manager.provisioners[kind] = p
 }
 
+// ReplaceProvisioner is for tests that need a provisioner of their own.
+func (s *Service) ReplaceProvisioner(kind Kind, p Provisioner) { s.Manager.provisioners[kind] = p }
+
 // StartCheck queues a check now, for the start of the maintenance process.
 func (s *Service) StartCheck(ctx context.Context) error {
 	_, err := s.check.Enqueue(ctx, s.pool, struct{}{})
