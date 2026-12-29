@@ -2,9 +2,10 @@
 # Entrypoint of the all-in-one image (deskdb-aio): PostgreSQL and DeskDB in one container.
 #
 #   1. Initialise the cluster on first start (one data volume, /data).
-#   2. Run PostgreSQL on a Unix socket only: no TCP listener at all. Local connections use
-#      scram-sha-256; the file that says so is made at every start in the socket directory
-#      (pg_hba.conf of the cluster is not used).
+#   2. Run PostgreSQL on a Unix socket only: no TCP listener at all, unless the operator sets
+#      DESKDB_POSTGRES_PORT (docs/POSTGRES.md). Local connections use scram-sha-256; the file that
+#      says so is made at every start in the socket directory (pg_hba.conf of the cluster is not
+#      used).
 #   3. Create the database if it is missing (every start, not only after initdb).
 #   4. First start of this version (a new cluster, or an install from before the database roles):
 #      the bootstrap superuser, which has no password and is trusted on the private socket until this
@@ -58,6 +59,14 @@ PROFILE="${DESKDB_PROFILE:-pi}"
 PG_UID=70
 APP_UID=65532
 GROUP=70 # the postgres group: the app is in it, for the socket and the WAL spool
+# The network endpoint (docs/POSTGRES.md), off unless a port is set: the certificates, and the
+# pg_hba include file that `deskdb maintain` writes.
+PG_PORT="${DESKDB_POSTGRES_PORT:-}"
+TLS_DIR="$DATA/pgtls"
+HBA_DIR="$DATA/pg_hba.d"
+HBA_INCLUDE="$HBA_DIR/pgconn.conf"
+# Written once deskdb_owner has what the database logins need (see pgconn_sql).
+PGCONN_GRANTS="$DATA/pgconn.grants"
 
 log() { printf 'aio: %s\n' "$*"; }
 
@@ -152,6 +161,21 @@ if [ -z "${DESKDB_PUBLIC_ORIGIN:-}" ]; then
 	log "DESKDB_PUBLIC_ORIGIN is required, for example https://db.example.org" >&2
 	exit 64
 fi
+if [ -n "$PG_PORT" ]; then
+	case "$PG_PORT" in
+	*[!0-9]* | 0* | ??????*) PG_PORT_OK=0 ;;
+	*) if [ "$PG_PORT" -le 65535 ]; then PG_PORT_OK=1; else PG_PORT_OK=0; fi ;;
+	esac
+	if [ "$PG_PORT_OK" = 0 ]; then
+		log "DESKDB_POSTGRES_PORT must be a port number from 1 to 65535, not '$PG_PORT'" >&2
+		exit 64
+	fi
+	if [ -n "${DESKDB_POSTGRES_TLS_CERT:-}" ] && [ -z "${DESKDB_POSTGRES_TLS_KEY:-}" ] ||
+		[ -z "${DESKDB_POSTGRES_TLS_CERT:-}" ] && [ -n "${DESKDB_POSTGRES_TLS_KEY:-}" ]; then
+		log "set both DESKDB_POSTGRES_TLS_CERT and DESKDB_POSTGRES_TLS_KEY, or neither" >&2
+		exit 64
+	fi
+fi
 if [ "$SPLIT" = 1 ]; then
 	# What root needs here, and nothing more: CHOWN, DAC_OVERRIDE and FOWNER to prepare /data,
 	# KILL to signal the processes of the other users, SETGID and SETUID to switch to them. The
@@ -205,6 +229,65 @@ else
 	fi
 	log "running as uid $(id -u): PostgreSQL and DeskDB share this user (start the container as root to separate them)"
 	mkdir -p "$DATA/files"
+fi
+
+# The network endpoint: the server certificate, and the directory of the include file.
+# $SOCKET_DIR/.s.PGSQL.5432 is what every local client opens (their URLs name no port); with
+# another port PostgreSQL names its socket after that one, and a link keeps the usual name.
+if [ -L "$SOCKET_DIR/.s.PGSQL.5432" ]; then rm -f "$SOCKET_DIR/.s.PGSQL.5432"; fi
+if [ -n "$PG_PORT" ]; then
+	if [ "$PG_PORT" != 5432 ]; then
+		rm -f "$SOCKET_DIR/.s.PGSQL.5432"
+		ln -s ".s.PGSQL.$PG_PORT" "$SOCKET_DIR/.s.PGSQL.5432"
+	fi
+
+	mkdir -p "$HBA_DIR" "$TLS_DIR"
+	chmod 0750 "$HBA_DIR"
+	chmod 0755 "$TLS_DIR"
+	# maintain (the app's user) writes the file, PostgreSQL (in the group) reads it.
+	[ "$SPLIT" = 0 ] || chown "$APP_UID:$GROUP" "$HBA_DIR"
+	DESKDB_PGCONN_HBA_FILE="$HBA_INCLUDE"
+	export DESKDB_PGCONN_HBA_FILE
+
+	if [ -n "${DESKDB_POSTGRES_TLS_CERT:-}" ]; then
+		# The operator's certificate, copied so that PostgreSQL's user can read the key.
+		TLS_CERT="$TLS_DIR/custom.crt"
+		TLS_KEY="$TLS_DIR/custom.key"
+		for pair in "$DESKDB_POSTGRES_TLS_CERT:$TLS_CERT" "$DESKDB_POSTGRES_TLS_KEY:$TLS_KEY"; do
+			from="${pair%:*}"
+			to="${pair##*:}"
+			if ! (umask 077 && cat "$from" >"$to.tmp"); then
+				log "cannot read $from (DESKDB_POSTGRES_TLS_CERT and _KEY are files in the container)" >&2
+				exit 66
+			fi
+			[ "$SPLIT" = 0 ] || chown "$PG_UID:$GROUP" "$to.tmp"
+			mv -f "$to.tmp" "$to"
+		done
+		chmod 0644 "$TLS_CERT"
+	else
+		# Our own CA and a certificate for this machine's names, as pg-tls-init makes for compose.
+		host="${DESKDB_PUBLIC_ORIGIN#*://}"
+		host="${host%%/*}"
+		case "$host" in
+		\[*)
+			host="${host#?}"
+			host="${host%%]*}"
+			;;
+		*) host="${host%%:*}" ;;
+		esac
+		owner=-1
+		[ "$SPLIT" = 0 ] || owner=$PG_UID
+		if ! /usr/local/bin/deskdb.real pg-tls-init --dir "$TLS_DIR" --owner-uid "$owner" \
+			--hosts "localhost,127.0.0.1,$host,${DESKDB_PG_TLS_HOSTS:-}"; then
+			log "making the certificate of the PostgreSQL port failed" >&2
+			exit 1
+		fi
+		TLS_CERT="$TLS_DIR/server.crt"
+		TLS_KEY="$TLS_DIR/server.key"
+		# What the app offers for download.
+		DESKDB_POSTGRES_CA_FILE="$TLS_DIR/ca.crt"
+		export DESKDB_POSTGRES_CA_FILE
+	fi
 fi
 
 # The files of the app user: its secrets. Written by this script (root), read by the app only.
@@ -335,6 +418,31 @@ replication_sql() {
 		"ALTER ROLE deskdb_replication LOGIN REPLICATION NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT CONNECTION LIMIT 3 PASSWORD '$1';" \
 		"GRANT pg_read_all_settings TO deskdb_app;"
 }
+# What database logins for other programs need of deskdb_owner (docs/POSTGRES.md): CREATEROLE,
+# and EXECUTE on pg_reload_conf() to apply the include file of pg_hba.conf. Only a superuser can
+# give them, so like the replication role: single-user mode on an existing install, the bootstrap
+# phase on a new one. One statement per line (single-user mode ends a statement at the newline).
+pgconn_sql() {
+	printf '%s\n' \
+		"DO \$\$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'deskdb_owner' AND NOT rolcreaterole) THEN ALTER ROLE deskdb_owner CREATEROLE; END IF; END \$\$;" \
+		"GRANT EXECUTE ON FUNCTION pg_catalog.pg_reload_conf() TO deskdb_owner;"
+}
+mark_pgconn_grants() {
+	: >"$PGCONN_GRANTS"
+}
+# A point-in-time restore may bring back a cluster from before the grants.
+[ "$RESTORED" = 0 ] || rm -f "$PGCONN_GRANTS"
+if [ "$HAVE_ROLES" = 1 ] && [ ! -e "$PGCONN_GRANTS" ]; then
+	log "granting deskdb_owner what database logins need"
+	# Single-user mode exits 0 after a failed statement, so its messages are read.
+	if out=$(pgconn_sql | single_user 2>&1) && ! printf '%s\n' "$out" | grep -q 'ERROR:'; then
+		mark_pgconn_grants
+	else
+		printf '%s\n' "$out" >&2
+		log "the grants failed; database logins are unavailable until a start succeeds" >&2
+	fi
+fi
+
 if [ "$HAVE_ROLES" = 1 ] && [ ! -s "$REPLICATION_ENV" ]; then
 	log "creating the replication role of point-in-time recovery (deskdb_replication)"
 	pw=$(make_replication_password)
@@ -374,17 +482,41 @@ stop_all() {
 on_signal() { STOPPING=1; }
 trap on_signal TERM INT
 
-# Who may connect, over the private socket (no TCP listener exists): everybody with a password.
-# The bootstrap phase of a start that has no roles yet trusts the socket instead, which only this
-# container's users can open, until `deskdb migrate` has created the roles.
+# Who may connect. Over the private socket: everybody with a password. The bootstrap phase of a
+# start that has no roles yet trusts the socket instead, which only this container's users can
+# open, until `deskdb migrate` has created the roles.
+#
+# Over the network, only with DESKDB_POSTGRES_PORT: TLS and a password, and only the logins that
+# `deskdb maintain` lists in its include file. DeskDB's own roles (every role that is not a
+# deskdb_a_ or deskdb_c_ login, the superuser too) are rejected before that file is read.
+hba_network() {
+	[ -n "$PG_PORT" ] || return 0
+	printf '%s\n' \
+		'hostnossl all all all reject' \
+		'hostnossl replication all all reject' \
+		'host all "/^(?!deskdb_[ac]_)" all reject' \
+		'host replication all all reject' \
+		"include_if_exists $HBA_INCLUDE" \
+		'host all all all reject'
+}
 write_hba() {
-	(umask 077 && printf '# written by the entrypoint at every start\nlocal all all %s\nlocal replication deskdb_replication scram-sha-256\n' "$1" >"$HBA_FILE")
+	(umask 077 && {
+		printf '# written by the entrypoint at every start\nlocal all all %s\nlocal replication deskdb_replication scram-sha-256\n' "$1"
+		hba_network
+	} >"$HBA_FILE")
 	[ "$SPLIT" = 0 ] || chown "$PG_UID:$GROUP" "$HBA_FILE"
 }
 if [ "$HAVE_ROLES" = 1 ]; then write_hba scram-sha-256; else write_hba trust; fi
 
 # shellcheck disable=SC2046  # the arguments are single words by construction
 set -- $(pg_args | tr '\n' ' ')
+# The network endpoint: these come after the settings of pg_args, so they win.
+if [ -n "$PG_PORT" ]; then
+	set -- "$@" -c "listen_addresses=*" -c "port=$PG_PORT" -c ssl=on \
+		-c "ssl_cert_file=$TLS_CERT" -c "ssl_key_file=$TLS_KEY" \
+		-c ssl_min_protocol_version=TLSv1.3 -c "ssl_groups=${DESKDB_PG_SSL_GROUPS:-X25519MLKEM768}"
+	log "PostgreSQL also listens on the network, port $PG_PORT (TLS 1.3, database logins only)"
+fi
 # The archive settings (M5-S12) come apart from pg_args: archive_command has spaces.
 # shellcheck disable=SC2086  # AIO_POSTGRES_ARGS is a space-separated option list; AS_PG see as_pg
 env -i PATH="$PATH" LANG="${LANG:-C.UTF-8}" ${TZ:+TZ="$TZ"} $AS_PG postgres -D "$PGDATA" -c "hba_file=$HBA_FILE" "$@" -c archive_mode=on \
@@ -433,6 +565,11 @@ if [ "$HAVE_ROLES" = 0 ]; then
 		log "the database roles were not recorded in $ROLES_ENV" >&2
 		stop_all
 		exit 1
+	fi
+	if pgconn_sql | as_pg psql -q -v ON_ERROR_STOP=1 -h "$SOCKET_DIR" -U "$DB_USER" -d "$DB_NAME" >/dev/null; then
+		mark_pgconn_grants
+	else
+		log "the grants for database logins failed; the next start tries again" >&2
 	fi
 	# M5-S12: the replication role of the base backups, while the superuser may still connect.
 	if [ ! -s "$REPLICATION_ENV" ]; then

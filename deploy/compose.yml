@@ -12,6 +12,8 @@
 #      (X25519MLKEM768), verified by the app (sslmode=verify-full). The pg-tls-init service makes the
 #      certificate on the first start, and again when it is about to expire; nothing to configure.
 #      Another way to reach the database (a second hostname or IP): DESKDB_PG_TLS_HOSTS=postgres,10.0.0.5.
+#      PostgreSQL is reachable from the containers only. To let other programs connect, add the
+#      overlay deploy/compose.postgres-port.yml (docs/POSTGRES.md).
 #      Point-in-time recovery (docs/PITR.md): PostgreSQL archives its WAL into the wal_spool volume and
 #      DeskDB ships it to the backup targets. Set DESKDB_REPLICATION_PASSWORD too, for the weekly base
 #      backup; an existing install runs one command once (docs/UPGRADING.md).
@@ -141,6 +143,8 @@ services:
       - postgres_data:/var/lib/postgresql
       - ./postgres-init:/docker-entrypoint-initdb.d:ro
       - ./postgres-conf/pg_hba.conf:/etc/deskdb/pg_hba.conf:ro
+      # The include file of pg_hba.conf, which deskdb-maintain writes (docs/POSTGRES.md).
+      - pg_hba:/etc/deskdb/pg_hba.d
       - pg_tls:/pgtls:ro
       # M5-S12: the archive and restore scripts, and the WAL spool shared with the app.
       - ./postgres-scripts:/deskdb:ro
@@ -273,9 +277,12 @@ services:
       DESKDB_DATABASE_URL: postgres://deskdb_app:${DESKDB_APP_PASSWORD:?set DESKDB_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=verify-full&sslrootcert=/pgtls/ca.crt
       DESKDB_DATA_DIR: /data
       DESKDB_DATABASE_REQUIRE_HYBRID: "on"
+      # The logins for other programs: the pg_hba include file, in a volume shared with postgres.
+      DESKDB_PGCONN_HBA_FILE: /pghba/pgconn.conf
     volumes:
       - app_data:/data
       - pg_tls:/pgtls:ro
+      - pg_hba:/pghba
     user: "65532:65532"
     read_only: true
     cap_drop:
@@ -289,4 +296,5 @@ volumes:
   postgres_data:
   app_data:
   pg_tls:
+  pg_hba: # the include file of pg_hba.conf, written by deskdb-maintain
   wal_spool: # M5-S12: finished WAL files on their way to the backup targets

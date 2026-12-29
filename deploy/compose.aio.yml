@@ -6,7 +6,8 @@
 #   docker compose -f deploy/compose.aio.yml up -d
 #   docker compose -f deploy/compose.aio.yml logs deskdb | grep -m1 'no admin account'   # setup token
 #
-# PostgreSQL listens on a Unix socket inside the container only. The secret key is generated
+# PostgreSQL listens on a Unix socket inside the container only, unless DESKDB_POSTGRES_PORT is
+# set (docs/POSTGRES.md). The secret key is generated
 # into the volume on first start (/data/secret.key); back the volume up as a whole.
 services:
   deskdb:
@@ -27,12 +28,21 @@ services:
       - "${DESKDB_PORT:-127.0.0.1:8080}:8080"
       # Built-in HTTPS (DESKDB_TLS=auto or file, docs/admin/reverse-proxy.md): uncomment to publish it (the DESKDB_TLS settings below are passed on).
       # - "443:8443"
+      # PostgreSQL for other programs: set DESKDB_POSTGRES_PORT in .env and uncomment (docs/POSTGRES.md).
+      # - "${DESKDB_POSTGRES_BIND:-127.0.0.1}:${DESKDB_POSTGRES_PORT:-5432}:${DESKDB_POSTGRES_PORT:-5432}"
     environment:
       DESKDB_PUBLIC_ORIGIN: ${DESKDB_PUBLIC_ORIGIN:?set DESKDB_PUBLIC_ORIGIN}
       DESKDB_PROFILE: ${DESKDB_PROFILE:-pi}
       # Set to "maintenance" to start PostgreSQL only, for `docker compose exec deskdb deskdb migrate|restore`.
       AIO_MODE: ${AIO_MODE:-}
       DESKDB_TRUSTED_PROXIES: ${DESKDB_TRUSTED_PROXIES:-}
+      # PostgreSQL on the network, off while empty. The certificate names (besides localhost and
+      # the public origin's host), or your own certificate and key, as files under /data.
+      DESKDB_POSTGRES_PORT: ${DESKDB_POSTGRES_PORT:-}
+      DESKDB_PG_TLS_HOSTS: ${DESKDB_PG_TLS_HOSTS:-}
+      DESKDB_POSTGRES_TLS_CERT: ${DESKDB_POSTGRES_TLS_CERT:-}
+      DESKDB_POSTGRES_TLS_KEY: ${DESKDB_POSTGRES_TLS_KEY:-}
+      DESKDB_PG_SSL_GROUPS: ${DESKDB_PG_SSL_GROUPS:-}
       # Built-in HTTPS: set DESKDB_TLS=auto (or file, with the certificate in /data) in .env, and
       # uncomment the 443 port above.
       DESKDB_TLS: ${DESKDB_TLS:-off}

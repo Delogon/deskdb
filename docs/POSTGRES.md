@@ -1,0 +1,141 @@
+# PostgreSQL for other programs
+
+DeskDB runs on PostgreSQL, and other programs can use that server too. They sign in with **database logins** that DeskDB makes and owns:
+
+- `deskdb_a_…`: the login of one app database (`app_…`). It reaches that database and nothing else.
+- `deskdb_c_…`: a read connection to a base. It reaches DeskDB's own database, where it can read only its own views.
+
+This page describes the **endpoint**: how a program reaches PostgreSQL over the network, and which connections are accepted.
+
+## The default: nothing is on the network
+
+Without the settings below, the compose file keeps PostgreSQL on its internal network and the all-in-one image listens on a Unix socket only. Nothing changes until you turn the endpoint on.
+
+## What is accepted over the port
+
+- Database logins only. DeskDB's own roles (`deskdb_app`, `deskdb_owner`, `deskdb_replication`, `deskdb_sql`) and the superuser are refused.
+- TLS 1.3 only. A connection without TLS is refused.
+- A password, checked with SCRAM-SHA-256.
+- Only the listed pairs: each app login on its own database, and the read connections on DeskDB's database.
+
+PostgreSQL uses the key exchange group `X25519MLKEM768` (hybrid post-quantum) only. A program needs a TLS library that has it, such as OpenSSL 3.5 or newer. Many drivers do not have it yet. To accept them too, set `DESKDB_PG_SSL_GROUPS=X25519MLKEM768:X25519`. DeskDB's own connections still use the hybrid group.
+
+A database login is still a password that reaches your server. Publish the port only where you need it, and prefer a VPN or a firewall rule to an open port on the internet.
+
+## Turn it on: compose
+
+```sh
+export DESKDB_PG_TLS_HOSTS=db.example.org   # the name programs connect to
+export DESKDB_POSTGRES_BIND=0.0.0.0         # leave unset to accept this machine only
+docker compose -f deploy/compose.yml -f deploy/compose.postgres-port.yml up -d
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DESKDB_POSTGRES_PORT` | `5432` | Port on the host. Connection strings show it. |
+| `DESKDB_POSTGRES_BIND` | `127.0.0.1` | Address of the host that the port is bound to. |
+| `DESKDB_PG_TLS_HOSTS` | `postgres` | Names and addresses for the certificate, comma-separated. `localhost` and `127.0.0.1` are added by the overlay. |
+
+Use the same `-f` files in every later `docker compose` command. The overlay needs Docker Compose 2.24.4 or newer.
+
+The overlay puts PostgreSQL on two networks of its own: an internal one for DeskDB, and one with the fixed subnet `172.30.97.0/28` that the published port arrives on. `pg_hba.conf` refuses DeskDB's roles on that subnet. If your host already uses it, change it in the overlay **and** in `deploy/postgres-conf/pg_hba.conf`. Do not publish the port with a `ports:` line of your own: without the second network, a connection through it looks like one from DeskDB.
+
+With the overlay, your own containers reach PostgreSQL through the published port, not through the compose network. A port bound to `127.0.0.1` cannot be reached from a container.
+
+## Turn it on: the all-in-one image
+
+Set the port and publish it under the same number:
+
+```sh
+docker run … -e DESKDB_POSTGRES_PORT=5432 -p 127.0.0.1:5432:5432 ghcr.io/delogon/deskdb-aio
+```
+
+With `deploy/compose.aio.yml`, set `DESKDB_POSTGRES_PORT` in `.env` and uncomment the port line.
+
+| Variable | Meaning |
+|---|---|
+| `DESKDB_POSTGRES_PORT` | Makes PostgreSQL listen on the network, on this port. |
+| `DESKDB_PG_TLS_HOSTS` | More names for the certificate. `localhost`, `127.0.0.1` and the host of `DESKDB_PUBLIC_ORIGIN` are always in it. |
+| `DESKDB_POSTGRES_TLS_CERT`, `DESKDB_POSTGRES_TLS_KEY` | Your own certificate chain and key, as files in the container (for example under `/data`). They are read at each start. |
+| `DESKDB_PG_SSL_GROUPS` | As above. |
+
+## The certificate
+
+A program should connect with `sslmode=verify-full`, which checks the certificate and the name. DeskDB makes its own certificate authority (CA), so give the program the CA certificate:
+
+```sh
+docker compose -f deploy/compose.yml exec postgres cat /pgtls/ca.crt > deskdb-ca.crt
+docker exec <container> cat /data/pgtls/ca.crt > deskdb-ca.crt   # all-in-one
+```
+
+```sh
+psql "host=db.example.org port=5432 dbname=app_shop user=deskdb_a_… sslmode=verify-full sslrootcert=deskdb-ca.crt"
+```
+
+With your own certificate (all-in-one), use the CA that signed it.
+
+## The rules and the include file
+
+`pg_hba.conf` is read from the top, and the first matching line decides:
+
+1. DeskDB's own roles, from the socket (all-in-one) or from the containers' network (compose).
+2. `include_if_exists`: the file `pg_hba.d/pgconn.conf`, which `deskdb maintain` writes and then reloads.
+3. `host all all all reject`.
+
+The include file has one line per app database and one for the read connections:
+
+```
+hostssl app_shop deskdb_a_abcdefghij23 all scram-sha-256
+hostssl deskdb /^deskdb_c_ all scram-sha-256
+```
+
+Do not edit it: it is written again. PostgreSQL keeps the old rules when a new file has an error, and says so in its log.
+
+## What DeskDB's owner role needs
+
+`deskdb_owner` needs `CREATEROLE`, to make the logins, and `EXECUTE` on `pg_reload_conf()`, to apply the include file.
+
+- **All-in-one:** the image grants both itself.
+- **Compose, new install:** the init scripts grant both.
+- **Compose, existing install:** run this once:
+
+  ```sh
+  docker compose -f deploy/compose.yml up -d postgres
+  docker compose -f deploy/compose.yml exec postgres sh /docker-entrypoint-initdb.d/40-deskdb-pgconn.sh
+  ```
+
+## Binary, systemd and external PostgreSQL
+
+DeskDB does not change the configuration of a server it did not set up. Do these steps yourself.
+
+1. As a superuser, in DeskDB's database:
+
+   ```sql
+   ALTER ROLE deskdb_owner CREATEROLE;
+   GRANT EXECUTE ON FUNCTION pg_catalog.pg_reload_conf() TO deskdb_owner;
+   ```
+
+2. In `postgresql.conf`, then restart PostgreSQL:
+
+   ```
+   listen_addresses = '*'
+   ssl = on
+   ssl_cert_file = '/path/to/server.crt'
+   ssl_key_file = '/path/to/server.key'
+   ssl_min_protocol_version = 'TLSv1.3'
+   ssl_groups = 'X25519MLKEM768'        # PostgreSQL 18 or newer
+   ```
+
+3. In `pg_hba.conf`, keep your lines for DeskDB's own roles limited to the addresses DeskDB connects from. After them add one line for each app database and one for the read connections, then reload:
+
+   ```
+   hostssl app_shop deskdb_a_abcdefghij23 all scram-sha-256
+   hostssl deskdb   /^deskdb_c_           all scram-sha-256
+   host    all      all                   all reject
+   ```
+
+   Lines after `reject` never match, so put it last. On a server that others use, keep their lines above it too. A new app database needs a new line.
+
+`deskdb maintain` can write these lines itself when it runs on the PostgreSQL machine: add `include_if_exists /path/to/pgconn.conf` where the lines belong and set `DESKDB_PGCONN_HBA_FILE=/path/to/pgconn.conf` for it. It must be able to write that directory, and PostgreSQL must be able to read the file. The systemd unit of this repository may only write its own state directory.
+
+A managed service may not offer `pg_hba.conf`, or may not give `CREATEROLE`. Then use the service's own access rules, or leave database logins off.
