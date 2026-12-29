@@ -302,7 +302,7 @@ func TestTheJobKindPoliciesAreTheKnownSets(t *testing.T) {
 	s, _ := startWithDisk(t)
 	kept := s.app.Jobs.ReadOnlyKept()
 	wantKept := []string{"alerts.deliver", "audit.prune", "automations.prune", "history.prune", "invitations.cleanup",
-		"mail.send", "notifications.cleanup", "pgconn.apply", "pgconn.check", "scorecard.tick", "webhooks.sweep"}
+		"mail.send", "notifications.cleanup", "pgconn.apply", "pgconn.check", "pgconn.read_sweep", "scorecard.tick", "webhooks.sweep"}
 	if !slices.Equal(kept, wantKept) {
 		t.Errorf("kept in read-only mode: %v, want %v", kept, wantKept)
 	}
