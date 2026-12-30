@@ -197,6 +197,13 @@ textarea {
   border-color: var(--db-control-border);
 }
 
+/* A wrong value is marked; unlayered like the rule above, so that it wins. */
+input[aria-invalid="true"],
+select[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  border-color: var(--db-danger);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

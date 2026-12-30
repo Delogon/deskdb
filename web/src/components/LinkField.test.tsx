@@ -1,5 +1,5 @@
 import { defaultLinkEditorLabels } from '@deskdb/grid'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { LinkField } from './LinkField'
 
@@ -110,5 +110,114 @@ describe('LinkField in the record drawer', () => {
     // Once the saved value arrives, the chip names the record as it came back.
     second.rerender(<LinkField {...props} value={['new']} createLinkRecord={createLinkRecord} />)
     expect(screen.getByRole('button', { name: 'Unlink Grace' })).toBeTruthy()
+  })
+})
+
+describe('LinkField while the server is slow', () => {
+  const records = ['Ada', 'Bo', 'Cy', 'Di', 'Ed'].map((label, i) => ({ id: `p${i + 1}`, label }))
+
+  /** A store whose writes are answered by hand, as the record cache behaves. */
+  function slowStore() {
+    const writes: { value: string[] | null; answer: (error?: Error) => void }[] = []
+    let server: string[] = []
+    let shown: string[] = []
+    let rerender = () => {}
+    const onSave = (value: string[] | null) =>
+      new Promise<void>((resolve, reject) => {
+        shown = value ?? []
+        rerender()
+        writes.push({
+          value,
+          answer: (error) => {
+            if (error) {
+              shown = server
+              reject(error)
+            } else {
+              server = value ?? []
+              resolve()
+            }
+            rerender()
+          },
+        })
+      })
+    const search = vi.fn(async () => ({ records }))
+    const element = () => (
+      <LinkField
+        field={{ id: 'owners', name: 'Owners' }}
+        recordId="r1"
+        value={shown}
+        labels={defaultLinkEditorLabels}
+        searchLinkRecords={search}
+        onSave={onSave}
+      />
+    )
+    const view = render(element())
+    rerender = () => view.rerender(element())
+    return {
+      writes,
+      answer: (i: number, error?: Error) => act(async () => writes[i]?.answer(error)),
+      /** Another person changes the stored list. */
+      elsewhere: (ids: string[]) =>
+        act(async () => {
+          server = shown = ids
+          rerender()
+        }),
+    }
+  }
+
+  const open = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Link records' }))
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(5))
+  }
+  const click = (name: string) => fireEvent.click(screen.getByRole('option', { name }))
+  const selected = () =>
+    screen
+      .getAllByRole('option')
+      .filter((option) => option.getAttribute('aria-selected') === 'true')
+      .map((option) => option.getAttribute('aria-label'))
+
+  it('keeps every click made during a save, shows it at once and saves it', async () => {
+    const store = slowStore()
+    await open()
+    for (const name of ['Ada', 'Bo', 'Cy', 'Di', 'Ed']) click(name)
+    expect(selected()).toEqual(['Ada', 'Bo', 'Cy', 'Di', 'Ed'])
+    expect(store.writes.map((write) => write.value)).toEqual([['p1']])
+    // A second click while waiting takes the choice back.
+    click('Bo')
+    expect(selected()).toEqual(['Ada', 'Cy', 'Di', 'Ed'])
+    await store.answer(0)
+    expect(store.writes[1]?.value).toEqual(['p1', 'p3', 'p4', 'p5'])
+    await store.answer(1)
+    expect(store.writes).toHaveLength(2)
+    expect(selected()).toEqual(['Ada', 'Cy', 'Di', 'Ed'])
+  })
+
+  it('keeps a link made elsewhere while a save runs', async () => {
+    const store = slowStore()
+    await open()
+    click('Ada')
+    click('Bo')
+    await store.answer(0)
+    await store.answer(1)
+    await store.elsewhere(['p1', 'p2', 'p5'])
+    click('Cy')
+    expect(store.writes[2]?.value).toEqual(['p1', 'p2', 'p5', 'p3'])
+  })
+
+  it('rolls back to the stored list with a message when a save is refused', async () => {
+    const store = slowStore()
+    await open()
+    click('Ada')
+    click('Bo')
+    await store.answer(0)
+    click('Cy')
+    await store.answer(1, new Error('The table was changed. Send it again.'))
+    expect(selected()).toEqual(['Ada'])
+    expect(screen.getByRole('alert').textContent).toBe('The table was changed. Send it again.')
+    expect(store.writes).toHaveLength(2)
+    // The next choice starts from the stored list.
+    click('Di')
+    expect(store.writes[2]?.value).toEqual(['p1', 'p4'])
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })

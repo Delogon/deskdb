@@ -53,6 +53,11 @@ export function fillArea(range: CellRange, target: CellPosition): CellRange | nu
     : { ...range, left: range.right + 1, right: colIndex }
 }
 
+// A copied number is in machine form; text typed into a text field is not.
+const readingOf = (from: GridColumn) => ({
+  plain: ['number', 'formula', 'rollup', 'lookup', 'autoNumber', 'rating'].includes(from.type),
+})
+
 export function fillEdits(
   source: CellRange,
   area: CellRange,
@@ -83,7 +88,12 @@ export function fillEdits(
       columns.slice(source.left, source.right + 1).every((col) => col.type === column.type)
     let value =
       from && from.id !== column.id && !sameSeries
-        ? parseClipboardCell(formatClipboardCell(values[repeatIndex], from, users), column, users)
+        ? parseClipboardCell(
+            formatClipboardCell(values[repeatIndex], from, users),
+            column,
+            users,
+            readingOf(from),
+          )
         : seriesValue(values, index, column.type)
     if (
       from &&

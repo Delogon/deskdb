@@ -2,12 +2,17 @@ export {
   encodeClipboardHTML,
   encodeTSV,
   formatClipboardCell,
+  isOwnCopy,
+  ownNumberPaste,
   parseClipboardCell,
   parseClipboardHTML,
   parseTSV,
+  pasteReadings,
   readGridClipboard,
+  rememberCopy,
   writeGridClipboard,
 } from './clipboard.ts'
+export { displayCellText, formatNumericCell } from './display.ts'
 export { getSelectOptions } from './format.ts'
 export { Grid } from './Grid.tsx'
 export { FieldTypeIcon } from './icons.tsx'
@@ -20,6 +25,7 @@ export {
   MAX_LINKS,
   shortLinkId,
 } from './link.tsx'
+export { inputNumberText, numberLocale } from './numbers.ts'
 export { createCellRegistry, defaultCellRegistry } from './plugins.tsx'
 export { useOutsideDismiss } from './popover.tsx'
 export { ScreenReaderTable } from './ScreenReaderTable.tsx'
