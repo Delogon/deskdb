@@ -17,7 +17,7 @@ type Change struct {
 	PageID      *uuid.UUID `json:"pageId,omitempty" doc:"The page, for a change to a page."`
 	PageName    string     `json:"pageName,omitempty" doc:"Empty when the caller may not see the page, or when it is gone."`
 	Kind        string     `json:"kind" enum:"create,update,delete,restore,import,undo"`
-	Source      string     `json:"source" enum:"web,api,import,automation,form,mcp"`
+	Source      string     `json:"source" enum:"web,api,import,automation,form,mcp,page"`
 	RecordCount int        `json:"recordCount" doc:"How many history entries the change wrote, one per record and table."`
 	CreatedAt   time.Time  `json:"createdAt"`
 	// Actor is the person, or the owner of the token. Absent for an automation,

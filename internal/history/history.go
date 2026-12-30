@@ -31,7 +31,15 @@ const (
 	// SourceMCP: a write made by an AI agent through /mcp (M6). The
 	// record_history check allows it from migration 0061 on.
 	SourceMCP Source = "mcp"
+	// SourcePage: a write made on a page of a base (M8). The web app says so
+	// with the header SourceHeader; the checks allow it from migration
+	// 0119 on.
+	SourcePage Source = "page"
 )
+
+// SourceHeader is the request header with which the web app says that a write
+// was made on a page. Only a session is believed; a token stays api or mcp.
+const SourceHeader = "DeskDB-Source"
 
 type sourceKey struct{}
 

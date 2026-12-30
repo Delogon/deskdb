@@ -43,6 +43,7 @@ import (
 //	Aggregate  counts, sums and the like, in groups
 //	View       a shared view of the table, for ListQuery.View
 //	Field      the name, type and options of a field the viewer sees
+//	Primary    the field that names a record
 //
 // The rules, which these helpers keep without the block's help:
 //
@@ -184,6 +185,17 @@ func (t *Table) Field(id uuid.UUID) (Field, bool) {
 		return Field{}, false
 	}
 	return Field{ID: f.ID, Name: f.Name, Type: f.Type, Options: f.Options, Reduced: t.t.Access.Handling(f.ID)}, true
+}
+
+// Primary is the field that names a record, when the viewer sees it.
+func (t *Table) Primary() (uuid.UUID, bool) {
+	for _, f := range t.t.Fields {
+		if f.IsPrimary {
+			_, ok := t.Field(f.ID)
+			return f.ID, ok
+		}
+	}
+	return uuid.Nil, false
 }
 
 // View opens a shared view of the table.
