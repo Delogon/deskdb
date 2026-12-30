@@ -68,7 +68,7 @@ echo "PostgreSQL has no TCP listener"
 # psql connects as deskdb_owner with the URL the entrypoint stored in /data/roles.env.
 pgsql() { docker exec "$name" sh -c '. /data/roles.env && psql "$DESKDB_OWNER_DATABASE_URL" -tAc "$1"' sh "$1"; }
 pgshow() { pgsql "SHOW $1" | tr -d '[:space:]'; }
-for pair in max_connections=20 shared_buffers=32MB checkpoint_timeout=15min; do
+for pair in max_connections=60 shared_buffers=32MB checkpoint_timeout=15min; do
 	got=$(pgshow "${pair%%=*}")
 	[ "$got" = "${pair#*=}" ] || {
 		echo "${pair%%=*} is $got, want ${pair#*=}" >&2
@@ -270,7 +270,7 @@ if [ "$fallback" = 0 ]; then
 	docker stop -t 30 "$net" >/dev/null
 	echo "ALTER ROLE deskdb_owner NOCREATEROLE; REVOKE EXECUTE ON FUNCTION pg_catalog.pg_reload_conf() FROM deskdb_owner; REVOKE SET ON PARAMETER temp_file_limit FROM deskdb_owner; GRANT EXECUTE ON FUNCTION lo_create(oid) TO PUBLIC;" |
 		docker run --rm -i --user 70:70 -v "$net-data:/data" --entrypoint postgres "$image" --single -D /data/pg deskdb >/dev/null
-	docker run --rm --user 0:0 -v "$net-data:/data" --entrypoint rm "$image" /data/pgconn.grants
+	docker run --rm --user 0:0 -v "$net-data:/data" --entrypoint rm "$image" /data/pgconn.grants.2
 	docker start "$net" >/dev/null
 	wait_ready
 	[ "$(as_owner "SELECT rolcreaterole AND has_function_privilege('pg_reload_conf()', 'execute') AND has_parameter_privilege('temp_file_limit', 'set') AND NOT has_function_privilege('lo_create(oid)', 'execute') FROM pg_roles WHERE rolname = current_user")" = t ] || {

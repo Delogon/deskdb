@@ -99,6 +99,8 @@ Route labels are templates (`/api/v1/tables/{tableId}`), never ids.
 | `deskdb_outbox_events_delivered_total` | `topic` | Change events delivered. |
 | `deskdb_outbox_delivery_lag_seconds`, `deskdb_outbox_last_delivery_lag_seconds` | | Delivery lag. |
 | `deskdb_outbox_pending_events`, `deskdb_outbox_oldest_pending_age_seconds` | | Undelivered backlog. |
+| `deskdb_pg_connections_open` | `kind` | Open sessions of database logins, `read` or `app` ([POSTGRES.md](POSTGRES.md#monitoring)). |
+| `deskdb_app_database_bytes` | `slug` | Size of each app database when it was last measured. The admin chooses the names; `pgconn.appdb_max` caps their number. |
 | `deskdb_mail_sent_total` | | E-mails handed to the SMTP server. |
 | `deskdb_mail_failed_total` | | Send attempts that failed, including ones that are retried. |
 | `deskdb_backup_last_success_timestamp_seconds` | | Unix time of the last successful backup; 0 before the first. |

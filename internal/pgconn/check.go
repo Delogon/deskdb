@@ -105,6 +105,10 @@ func (m *Manager) Check(ctx context.Context) (Report, error) {
 		ON CONFLICT (id) DO UPDATE SET manager_role = EXCLUDED.manager_role, checked_at = EXCLUDED.checked_at`); err != nil {
 		return rep, fmt.Errorf("pgconn: record the check: %w", err)
 	}
+	if err := m.noteHBA(ctx); err != nil { // PC07
+		// Only the scorecard reads it; the check of the logins goes on.
+		m.log.Warn("pgconn: could not note the rules of pg_hba.conf", "err", err)
+	}
 	if !st.Superuser && !st.CreateRole {
 		var n int
 		if err := m.pool.QueryRow(ctx, `SELECT count(*) FROM deskdb.pg_logins`).Scan(&n); err != nil {
@@ -509,6 +513,11 @@ func (m *Manager) hasJob(ctx context.Context, q db.Querier, id uuid.UUID) (bool,
 // alert raises the alert for the findings, or clears it after a complete
 // check that found nothing.
 func (m *Manager) alert(ctx context.Context, findings []Finding, complete bool) error {
+	if complete || len(findings) > 0 { // PC07: for the scorecard
+		if err := m.noteCheck(ctx, findings); err != nil {
+			return err
+		}
+	}
 	if m.alerts == nil {
 		return nil
 	}

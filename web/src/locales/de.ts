@@ -3030,6 +3030,11 @@ export const de: Messages = {
   // PC06
 
   // PC07
+  healthAdminAppDatabases: 'App-Datenbanken',
+  healthColDatabase: 'Datenbank',
+  healthColLimit: 'Limit',
+  healthColSizeGrowth: 'Zuwachs pro Tag',
+  healthNoLimit: 'Keins',
 
   // M8-P03
   pageNotAvailable: 'Für Sie nicht verfügbar',
