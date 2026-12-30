@@ -301,17 +301,31 @@ func (r *Retention) runTable(ctx context.Context, t tables.Table, p jobs.Progres
 		p.Set(0, int64(len(drop)), "dropping")
 	}
 	err = pgx.BeginFunc(ctx, r.o.Pool, func(tx pgx.Tx) error {
-		// Lock and count what goes, then write the event, then drop.
+		// Lock and count what goes, then write the event, then drop. The lock
+		// of the base comes first, as for every change of its tables. The locks
+		// of the partitions keep writers out and let readers go on: a reader
+		// has the parent first, which only the drop takes, before it takes a
+		// partition for itself.
+		if err := db.LockBaseSchema(ctx, tx, t.BaseID); err != nil {
+			return err
+		}
 		if err := db.SetBasesRole(ctx, tx); err != nil {
 			return err
 		}
 		var records int64
 		names := make([]string, 0, len(drop))
+		if err := r.o.Tables.WhenFree(ctx, tx, t.BaseID, func(tx pgx.Tx) error {
+			for _, d := range drop {
+				if _, err := tx.Exec(ctx, "LOCK TABLE "+sqlbuilder.Ident(t.SchemaName, d.Name)+" IN EXCLUSIVE MODE"); err != nil {
+					return fmt.Errorf("retention: lock %s: %w", d.Name, err)
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
 		for _, d := range drop {
 			qn := sqlbuilder.Ident(t.SchemaName, d.Name)
-			if _, err := tx.Exec(ctx, "LOCK TABLE "+qn+" IN ACCESS EXCLUSIVE MODE"); err != nil {
-				return fmt.Errorf("retention: lock %s: %w", d.Name, err)
-			}
 			var n int64
 			if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+qn).Scan(&n); err != nil {
 				return fmt.Errorf("retention: count %s: %w", d.Name, err)
@@ -338,8 +352,12 @@ func (r *Retention) runTable(ctx context.Context, t tables.Table, p jobs.Progres
 		}); err != nil {
 			return err
 		}
-		dropped, err := r.o.Engine.DropBeforeTx(ctx, tx, spec, cutoff)
-		if err != nil {
+		var dropped []partition.Partition
+		if err := r.o.Tables.WhenFree(ctx, tx, t.BaseID, func(tx pgx.Tx) error {
+			var err error
+			dropped, err = r.o.Engine.DropBeforeTx(ctx, tx, spec, cutoff)
+			return err
+		}); err != nil {
 			return err
 		}
 		if len(dropped) != len(drop) {

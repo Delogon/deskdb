@@ -114,3 +114,24 @@ func SetLocalTimeouts(ctx context.Context, tx pgx.Tx, statement, lock time.Durat
 	_, err := tx.Exec(ctx, sql)
 	return err
 }
+
+// WithLockTimeout runs fn in a savepoint of tx in which no statement waits
+// longer than d for a lock. When one does, the savepoint is rolled back, which
+// also gives back the locks fn took, and the error satisfies IsLockTimeout.
+// When fn succeeds, its locks stay and the lock timeout is as it was.
+func WithLockTimeout(ctx context.Context, tx pgx.Tx, d time.Duration, fn func(pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error {
+		var before string
+		if err := sp.QueryRow(ctx, `SELECT current_setting('lock_timeout')`).Scan(&before); err != nil {
+			return err
+		}
+		if err := SetLocalTimeouts(ctx, sp, KeepTimeout, d); err != nil {
+			return err
+		}
+		if err := fn(sp); err != nil {
+			return err
+		}
+		_, err := sp.Exec(ctx, `SELECT set_config('lock_timeout', $1, true)`, before)
+		return err
+	})
+}

@@ -254,20 +254,7 @@ func (r *Reads) BeforeStorageChange(ctx context.Context, tx pgx.Tx, baseID uuid.
 		}
 		return nil
 	}
-	err = pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error {
-		var before string
-		if err := sp.QueryRow(ctx, `SELECT current_setting('lock_timeout')`).Scan(&before); err != nil {
-			return err
-		}
-		if err := db.SetLocalTimeouts(ctx, sp, db.KeepTimeout, 2*time.Second); err != nil {
-			return err
-		}
-		if err := drop(sp); err != nil {
-			return err
-		}
-		_, err := sp.Exec(ctx, `SELECT set_config('lock_timeout', $1, true)`, before)
-		return err
-	})
+	err = db.WithLockTimeout(ctx, tx, 2*time.Second, drop)
 	if db.IsLockTimeout(err) {
 		if err := r.askToEvict(ctx, list); err != nil {
 			return err
@@ -281,6 +268,20 @@ func (r *Reads) BeforeStorageChange(ctx context.Context, tx pgx.Tx, baseID uuid.
 		return fmt.Errorf("pgconn: mark the views: %w", err)
 	}
 	return nil
+}
+
+// EndReaders asks for the transactions of a base's connections that hold one
+// of its tables to be ended, for a change of a table that waits
+// (tables.Service.OnTableBusy). The views stay.
+func (r *Reads) EndReaders(ctx context.Context, baseID uuid.UUID) error {
+	list, err := queryConnections(ctx, r.pool, `c.base_id = $1 AND EXISTS (
+		SELECT 1 FROM pg_stat_activity a JOIN pg_locks k ON k.pid = a.pid JOIN pg_class t ON t.oid = k.relation
+		WHERE a.usename = l.role_name AND k.locktype = 'relation' AND k.granted AND a.datname = current_database()
+		  AND t.relnamespace = to_regnamespace(quote_ident(b.schema_name))) ORDER BY c.id`, baseID)
+	if err != nil || len(list) == 0 {
+		return err
+	}
+	return r.askToEvict(ctx, list)
 }
 
 // askToEvict commits on a connection of its own, so that the maintenance

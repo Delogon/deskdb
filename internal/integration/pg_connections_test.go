@@ -30,6 +30,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/pgconn"
 	"github.com/Delogon/deskdb/internal/secrets/secretstest"
 	"github.com/Delogon/deskdb/internal/snapshots"
@@ -131,7 +132,7 @@ type pgBase struct {
 	grace  api.Record
 }
 
-func startPgBase(t *testing.T) *pgBase {
+func startPgBase(t *testing.T, configure ...func(*kernel.Config)) *pgBase {
 	t.Helper()
 	ctx := context.Background()
 	pool := testutil.DB(t)
@@ -143,6 +144,9 @@ func startPgBase(t *testing.T) *pgBase {
 	}
 	cfg := testutil.Config(t, pool)
 	cfg.Limits.RequestsPerMinute, cfg.Limits.UserRequestsPerMinute, cfg.Limits.SignInPerMinute = 1_000_000, 1_000_000, 1_000_000
+	for _, f := range configure {
+		f(cfg)
+	}
 	build := func(p *pgxpool.Pool, process app.Process) *app.App {
 		a, err := app.New(app.Options{Cfg: cfg, Log: testutil.Logger(t), Pool: p, Secrets: secretstest.Keyring(t, 7), Process: process})
 		if err != nil {

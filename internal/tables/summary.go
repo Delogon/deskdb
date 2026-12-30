@@ -127,6 +127,9 @@ func (s *Service) RemoveSummaryFieldsTx(ctx context.Context, tx pgx.Tx, t Table,
 			if err := s.beforeStorageChange(ctx, tx, t.BaseID); err != nil {
 				return err
 			}
+			if err := s.lockTableOf(ctx, tx, t); err != nil {
+				return err
+			}
 			stmt := sqlbuilder.New().SQL("ALTER TABLE ").QualIdent(t.SchemaName, t.PhysicalName).
 				SQL(" DROP COLUMN ").Ident(f.PhysicalName).Text()
 			if err := db.ExecAsBases(ctx, tx, stmt); err != nil {

@@ -62,7 +62,18 @@ func (s *Service) buildPartitioned(ctx context.Context, p jobs.Progress, x Index
 	}
 	spec := partition.Spec{Schema: x.schema, Table: t.PhysicalName, Key: "id", Kind: partition.KeyUUIDv7}
 	p.Set(0, 1, "building")
-	if err := s.partitions.CreateIndex(ctx, spec, x.Name, body); err != nil {
+	attach := func(stmt string) error {
+		return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			if err := db.LockBaseSchema(ctx, tx, x.BaseID); err != nil {
+				return err
+			}
+			return s.tables.WhenFree(ctx, tx, x.BaseID, func(tx pgx.Tx) error {
+				_, err := tx.Exec(ctx, stmt)
+				return err
+			})
+		})
+	}
+	if err := s.partitions.CreateIndex(ctx, spec, x.Name, body, attach); err != nil {
 		return err
 	}
 	var size int64
