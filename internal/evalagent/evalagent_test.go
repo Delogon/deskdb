@@ -110,6 +110,11 @@ type fakeWorld struct {
 	snapshot string
 	rows     []map[string]any
 	count    int
+	pages    []PageState
+}
+
+func (w *fakeWorld) Pages(context.Context, string, string) ([]PageState, error) {
+	return w.pages, nil
 }
 
 func (w *fakeWorld) Snapshot(context.Context) (string, error) { return w.snapshot, nil }
@@ -320,5 +325,56 @@ func TestNotLinkedIntoTheReleaseBinary(t *testing.T) {
 	}
 	if strings.Contains(string(out), "internal/evalagent") {
 		t.Error("cmd/deskdb depends on internal/evalagent")
+	}
+}
+
+func TestEvaluatePages(t *testing.T) {
+	ctx := context.Background()
+	task := Task{Outcome: Outcome{NoOtherChanges: true, Pages: []PageCheck{{
+		Base: "B", Name: "P",
+		Variables: []map[string]any{{"name": "$v", "type": "select"}},
+		Blocks: []BlockCheck{
+			{Type: "filter", Props: map[string]any{"variable": "$v"}},
+			{Type: "list", Props: map[string]any{"filter": map[string]any{"operator": "eq", "value": map[string]any{"var": "$v"}}}},
+		},
+		Allow: []string{"heading"},
+	}}}}
+	list := func(variable string) map[string]any {
+		return map[string]any{"type": "list", "props": map[string]any{"filter": map[string]any{"operator": "and", "args": []any{
+			map[string]any{"operator": "eq", "value": map[string]any{"var": variable}},
+		}}}}
+	}
+	page := PageState{Access: "base", Variables: []map[string]any{{"name": "stage", "type": "select"}}, Blocks: []map[string]any{
+		{"type": "heading"}, list("stage"), {"type": "filter", "props": map[string]any{"variable": "stage"}},
+	}}
+	before := "records B/T\ta\npage B/Q\tb"
+	after := before + "\n" + PageKey("B", "P") + "\tc"
+	run := func(p PageState, after string) []string {
+		return Evaluate(ctx, task, nil, "", before, &fakeWorld{snapshot: after, pages: []PageState{p}})
+	}
+	if fails := run(page, after); len(fails) != 0 {
+		t.Errorf("a solved run failed: %v", fails)
+	}
+	for name, change := range map[string]func(p *PageState){
+		"problems":             func(p *PageState) { p.Problems = []string{"gone"} },
+		"a draft":              func(p *PageState) { p.Access = "draft" },
+		"another variable":     func(p *PageState) { p.Blocks = []map[string]any{list("other"), p.Blocks[2]} },
+		"a block too many":     func(p *PageState) { p.Blocks = append(p.Blocks, map[string]any{"type": "button"}) },
+		"a block that is gone": func(p *PageState) { p.Blocks = p.Blocks[:2] },
+	} {
+		p := page
+		change(&p)
+		if fails := run(p, after); len(fails) != 1 {
+			t.Errorf("%s: %v", name, fails)
+		}
+	}
+	for name, changed := range map[string]string{
+		"records":      strings.Replace(after, "\ta", "\tz", 1),
+		"another page": strings.Replace(after, "\tb", "\tz", 1),
+		"a page more":  after + "\n" + PageKey("B", "R") + "\td",
+	} {
+		if fails := run(page, changed); len(fails) != 1 {
+			t.Errorf("%s changed: %v", name, fails)
+		}
 	}
 }

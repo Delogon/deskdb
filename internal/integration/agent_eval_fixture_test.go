@@ -3,7 +3,6 @@ package integration
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -19,6 +18,7 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/evalagent"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/pages"
 	"github.com/Delogon/deskdb/internal/tablehealth"
 	"github.com/Delogon/deskdb/internal/timeseries/manage"
 )
@@ -417,21 +417,106 @@ func (f *agentEval) tableNamed(name string) (api.Table, error) {
 	return api.Table{}, fmt.Errorf("no table %q", name)
 }
 
+// Snapshot has a line for the records, the fields and the views of every
+// table, and for every page.
 func (f *agentEval) Snapshot(context.Context) (string, error) {
-	h := sha256.New()
+	var lines []string
+	add := func(key string, state any) {
+		raw, err := json.Marshal(state)
+		if err != nil {
+			f.s.t.Fatal(err)
+		}
+		lines = append(lines, fmt.Sprintf("%s\t%x", key, sha256.Sum256(raw)))
+	}
 	for _, b := range f.bases {
 		for _, ts := range listTables(f.ada, b.ID) {
-			rows := f.rows(ts.ID)
-			lines := make([]string, len(rows))
-			for i, r := range rows {
+			name := b.Name + "/" + ts.Name
+			var rows []string
+			for _, r := range f.rows(ts.ID) {
 				raw, _ := json.Marshal(r)
-				lines[i] = string(raw)
+				rows = append(rows, string(raw))
 			}
-			sort.Strings(lines)
-			_, _ = fmt.Fprintf(h, "%s:%s\n%s\n", b.Name, ts.Name, strings.Join(lines, "\n"))
+			sort.Strings(rows)
+			add("records "+name, rows)
+			var fields []any
+			for _, fld := range getTable(f.ada, ts.ID).Fields {
+				fields = append(fields, []any{fld.ID, fld.Name, fld.Type, fld.Options, fld.PersonalData})
+			}
+			add("fields "+name, fields)
+			var views []any
+			for _, v := range listViews(f.ada, ts.ID) {
+				views = append(views, []any{v.ID, v.Name, v.Kind, v.Config})
+			}
+			add("views "+name, views)
+		}
+		for _, p := range listPages(f.ada, b.ID) {
+			page := getPage(f.ada, p.ID)
+			add(evalagent.PageKey(b.Name, page.Name), []any{page.ID, page.Icon, page.Access, page.Version, page.Document})
 		}
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	sort.Strings(lines)
+	return strings.Join(lines, "\n"), nil
+}
+
+// Pages reads the pages of a base that have the name, through the REST API,
+// with names in the place of ids.
+func (f *agentEval) Pages(_ context.Context, base, name string) ([]evalagent.PageState, error) {
+	i := slices.IndexFunc(f.bases, func(b api.Base) bool { return b.Name == base })
+	if i < 0 {
+		return nil, fmt.Errorf("no base %q", base)
+	}
+	var list struct {
+		Pages []pages.Summary `json:"pages"`
+	}
+	f.ada.ok(http.MethodGet, url("bases", f.bases[i].ID.String(), "pages")+"?problems=true", nil, &list)
+	var out []evalagent.PageState
+	for _, p := range list.Pages {
+		if p.Name != name {
+			continue
+		}
+		raw, err := json.Marshal(getPage(f.ada, p.ID).Document)
+		if err != nil {
+			return nil, err
+		}
+		var doc struct{ Variables, Blocks []map[string]any }
+		if err := json.Unmarshal([]byte(f.named(f.bases[i].ID, string(raw))), &doc); err != nil {
+			return nil, err
+		}
+		state := evalagent.PageState{Access: p.Access, Variables: doc.Variables, Blocks: doc.Blocks}
+		for _, problem := range p.Problems {
+			state.Problems = append(state.Problems, problem.Message)
+		}
+		out = append(out, state)
+	}
+	return out, nil
+}
+
+// named replaces the ids of the tables, fields, select options, views and
+// pages of a base in a JSON text by their names.
+func (f *agentEval) named(baseID uuid.UUID, doc string) string {
+	var pairs []string
+	add := func(id, name string) {
+		quoted, _ := json.Marshal(name)
+		pairs = append(pairs, `"`+id+`"`, string(quoted))
+	}
+	for _, ts := range listTables(f.ada, baseID) {
+		add(ts.ID.String(), ts.Name)
+		for _, fld := range getTable(f.ada, ts.ID).Fields {
+			add(fld.ID.String(), fld.Name)
+			if fld.Type == "singleSelect" || fld.Type == "multiSelect" {
+				for name, id := range optionIDs(fld) {
+					add(id, name)
+				}
+			}
+		}
+		for _, v := range listViews(f.ada, ts.ID) {
+			add(v.ID.String(), v.Name)
+		}
+	}
+	for _, p := range listPages(f.ada, baseID) {
+		add(p.ID.String(), p.Name)
+	}
+	return strings.NewReplacer(pairs...).Replace(doc)
 }
 
 func (f *agentEval) Find(_ context.Context, table string, match map[string]any) ([]map[string]any, error) {

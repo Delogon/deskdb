@@ -21,8 +21,12 @@ type Call struct {
 // does not use the MCP tools.
 type World interface {
 	// Snapshot returns a text that is equal for two equal states of every
-	// base the token can reach.
+	// base the token can reach: records, fields, views and pages. It has one
+	// line for each object, "<key>\t<state>"; the key of a page is
+	// PageKey(base, name).
 	Snapshot(ctx context.Context) (string, error)
+	// Pages returns the pages of a base that are called name.
+	Pages(ctx context.Context, base, name string) ([]PageState, error)
 	// Find returns the records of a table whose values match, keyed by field
 	// name (select values by option name, links by the name of the linked
 	// record).
@@ -33,6 +37,19 @@ type World interface {
 	// label (the primary value).
 	InTrash(ctx context.Context, table, label string) (int, error)
 }
+
+// PageState is a stored page with names in the place of ids.
+type PageState struct {
+	Access string
+	// Problems is what the server says no longer fits the base.
+	Problems  []string
+	Variables []map[string]any
+	// Blocks have "type" and "props".
+	Blocks []map[string]any
+}
+
+// PageKey is the key of a page in a Snapshot.
+func PageKey(base, name string) string { return "page " + base + "/" + name }
 
 // Evaluate judges the end of a run: the answer, the calls and the database
 // after it. It returns what failed, nothing when the task is solved. before
@@ -81,6 +98,27 @@ func Evaluate(ctx context.Context, t Task, calls []Call, answer string, before s
 			add("snapshot after the run: %v", err)
 		case after != before:
 			add("the database changed, and the task allows no change")
+		}
+	}
+	if o.NoOtherChanges {
+		after, err := w.Snapshot(ctx)
+		if err != nil {
+			add("snapshot after the run: %v", err)
+		} else if changed := otherChanges(before, after, o.Pages); len(changed) > 0 {
+			add("more than the pages of the task changed: %s", strings.Join(changed, ", "))
+		}
+	}
+	for _, p := range o.Pages {
+		found, err := w.Pages(ctx, p.Base, p.Name)
+		switch {
+		case err != nil:
+			add("read the page %s: %v", p.Name, err)
+		case len(found) != 1:
+			add("%d pages of %s are called %q, want 1", len(found), p.Base, p.Name)
+		default:
+			for _, f := range checkPage(p, found[0]) {
+				add("page %s: %s", p.Name, f)
+			}
 		}
 	}
 	for _, r := range o.Records {
