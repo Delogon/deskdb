@@ -5,12 +5,12 @@ DeskDB runs on PostgreSQL, and other programs can use that server too. They sign
 - `deskdb_a_…`: the login of one app database (`app_…`). It reaches that database and nothing else.
 - `deskdb_c_…`: a read connection to a base. It reaches DeskDB's own database, where it can read only its own views.
 
-This page describes the **endpoint**: how a program reaches PostgreSQL over the network, and which connections are accepted.
+This page describes the **endpoint**: how a program reaches PostgreSQL over the network, and which connections are accepted. For step-by-step examples with Grafana, Metabase and your own program, see [Use DeskDB's PostgreSQL from another app](guide/postgres-from-another-app.md).
 
 ## In the web app
 
 - **A base → Postgres access** (in the base's header, and under *Base actions*): your read connections, a new one, a new password, revoking, and what each one can see. A workspace owner sees every member's.
-- **Administration → App databases**: the app databases, and the card **Postgres endpoint** with the switch `pgconn.enabled` and the host name that connection strings show.
+- **Administration → App databases**: the app databases, and the card **Postgres endpoint** with the switch `pgconn.enabled` and the host name that connection strings show. Each database can be switched off, restored from a backup or deleted there. One that is [missing on the server](BACKUP.md#restore-with-the-instance) can also be started empty.
 
 A password is shown once, with the connection string, the CA certificate and examples for psql, `DATABASE_URL`, psycopg and node-postgres.
 
@@ -31,7 +31,7 @@ A new database has `statement_timeout` 10 minutes, `lock_timeout` 1 minute and `
 
 The same happens to every app database when the [disk guard](OPERATIONS.md#disk-full) reaches its warning line, before DeskDB itself stops taking changes. These are defaults: a program that sets `default_transaction_read_only = off` itself can still write.
 
-**Dropping** takes two steps. Switching a database off stops the login and ends its sessions. The database is kept for 7 days, and you can restore it. Then DeskDB drops it. You can also drop it at once; you type its name for that.
+**Dropping** takes two steps. Switching a database off stops the login and ends its sessions. The database is kept for 7 days, and you can restore it. Then DeskDB drops it. You can also drop it at once; you type its name for that. DeskDB writes a [last backup](BACKUP.md#the-last-backup-before-a-drop) first. While that fails, the database stays, and the page offers to delete it without one.
 
 **Backups.** Every backup of DeskDB holds the app databases too, and one is backed up a last time before it is dropped. You can restore one alone. [BACKUP.md](BACKUP.md#app-databases) describes it. After a restore of DeskDB on another server the databases are back with it; set a new password for each login.
 
@@ -133,7 +133,7 @@ The connection reads the views of its own schema, `c_…`, which is its search p
 
 | Change | What the connection sees |
 |---|---|
-| Something is taken away: a rule hides it, it is marked as personal data, it goes to the trash, the member gets another role | The next statement fails with `DeskDB: the views are being built again`. The new views follow after about one or two seconds. |
+| Something is taken away: a rule hides it, it is marked as personal data, it goes to the trash, the member gets another role | The next statement fails with `DeskDB: the base or your access to it has changed, and the views are being built again. Try again in a few seconds`. The new views follow after about one or two seconds. |
 | The member leaves the workspace, or their account is closed | The next statement fails. The login is switched off and its sessions end after about one or two seconds. |
 | The connection is revoked | The same. The role and its views are dropped. |
 | It expires | The next statement fails, and PostgreSQL refuses the password. Open sessions end within about a minute. |
@@ -159,6 +159,7 @@ A restore over a base, and a restore of the whole instance, build the views agai
 - **See names in PostgreSQL's catalog.** Every role can read it. It holds the names of schemas, tables and columns, and the definitions of the views of other connections and of read-only SQL. These contain names of tables and fields of other bases and names of select options, but no records. Give connections only to people who may know these names.
 - **Use the server.** Its settings limit time, memory and the number of sessions, but a login can lift some of them. DeskDB ends its transactions after five minutes.
 - **Make large objects**, on a server where no superuser closed that. PostgreSQL lets every role call `lo_create`, `lo_from_bytea` and similar functions, and only a superuser can take that away. `deskdb migrate` with a superuser connection does it in DeskDB's database, and [INSTALL.md](INSTALL.md#roles-for-postgres-connections) has the statement for you to run. Without it, a login can store data, but it reads nothing more. The check every five minutes finds the object and switches the login off.
+- **Write into the write-ahead log** with `pg_logical_emit_message`, on a server where no superuser closed that either. It leaves no object, so the check does not see it. The compose init script does not take this function away; the statement in [INSTALL.md](INSTALL.md#roles-for-postgres-connections) does.
 
 ## The certificate
 
@@ -215,6 +216,8 @@ DeskDB does not change the configuration of a server it did not set up. Do these
    ALTER ROLE deskdb_owner CREATEROLE;
    GRANT EXECUTE ON FUNCTION pg_catalog.pg_reload_conf() TO deskdb_owner;
    ```
+
+   [INSTALL.md](INSTALL.md#roles-for-postgres-connections) lists more statements that are optional: a limit on temporary files, the check of `pg_hba.conf`, and closing functions that write.
 
 2. In `postgresql.conf`, then restart PostgreSQL:
 

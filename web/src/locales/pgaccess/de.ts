@@ -147,6 +147,38 @@ export const de: PgMessages = {
   restore: 'Wiederherstellen',
   drop: 'Jetzt löschen',
   dropTitle: '{name} jetzt löschen',
+  restoreBackup: 'Aus Sicherung wiederherstellen',
+  restoreBackupTitle: '{name} aus einer Sicherung wiederherstellen',
+  restoreBackupWarning:
+    'Die Datenbank wird durch ihre Kopie aus der Sicherung ersetzt. Was seitdem geschrieben wurde, geht verloren, und offene Sitzungen enden. Schlägt die Wiederherstellung fehl, ändert sich nichts.',
+  restoreBackupSubmit: 'Datenbank wiederherstellen',
+  restoreBackupPick: 'Sicherung',
+  restoreBackupNone: 'Keine gespeicherte Sicherung enthält {name}.',
+  archive_instance: 'Sicherung von DeskDB',
+  archive_final: 'Letzte Sicherung vor dem Löschen',
+  archiveSize: 'ganzes Archiv {size}',
+  restoreState_queued:
+    'Eine Wiederherstellung wurde am {date} angefordert und wartet auf den Start.',
+  restoreState_running: 'Wird seit {date} aus einer Sicherung wiederhergestellt.',
+  restoreState_done: 'Am {date} aus einer Sicherung wiederhergestellt.',
+  restoreState_failed:
+    'Die Wiederherstellung am {date} ist fehlgeschlagen und hat nichts geändert: {error}',
+  missing:
+    'Diese Datenbank ist nicht auf dem Server, zum Beispiel nachdem DeskDB auf einem anderen wiederhergestellt wurde. Stellen Sie sie aus einer Sicherung wieder her, oder beginnen Sie mit einer leeren.',
+  missingDeleting:
+    'Diese Datenbank ist nicht auf dem Server. Behalten Sie sie mit „Wiederherstellen“ und stellen Sie sie dann aus einer Sicherung wieder her.',
+  startEmpty: 'Leer beginnen',
+  startEmptyTitle: '{name} leer beginnen',
+  startEmptyWarning:
+    'DeskDB legt eine neue, leere Datenbank mit diesem Namen an. Was die alte enthielt, kommt nicht zurück, außer Sie stellen später eine Sicherung wieder her.',
+  startEmptySubmit: 'Mit leerer Datenbank beginnen',
+  skipBackupHint:
+    'Die Datenbank wird gelöscht, sobald ihre letzte Sicherung gespeichert ist. Schlägt diese Sicherung immer wieder fehl, können Sie ohne sie löschen.',
+  skipBackup: 'Ohne letzte Sicherung löschen',
+  skipBackupTitle: '{name} ohne letzte Sicherung löschen',
+  skipBackupWarning:
+    'Es wird keine letzte Sicherung erstellt. Was keine frühere Sicherung enthält, geht verloren. Das lässt sich nicht rückgängig machen.',
+  skipBackupSubmit: 'Ohne Sicherung löschen',
   dropWarning:
     'Die Datenbank und alles darin wird gelöscht. Das lässt sich nicht rückgängig machen.',
   dropType: 'Geben Sie zur Bestätigung {name} ein',
