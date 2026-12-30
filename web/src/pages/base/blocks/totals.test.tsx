@@ -8,7 +8,11 @@ import type { BlockProps } from './schema.gen'
 import TotalsBlock, { type TotalsResult, type TotalsRow } from './totals'
 import { formatAmount } from './totalsFormat'
 
-const row = (name: string, total: number | null, more: Partial<TotalsRow> = {}): TotalsRow => ({
+const row = (
+  name: string,
+  total: number | string | null,
+  more: Partial<TotalsRow> = {},
+): TotalsRow => ({
   fieldId: name,
   name,
   options: { format: 'decimal', precision: 2 },

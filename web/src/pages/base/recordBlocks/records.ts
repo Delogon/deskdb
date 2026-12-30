@@ -3,11 +3,11 @@
 import type { GridColumn, GridRow, GridUser } from '@deskdb/grid'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
+import type { Filter } from '../../../lib/api/generated'
 import { type BlockResult, pageKeys, postPageData } from '../../../lib/api/pages'
 import {
   type Record as ApiRecord,
   type Field,
-  type Filter,
   useBase,
   useTable,
   useWorkspaceMembers,

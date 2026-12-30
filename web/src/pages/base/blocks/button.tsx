@@ -13,7 +13,8 @@ import { getPage, pageKeys } from '../../../lib/api/pages'
 import { useBaseOverview } from '../../../lib/api/queries'
 import { fill, useI18n } from '../../../lib/i18n'
 import { type PageMessages, usePageText } from '../../../locales/pages'
-import { useBlockPage } from './context'
+import { useConfirmation } from './buttonConfirm'
+import { type BlockPage, useBlockPage } from './context'
 import type { BlockProps } from './schema.gen'
 import type { BlockComponentProps, VariableValues } from './types'
 
@@ -97,6 +98,19 @@ function useTarget(props: Props) {
   return { loading: overview.isLoading, table, viewId: table?.views?.[0]?.id }
 }
 
+/** The variables that a press reads. */
+function usedVariables(props: Props): string[] {
+  const action = props.action
+  if (!action) return []
+  const values =
+    action.type === 'create_record' || action.type === 'update_record' ? (action.values ?? []) : []
+  return [
+    needsRecord(props) ? props.record : undefined,
+    action.type === 'set_variable' ? variableName(action.value) : undefined,
+    ...values.map((v) => variableName(v.value)),
+  ].filter((name) => name !== undefined)
+}
+
 /** Why the button cannot be pressed now, or undefined when it can. */
 function reason(
   props: Props,
@@ -105,6 +119,7 @@ function reason(
   target: ReturnType<typeof useTarget>,
   text: PageMessages,
   loadingText: string,
+  page: Pick<BlockPage, 'ignored' | 'stale'>,
 ): string | undefined {
   const action = props.action
   // A page narrowed for this viewer may have lost the action, or a value of
@@ -121,6 +136,12 @@ function reason(
   if (data.blocked) return blocked[data.blocked] ?? text.buttonUnavailable
   const writes = action.type === 'create_record' || action.type === 'update_record'
   if (writes && !props.tableId) return text.buttonUnavailable
+  // The server answers for the values as they are: until then nothing is known
+  // about them.
+  const used = usedVariables(props)
+  if (page.stale && used.length) return loadingText
+  const refused = used.find((name) => page.ignored?.includes(name))
+  if (refused) return fill(text.buttonIgnoredValue, { name: refused })
   if (needsRecord(props) && !variables[props.record ?? '']) return text.buttonSelectRecord
   const unset = (action.values ?? [])
     .map((v) => variableName(v.value))
@@ -149,7 +170,9 @@ export default function ButtonBlock({
   const { t } = useI18n()
   const text = usePageText()
   const navigate = useNavigate()
-  const { pageId } = useBlockPage()
+  const blockPage = useBlockPage()
+  const { pageId } = blockPage
+  const describe = useConfirmation(props)
   const target = useTarget(props)
   const data = (result ?? {}) as ButtonData
   const reasonId = useId()
@@ -165,7 +188,7 @@ export default function ButtonBlock({
     }
   }, [])
 
-  const why = reason(props, data, variables, target, text, t.loading)
+  const why = reason(props, data, variables, target, text, t.loading, blockPage)
   const label = props.label ?? ''
   const shown = state && state.recordId === recordId ? state : undefined
   const working = shown && ['working', 'queued', 'running'].includes(shown.kind)
@@ -209,7 +232,11 @@ export default function ButtonBlock({
         )
         break
       case 'set_variable':
-        setVariable(action.variable ?? '', resolve(action.value, variables))
+        setVariable(
+          action.variable ?? '',
+          resolve(action.value, variables),
+          blockPage.unpicked?.has(variableName(action.value) ?? '') ?? false,
+        )
         return
       case 'open': {
         if (target.page) {
@@ -248,13 +275,26 @@ export default function ButtonBlock({
       return
     }
     if (busy.current) return
-    if (props.confirm || props.style === 'danger') {
-      if (!window.confirm(props.confirm || fill(text.buttonConfirm, { label }))) return
-    }
     busy.current = true
-    const writes = props.action.type !== 'open' && props.action.type !== 'set_variable'
-    if (writes) show({ kind: 'working' })
     try {
+      const writes = props.action.type !== 'open' && props.action.type !== 'set_variable'
+      // Anybody can write an address: what it set is named and asked about.
+      const fromAddress =
+        writes && usedVariables(props).some((name) => blockPage.unpicked?.has(name))
+      if (props.confirm || props.style === 'danger' || fromAddress) {
+        const question = props.confirm || fill(text.buttonConfirm, { label })
+        const about = writes
+          ? await describe(
+              recordId,
+              props.action.type === 'run_automation'
+                ? {}
+                : writtenValues(props.action, data, variables),
+            )
+          : []
+        if (fromAddress) about.push(text.buttonConfirmFromAddress)
+        if (!window.confirm([question, about.join('\n')].filter(Boolean).join('\n\n'))) return
+      }
+      if (writes) show({ kind: 'working' })
       await act()
     } catch (error) {
       show({ kind: 'failed', message: describeError(error) })

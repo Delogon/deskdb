@@ -192,13 +192,13 @@ export default function TotalsBlock({ props, result }: BlockComponentProps<'tota
     <div className="min-h-[var(--height)] min-w-0 flex-1 overflow-x-auto rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] p-3">
       <div ref={ref} className="flex flex-col gap-3 text-sm">
         {props.label ? <Label className="font-semibold">{props.label}</Label> : null}
-      {notes.length > 0 ? (
-        <div className="text-xs text-[var(--db-text-muted)]">
-          {notes.map((note) => (
-            <p key={note}>{note}</p>
-          ))}
-        </div>
-      ) : null}
+        {notes.length > 0 ? (
+          <div className="text-xs text-[var(--db-text-muted)]">
+            {notes.map((note) => (
+              <p key={note}>{note}</p>
+            ))}
+          </div>
+        ) : null}
         {body}
       </div>
     </div>

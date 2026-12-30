@@ -7,8 +7,8 @@ import { AttachmentCover } from '../../../components/AttachmentField'
 import { KanbanView } from '../../../components/KanbanView'
 import { GalleryView, ListView } from '../../../components/RecordCollectionViews'
 import { describe as describeError } from '../../../lib/api/errors'
+import type { Filter } from '../../../lib/api/generated'
 import { calendarDays, weekStartsOn } from '../../../lib/calendar'
-import type { Filter } from '../../../lib/api/queries'
 import { canStackKanban, isCalendarField } from '../../../lib/fieldTypes'
 import { useGridLabels } from '../../../lib/gridLabels'
 import { useI18n } from '../../../lib/i18n'
@@ -115,7 +115,7 @@ export default function ViewBlock({
             text,
             table.table?.name ?? '',
             // With the variables still in it, so that it can name their values.
-            both(props.filter as Filter | undefined),
+            both(props.filter as Filter | undefined) as Parameters<typeof emptyText>[2],
             variables,
             table.columns,
             table.users,

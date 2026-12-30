@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../../../lib/api/generated'
 import { I18nProvider } from '../../../lib/i18n'
 import ButtonBlock from './button'
+import { type BlockPage, BlockPageContext } from './context'
 import type { BlockProps } from './schema.gen'
 import type { VariableValues } from './types'
 
@@ -14,6 +15,8 @@ vi.mock('../../../lib/api/generated', () => ({
   updateRecords: vi.fn(),
   pressButton: vi.fn(),
   getButtonPress: vi.fn(),
+  getTable: vi.fn(),
+  getRecord: vi.fn(),
 }))
 
 const answer = (data: unknown) =>
@@ -27,23 +30,30 @@ function show(
   data: Record<string, unknown> = {},
   variables: VariableValues = {},
   canEdit = false,
+  page: Partial<BlockPage> = {},
 ) {
   return render(
     <QueryClientProvider client={new QueryClient()}>
       <I18nProvider>
-        <ButtonBlock
-          block={{ id: 'b1', type: 'button', x: 0, y: 0, w: 2, h: 1, props: {} }}
-          props={props}
-          result={{ ok: true, values: props.action?.values?.length ?? 0, ...data }}
-          variables={variables}
-          setVariable={setVariable}
-          refresh={refresh}
-          canEdit={canEdit}
-        />
+        <BlockPageContext.Provider
+          value={{ baseId: '', pageId: 'p1', headingOffset: 0, declared, chosen: {}, ...page }}
+        >
+          <ButtonBlock
+            block={{ id: 'b1', type: 'button', x: 0, y: 0, w: 2, h: 1, props: {} }}
+            props={props}
+            result={{ ok: true, values: props.action?.values?.length ?? 0, ...data }}
+            variables={variables}
+            setVariable={setVariable}
+            refresh={refresh}
+            canEdit={canEdit}
+          />
+        </BlockPageContext.Provider>
       </I18nProvider>
     </QueryClientProvider>,
   )
 }
+
+const declared = [{ name: 'task', type: 'record' as const, tableId: 't1' }]
 
 const button = (name = 'Go') => screen.getByRole('button', { name })
 const status = () => screen.getByRole('status').textContent
@@ -126,7 +136,7 @@ describe('button block', () => {
     expect(setVariable).not.toHaveBeenCalled()
     confirm.mockReturnValue(true)
     fireEvent.click(button())
-    await waitFor(() => expect(setVariable).toHaveBeenCalledWith('status', 'x'))
+    await waitFor(() => expect(setVariable).toHaveBeenCalledWith('status', 'x', false))
   })
 
   it('runs an automation and follows its run', async () => {
@@ -144,5 +154,104 @@ describe('button block', () => {
     fireEvent.click(button())
     await waitFor(() => expect(status()).toBe('Queued…'))
     await waitFor(() => expect(status()).toBe('Failed: The automation failed.'), { timeout: 3000 })
+  })
+})
+
+describe('a button on a page that an address filled in', () => {
+  const field = (id: string, name: string, type: string, more: object = {}) => ({
+    id,
+    name,
+    type,
+    options: {},
+    ...more,
+  })
+  const table = {
+    id: 't1',
+    fields: [
+      field('name', 'Name', 'text', { isPrimary: true }),
+      field('f1', 'Status', 'text'),
+      field('f2', 'Count', 'number'),
+    ],
+  }
+  const props: BlockProps['button'] = {
+    label: 'Go',
+    tableId: 't1',
+    record: 'task',
+    action: {
+      type: 'update_record',
+      values: [
+        { fieldId: 'f1', value: 'done' },
+        { fieldId: 'f2', value: { var: 'amount' } },
+      ],
+    },
+  }
+  const variables = { task: 'r1', amount: 5 }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(api.updateRecords).mockImplementation(() => answer([]))
+    vi.mocked(api.getTable).mockImplementation(() => answer(table))
+    vi.mocked(api.getRecord).mockImplementation(() =>
+      answer({ id: 'r1', values: { name: 'Pay the invoice' } }),
+    )
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it.each([['task'], ['amount']])(
+    'asks and names the record and the values when %s came from it',
+    async (name) => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+      show(props, {}, variables, false, { unpicked: new Set([name]) })
+      fireEvent.click(button())
+      await waitFor(() => expect(confirm).toHaveBeenCalled())
+      expect(confirm.mock.calls[0]?.[0]).toBe(
+        '“Go”: do you really want to do this?\n\nRecord: Pay the invoice\nStatus: done\nCount: 5\nThe address of this page chose some of this, not you.',
+      )
+      expect(api.updateRecords).not.toHaveBeenCalled()
+      confirm.mockReturnValue(true)
+      fireEvent.click(button())
+      await waitFor(() => expect(status()).toBe('Done.'))
+    },
+  )
+
+  it('does not ask when the person picked them', async () => {
+    const confirm = vi.spyOn(window, 'confirm')
+    show(props, {}, variables, false, { unpicked: new Set() })
+    fireEvent.click(button())
+    await waitFor(() => expect(status()).toBe('Done.'))
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
+  it('names the record also in a question of its own', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    show({ ...props, confirm: 'Sure?' }, {}, variables)
+    fireEvent.click(button())
+    await waitFor(() => expect(confirm).toHaveBeenCalled())
+    expect(confirm.mock.calls[0]?.[0]).toBe(
+      'Sure?\n\nRecord: Pay the invoice\nStatus: done\nCount: 5',
+    )
+  })
+
+  it.each([['task'], ['amount']])('refuses when the server did not use %s', (name) => {
+    show(props, {}, variables, false, { ignored: [name] })
+    expect(button().getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(button())
+    expect(status()).toBe(`The value of “${name}” cannot be used. Choose another one.`)
+    expect(api.updateRecords).not.toHaveBeenCalled()
+  })
+
+  it('copies a value without counting it as picked', async () => {
+    show(
+      {
+        label: 'Go',
+        action: { type: 'set_variable', variable: 'other', value: { var: 'amount' } },
+      },
+      {},
+      variables,
+      false,
+      { unpicked: new Set(['amount']) },
+    )
+    fireEvent.click(button())
+    await waitFor(() => expect(setVariable).toHaveBeenCalledWith('other', 5, true))
   })
 })

@@ -68,6 +68,25 @@ export function readVariables(
   return values
 }
 
+/** A value of a variable as a key: what a person has picked in a visit. */
+export const pickKey = (scope: string, name: string, value: unknown) =>
+  JSON.stringify([scope, name, value ?? null])
+
+/**
+ * The variables that the address sets and the person did not: anybody can
+ * write an address, so a button asks before it uses one of these.
+ */
+export function unpickedVariables(
+  scope: string,
+  search: PageSearch,
+  values: Record<string, unknown>,
+  picked: ReadonlySet<string>,
+): string[] {
+  return Object.keys(values).filter(
+    (name) => prefix + name in search && !picked.has(pickKey(scope, name, values[name])),
+  )
+}
+
 /** The address after a variable was set, or unset with undefined. */
 export function writeVariable(
   declared: readonly PageVariable[],
