@@ -69,7 +69,7 @@ dialog on that automation.
 | `record.updated` | `tableId`, optional `fieldIds` | A record's values change, links included. With `fieldIds`, only when one of those fields changed. A write that changes nothing fires nothing. |
 | `record.deleted` | `tableId` | A record is deleted (moved to the trash). |
 | `form.submitted` | `viewId` (a shared form) | The form is submitted, in the app or through its public link. `tableId` is filled in from the form. |
-| `schedule` | `schedule: {cron, timeZone}` or `schedule: {intervalMinutes}` | A five-field cron expression comes due, read as wall-clock time in the IANA time zone (default UTC), or every 5 minutes to 30 days. |
+| `schedule` | `schedule: {cron, timeZone}` or `schedule: {intervalMinutes}`, optional `tableId` with `dueFieldId` | A five-field cron expression comes due, read as wall-clock time in the IANA time zone (default UTC), or every 5 minutes to 30 days. With `dueFieldId`, once for each [due record](#due-records). |
 | `webhook.received` | optional `requireSignature` | A request is posted to the automation's secret URL. |
 | `button.pressed` | optional `tableId`, optional `pageId` with `blockId` | Somebody presses a button on a [page](PAGES.md#buttons) that names the automation. |
 
@@ -81,6 +81,20 @@ at most 10,000 per write; when a write would fire more, one failed run in the
 history says how many were not started, and the owner is told. The scheduler looks for due schedules every minute;
 runs missed while the server was down are made up once. The next time is
 shown as `nextRunAt`.
+
+### Due records
+
+A schedule with a `tableId` and a `dueFieldId` (a date or date-and-time field)
+runs once for each record whose date has passed (before today in the
+schedule's time zone, or before now) and that meets the conditions, so
+conditions such as "Status is not Done" make it a daily reminder. The records
+are read as the owner. One firing runs for at most 500 records, the latest
+dates first; no record due means no run. The run's trigger has the record, as
+a record trigger does, and `trigger.creator.id`, who created it.
+
+A record trigger's data also has `trigger.actor.id`, who made the write (absent
+for an anonymous form submission), and every trigger has `trigger.firedOn`, the
+date it fired (UTC), for date fields.
 
 ### The button trigger
 
@@ -313,6 +327,44 @@ the audit events `automation.create`, `automation.update`,
 `automation.enable`, `automation.disable` and `automation.delete`; a test run
 writes `automation.test` and rotating a webhook URL
 `automation.webhook_rotate`.
+
+## Suggested automations
+
+People repeat small steps by hand. Once a day DeskDB reads the record history
+of each base, counts, and suggests an automation or a default value. No model
+is involved. It reads the last 90 days, at most 200,000 history entries per
+base (50,000 on the `pi` profile), newest first, and only what people did in
+the app, on a page or through a form: writes by automations, imports, API
+tokens and agents are not habits. Personal data fields and tables are never
+looked at.
+
+| Pattern | When | Suggests |
+|---|---|---|
+| Follow-up edit | A single select or checkbox A becomes v, and the same person sets B (to today, now, a fixed option, checkbox or member, or themselves) within 10 minutes, at least 10 times and in at least 80 % of the changes. | When A becomes v, set B. |
+| Default on create | A field of at least 80 % of at least 20 new records gets the creator, today, now or a fixed option, checkbox or member within 10 minutes. | The field's default value for a fixed value; else an automation on record created. |
+| Overdue reminder | A table has a due date and a single select with a final option (such as Done or Erledigt), and at least 10 records, 30 % of those whose date passed, were not finished by that day. | A daily [due records](#due-records) schedule that notifies the collaborator field, or the creator. |
+| Form follow-up | A table with one shared form: at least 70 % of at least 10 submissions were edited within an hour by the same one to three people. | A notification to them on submission. |
+
+A suggestion shows in [table health](guide/table-health.md) of the table, to
+people who may manage automations in the base (an API token that may read
+sees it too), and never to someone who cannot see a field it is about. It
+gives its numbers and a preview: how often the automation would have run in
+the last 30 days, with up to five of those records the person may read.
+
+- **Create automation** makes it turned off, owned by the person who accepted,
+  and opens it in the builder. Turning it on is a separate step.
+- **Set default value** changes the field (it needs the right to change the
+  schema) and can be undone.
+- **Dismiss** hides that one pattern of the table for good.
+
+A suggestion that an automation of the table already covers is left out.
+Accepting is for people: there is no MCP tool for it, and a request through
+`/mcp` is refused.
+
+The endpoints are `GET
+/bases/{baseId}/tables/{tableId}/automation-suggestions/{key}` (the preview),
+`POST …/{key}/accept` and `POST …/{key}/undo`; the key is the part of the
+finding's kind after `automation.candidate.`.
 
 ## Extending: new triggers and actions
 

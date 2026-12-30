@@ -30,6 +30,7 @@ import (
 	"github.com/Delogon/deskdb/internal/bases"
 	"github.com/Delogon/deskdb/internal/collation"
 	"github.com/Delogon/deskdb/internal/comments"
+	detecthealth "github.com/Delogon/deskdb/internal/detect/health"
 	"github.com/Delogon/deskdb/internal/diskguard"
 	"github.com/Delogon/deskdb/internal/embeddings"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
@@ -191,18 +192,20 @@ type App struct {
 	// Data shapes: table health, indexes, partitions, time series, large
 	// tables, search, conversion and retention.
 	TableHealth *tablehealth.Service
-	Advisor     *advisor.Service
-	Partitions  *partition.Engine
-	Traverse    *traverse.Service
-	PgExt       *pgext.Service
-	TimeSeries  *manage.Service
-	LargeTable  *largetable.Service
-	FullText    *search.FullText
-	Embeddings  *embeddings.Service
-	Ingest      *ingest.Service
-	Retention   *manage.Retention
-	Summaries   *manage.Summaries
-	Convert     *convert.Service
+	// AutomationSuggestions finds patterns in the record history (M8-P19).
+	AutomationSuggestions *detecthealth.Automations
+	Advisor               *advisor.Service
+	Partitions            *partition.Engine
+	Traverse              *traverse.Service
+	PgExt                 *pgext.Service
+	TimeSeries            *manage.Service
+	LargeTable            *largetable.Service
+	FullText              *search.FullText
+	Embeddings            *embeddings.Service
+	Ingest                *ingest.Service
+	Retention             *manage.Retention
+	Summaries             *manage.Summaries
+	Convert               *convert.Service
 
 	// PC01
 

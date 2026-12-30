@@ -16,7 +16,8 @@ export function hasLiveRecord(trigger: AutomationTrigger): boolean {
     trigger.type === 'record.created' ||
     trigger.type === 'record.updated' ||
     trigger.type === 'form.submitted' ||
-    (trigger.type === 'button.pressed' && Boolean(trigger.tableId))
+    (trigger.type === 'button.pressed' && Boolean(trigger.tableId)) ||
+    (trigger.type === 'schedule' && Boolean(trigger.dueFieldId))
   )
 }
 
@@ -31,6 +32,8 @@ export function triggerTable(
     case 'record.deleted':
     case 'button.pressed':
       return trigger.tableId || undefined
+    case 'schedule':
+      return trigger.dueFieldId ? trigger.tableId : undefined
     case 'form.submitted':
       return trigger.tableId || (trigger.viewId ? formTable?.(trigger.viewId) : undefined)
     default:

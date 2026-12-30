@@ -41,6 +41,7 @@ For an administrator who wants to know what runs when. Times are UTC; a job that
 | --- | --- | --- |
 | `tablehealth-sample-daily` | 03:10 | The nightly sample. |
 | `history-keep-tables` | 03:20 | Prunes the history of tables with their own history setting. |
+| `detect-automations-daily` | 03:40 | Looks through the record history for [suggested automations](../AUTOMATIONS.md#suggested-automations). |
 | `partition-maintenance` | 04:17 | Makes partitions ahead and analyses partitioned tables. |
 | `retention-daily` | 04:27 | Drops the whole partitions that lie before a table's cutoff, where a person set retention. |
 | `advisor-flush`, `advisor-maintain` | every 5 minutes, and at minute 17 of every hour | Records which sorts and filters are used, and builds or drops indexes. |

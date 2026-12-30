@@ -324,7 +324,15 @@ func (s *Service) FireSchedules(ctx context.Context) error {
 				}
 				data := firing(d.trigger.Type)
 				data["scheduledAt"] = d.at.UTC().Format(time.RFC3339)
-				runs = append(runs, pending{automationID: d.id, trigger: data})
+				if d.trigger.DueFieldID == nil {
+					runs = append(runs, pending{automationID: d.id, trigger: data})
+				} else {
+					due, err := s.dueRuns(ctx, d.id, d.trigger, data)
+					if err != nil {
+						return err
+					}
+					runs = append(runs, due...)
+				}
 			}
 			if _, err := tx.Exec(ctx, `UPDATE deskdb.automations SET next_run_at = $2 WHERE id = $1`, d.id, next); err != nil {
 				return fmt.Errorf("automations: move schedule: %w", err)

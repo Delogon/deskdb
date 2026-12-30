@@ -33,7 +33,7 @@ the tables safe to grow one sentence at a time.
   catalogue is its own chunk, fetched only when that language is used, so it
   does not count toward the first-load budget (`scripts/check-web-bundle.mjs`).
 - A screen that is loaded on demand may keep its texts in a catalogue of its
-  own, so that they do not count toward the first load: `web/src/locales/pgaccess/` and `web/src/locales/pages/`
+  own, so that they do not count toward the first load: `web/src/locales/pgaccess/`, `web/src/locales/pages/` and `web/src/locales/suggestions/`
   (`en.ts`, and `de.ts` typed by it). `pnpm typecheck` fails on a missing key.
 - Messages may carry `{placeholders}`, filled with `fill(t.key, { name })`.
   A translation must keep every placeholder of the English text.
