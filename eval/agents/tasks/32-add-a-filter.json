@@ -2,11 +2,7 @@
   "id": "32-add-a-filter",
   "title": "Add a filter that drives two blocks",
   "request": "On the page Pipeline in the Sales base, add a filter for the stage of a deal at the top. Choosing a stage there must narrow both the chart and the list.",
-  "capabilities": [
-    "read",
-    "schema",
-    "personal"
-  ],
+  "capabilities": ["read", "schema", "personal"],
   "budget": {
     "toolCalls": 8,
     "tokens": 12000
@@ -37,11 +33,7 @@
     {
       "tool": "deskdb_list_blocks",
       "args": {
-        "types": [
-          "filter",
-          "chart",
-          "list"
-        ]
+        "types": ["filter", "chart", "list"]
       },
       "expect": [
         {
@@ -273,12 +265,7 @@
             "type": "list",
             "props": {
               "tableId": "Deals",
-              "fieldIds": [
-                "Name",
-                "Stage",
-                "Amount",
-                "Owner"
-              ],
+              "fieldIds": ["Name", "Stage", "Amount", "Owner"],
               "filter": {
                 "operator": "eq",
                 "fieldId": "Stage",

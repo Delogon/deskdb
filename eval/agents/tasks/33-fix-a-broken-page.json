@@ -2,11 +2,7 @@
   "id": "33-fix-a-broken-page",
   "title": "Fix a page after a field was renamed and another deleted",
   "request": "In the Sales base somebody renamed the Deals field Amount to Deal value and deleted the field Close date. Fix the page Deal desk: group the chart that used the close date by stage instead and call it Deals by stage, take the close date out of the list and show the largest deal value first, and call the number Total deal value.",
-  "capabilities": [
-    "read",
-    "schema",
-    "personal"
-  ],
+  "capabilities": ["read", "schema", "personal"],
   "budget": {
     "toolCalls": 8,
     "tokens": 12000
@@ -42,9 +38,7 @@
       "tool": "deskdb_describe_base",
       "args": {
         "base": "Sales",
-        "tables": [
-          "Deals"
-        ]
+        "tables": ["Deals"]
       },
       "expect": [
         {
@@ -79,11 +73,7 @@
             "op": "set",
             "blockId": "b3",
             "props": {
-              "fields": [
-                "Name",
-                "Deal value",
-                "Stage"
-              ],
+              "fields": ["Name", "Deal value", "Stage"],
               "sort": [
                 {
                   "field": "Deal value",
@@ -132,11 +122,7 @@
             "op": "set",
             "blockId": "b3",
             "props": {
-              "fields": [
-                "Name",
-                "Deal value",
-                "Stage"
-              ],
+              "fields": ["Name", "Deal value", "Stage"],
               "sort": [
                 {
                   "field": "Deal value",
@@ -204,11 +190,7 @@
             "type": "list",
             "props": {
               "tableId": "Deals",
-              "fieldIds": [
-                "Name",
-                "Deal value",
-                "Stage"
-              ],
+              "fieldIds": ["Name", "Deal value", "Stage"],
               "sort": [
                 {
                   "fieldId": "Deal value",

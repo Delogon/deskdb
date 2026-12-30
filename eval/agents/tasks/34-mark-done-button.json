@@ -2,10 +2,7 @@
   "id": "34-mark-done-button",
   "title": "Build a page with a mark done button",
   "request": "In the Office base, build a page called My tasks: a list of the tasks, and a button Mark done that marks the task I select in the list as done.",
-  "capabilities": [
-    "read",
-    "schema"
-  ],
+  "capabilities": ["read", "schema"],
   "budget": {
     "toolCalls": 7,
     "tokens": 11000
@@ -23,10 +20,7 @@
     {
       "tool": "deskdb_list_blocks",
       "args": {
-        "types": [
-          "list",
-          "button"
-        ]
+        "types": ["list", "button"]
       },
       "expect": [
         {
@@ -39,9 +33,7 @@
       "tool": "deskdb_describe_base",
       "args": {
         "base": "Office",
-        "tables": [
-          "Tasks"
-        ]
+        "tables": ["Tasks"]
       },
       "expect": [
         {
@@ -73,10 +65,7 @@
               "h": 8,
               "props": {
                 "table": "Tasks",
-                "fields": [
-                  "Name",
-                  "Done"
-                ],
+                "fields": ["Name", "Done"],
                 "select": "task"
               }
             },
@@ -140,10 +129,7 @@
               "h": 8,
               "props": {
                 "table": "Tasks",
-                "fields": [
-                  "Name",
-                  "Done"
-                ],
+                "fields": ["Name", "Done"],
                 "select": "task"
               }
             },
@@ -220,10 +206,7 @@
             }
           }
         ],
-        "allow": [
-          "heading",
-          "text"
-        ]
+        "allow": ["heading", "text"]
       }
     ]
   }

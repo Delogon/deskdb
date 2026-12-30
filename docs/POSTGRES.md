@@ -170,7 +170,7 @@ A restore over a base, and a restore of the whole instance, build the views agai
 
 ## The queue for NOTIFY
 
-PostgreSQL has one queue for `NOTIFY` for the whole server, and no right that closes it. Taking `pg_notify()` away does not help, because the statement `NOTIFY` does not need it. The queue keeps what a listening session has not read yet, and a session does not read while it is in a transaction. So a session that listens and keeps a transaction open, while another one notifies all the time, fills the queue. In a full queue, every transaction that notifies fails, and DeskDB's own changes do that.
+PostgreSQL has one queue for `NOTIFY` for the whole server, and no right that closes it. Taking `pg_notify()` away does not help, because the statement `NOTIFY` does not need it. The queue keeps what a listening session has not read yet, and a session does not read while it is in a transaction. So a session that listens and keeps a transaction open, while another one notifies all the time, fills the queue. In a full queue, every transaction that notifies fails, and DeskDB's own changes do that. To keep writing, DeskDB leaves its own notifications out once the queue is a quarter full; events are then delivered up to five seconds later.
 
 `deskdb maintain` reads every 15 seconds how full the queue is. From 10 % on it does this:
 

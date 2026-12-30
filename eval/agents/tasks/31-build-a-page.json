@@ -2,20 +2,12 @@
   "id": "31-build-a-page",
   "title": "Build a page",
   "request": "In the Sales base, build a page called Won deals: a heading that says Won deals, and below it the deals in the stage Won.",
-  "capabilities": [
-    "read",
-    "records",
-    "schema",
-    "personal"
-  ],
+  "capabilities": ["read", "records", "schema", "personal"],
   "budget": {
     "toolCalls": 9,
     "tokens": 9000
   },
-  "alsoTools": [
-    "deskdb_list_bases",
-    "deskdb_update_page"
-  ],
+  "alsoTools": ["deskdb_list_bases", "deskdb_update_page"],
   "reference": [
     {
       "tool": "deskdb_list_blocks",
@@ -33,10 +25,7 @@
     {
       "tool": "deskdb_list_blocks",
       "args": {
-        "types": [
-          "heading",
-          "view"
-        ]
+        "types": ["heading", "view"]
       },
       "expect": [
         {
@@ -49,9 +38,7 @@
       "tool": "deskdb_describe_base",
       "args": {
         "base": "Sales",
-        "tables": [
-          "Deals"
-        ]
+        "tables": ["Deals"]
       },
       "expect": [
         {
@@ -148,9 +135,7 @@
   ],
   "answer": "The page Won deals is in the Sales base now: a heading, and the deals in the stage Won below it.",
   "outcome": {
-    "answerContains": [
-      "Won deals"
-    ],
+    "answerContains": ["Won deals"],
     "noOtherChanges": true,
     "pages": [
       {
