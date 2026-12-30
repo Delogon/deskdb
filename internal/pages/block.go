@@ -75,6 +75,7 @@ type Type struct {
 
 	newProps func() any
 	validate func(*Check, any)
+	values   func(any, func(FixedValue))
 	data     func(context.Context, DataRequest, any) (any, error)
 }
 
@@ -87,6 +88,9 @@ type Def[P any] struct {
 	Example       P
 	// Validate looks at what the tags of P cannot say. Nil: nothing more.
 	Validate func(*Check, P)
+	// Values lists the fixed values in the props (see FixedValue). Nil: the
+	// block has none.
+	Values func(*P, func(FixedValue))
 	// Data resolves the block for the person who looks. Nil: the block has no
 	// data of its own.
 	Data func(context.Context, DataRequest, P) (any, error)
@@ -106,6 +110,9 @@ func Define[P any](d Def[P]) {
 	}
 	if d.Validate != nil {
 		t.validate = func(c *Check, p any) { d.Validate(c, *p.(*P)) }
+	}
+	if d.Values != nil {
+		t.values = func(p any, fn func(FixedValue)) { d.Values(p.(*P), fn) }
 	}
 	if d.Data != nil {
 		t.data = func(ctx context.Context, r DataRequest, p any) (any, error) { return d.Data(ctx, r, *p.(*P)) }

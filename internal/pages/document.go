@@ -123,6 +123,7 @@ const (
 	CodeUnknownAuto      = "unknown_automation"
 	CodeUnknownPage      = "unknown_page"
 	CodeFieldType        = "field_type"
+	CodeBadValue         = "bad_value"
 	CodeFilter           = "filter"
 	CodeOperation        = "operation"
 	CodeInvalid          = "invalid"

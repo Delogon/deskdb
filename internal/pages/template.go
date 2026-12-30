@@ -54,7 +54,8 @@ func (s *Service) ExportTx(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) ([]
 // withoutPeople is the document without the conditions and variable defaults
 // that name a chosen person. "The person who looks" stays.
 func withoutPeople(doc Document, schema *Schema) Document {
-	doc = eachBlock(doc, func(props any) {
+	doc = eachBlock(doc, func(t Type, props any) {
+		withoutFixedPeople(doc, schema, props, t)
 		WalkFilters(props, func(_ string, tableID uuid.UUID, f *api.Filter) *api.Filter {
 			return pruneFilter(f, func(leaf *api.Filter) bool {
 				if leaf.FieldID == nil || leaf.Value == nil {
@@ -85,7 +86,7 @@ func withoutPeople(doc Document, schema *Schema) Document {
 
 // eachBlock returns a copy of the document in which change has seen the props
 // of every block that can be read.
-func eachBlock(doc Document, change func(props any)) Document {
+func eachBlock(doc Document, change func(t Type, props any)) Document {
 	doc.Blocks = append([]Block{}, doc.Blocks...)
 	for i := range doc.Blocks {
 		b := &doc.Blocks[i]
@@ -97,7 +98,7 @@ func eachBlock(doc Document, change func(props any)) Document {
 		if err != nil {
 			continue
 		}
-		change(props)
+		change(t, props)
 		if raw, err := json.Marshal(props); err == nil {
 			b.Props = raw
 		}
@@ -140,7 +141,7 @@ func (s *Service) ImportTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, see
 		if err != nil {
 			return kernel.Invalid(fmt.Sprintf("The page %q of the template cannot be read.", p.Name))
 		}
-		p.Document = normalize(remap(doc, ids, pageIDs))
+		p.Document = normalize(remap(doc, schema, ids, pageIDs))
 		for _, problem := range Validate(p.Document, schema) {
 			if !driftCodes[problem.Code] {
 				return kernel.Invalid(fmt.Sprintf("The page %q of the template cannot be used. %s", p.Name, problem.Message))
@@ -159,7 +160,7 @@ func (s *Service) ImportTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, see
 // remap gives everything the document names its new id. What the template does
 // not have, such as an automation, gets an id nothing has: the page then says
 // that it is missing, and never names something else by accident.
-func remap(doc Document, ids tables.PageIDs, pageIDs map[uuid.UUID]uuid.UUID) Document {
+func remap(doc Document, schema *Schema, ids tables.PageIDs, pageIDs map[uuid.UUID]uuid.UUID) Document {
 	gone := map[uuid.UUID]uuid.UUID{}
 	change := func(r Ref) {
 		var known map[uuid.UUID]uuid.UUID
@@ -184,7 +185,8 @@ func remap(doc Document, ids tables.PageIDs, pageIDs map[uuid.UUID]uuid.UUID) Do
 		}
 		*r.ID = gone[*r.ID]
 	}
-	doc = eachBlock(doc, func(props any) {
+	doc = eachBlock(doc, func(t Type, props any) {
+		remapFixed(doc, schema, ids, props, t)
 		// The filters first: their link fields are looked up by their old ids.
 		WalkFilters(props, func(_ string, _ uuid.UUID, f *api.Filter) *api.Filter {
 			return remapLinks(f, ids.Links)

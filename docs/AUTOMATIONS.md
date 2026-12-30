@@ -114,6 +114,10 @@ button. One person can press one button 10 times a minute (`429`). A press
 starts a new chain of runs, so the [loop limits](#loops) apply. Each press is
 audited as `page.button_press`.
 
+In the app, the button follows its run and shows queued, running, done or
+failed. It is disabled when the automation is off or not set up for it. People
+who may edit the page also see the automation's name and owner under it.
+
 ### The webhook trigger
 
 An automation with a `webhook.received` trigger gets a unique URL,
