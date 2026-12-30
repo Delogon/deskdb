@@ -49,9 +49,9 @@ export const de: SuggestionMessages = {
   fieldTypeHintValues: 'Vorschlag: {type}, {count} Werte',
   fieldTypeTitle: 'Ein Textfeld, das einen anderen Typ haben könnte',
   fieldTypeBody:
-    'Alle {filled} ausgefüllten Werte von {records} Datensätzen passen zum Typ „{type}“. Öffne das Menü des Felds, um die Änderung in der Vorschau zu sehen.',
+    'Alle {filled} ausgefüllten Werte von {records} Datensätzen passen zum Typ „{type}“. Öffnen Sie das Menü des Felds, um die Änderung in der Vorschau zu sehen.',
   fieldTypeBodyValues:
-    'Die {filled} ausgefüllten Werte von {records} Datensätzen wiederholen {count} Möglichkeiten: „{type}“ würde passen. Öffne das Menü des Felds, um die Änderung in der Vorschau zu sehen.',
+    'Die {filled} ausgefüllten Werte von {records} Datensätzen wiederholen {count} Möglichkeiten: „{type}“ würde passen. Öffnen Sie das Menü des Felds, um die Änderung in der Vorschau zu sehen.',
 
   // M8-P19
   autoFollowUp: 'Wenn {trigger} zu {value} wird, {field} auf {set} setzen',
