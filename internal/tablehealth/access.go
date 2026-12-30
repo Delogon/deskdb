@@ -85,8 +85,9 @@ func (s *Service) BaseHealth(ctx context.Context, actor auth.Actor, baseID uuid.
 	if err != nil {
 		return BaseHealth{}, err
 	}
-	for i := range visible {
-		visible[i].findings = forRole(visible[i].findings, m)
+	s.remember(visible)
+	if err := s.forRole(ctx, baseID, m, visible); err != nil {
+		return BaseHealth{}, err
 	}
 	out := BaseHealth{Tables: make([]TableHealth, 0, len(visible)), Jobs: []jobs.HeavyStatus{}, LargeRows: s.largeRows(ctx)}
 	for _, e := range visible {
@@ -158,22 +159,20 @@ func (s *Service) viewOf(ctx context.Context, e entry, access *tables.Access) (T
 	return view(e, access, dis[e.Table.ID], heavy), nil
 }
 
-// forRole leaves out the findings that need a right the member's role does not
-// have. Only the role counts: an API token that may only read still reads them.
-func forRole(fs []Finding, m authz.Membership) []Finding {
-	return slices.DeleteFunc(fs, func(f Finding) bool { return f.Needs != "" && !m.Can(f.Needs) })
-}
-
 // narrowToRole applies forRole with the actor's role in the table's base.
 func (s *Service) narrowToRole(ctx context.Context, actor auth.Actor, e *entry) error {
-	if !slices.ContainsFunc(e.findings, func(f Finding) bool { return f.Needs != "" }) {
+	if !slices.ContainsFunc(e.findings, func(f Finding) bool { return f.Needs != "" || IsSuggestion(f.Kind) }) {
 		return nil
 	}
 	m, err := s.o.Authz.MembershipIn(ctx, actor.UserID, e.Table.WorkspaceID, e.Table.BaseID)
 	if err != nil {
 		return err
 	}
-	e.findings = forRole(e.findings, m)
+	es := []entry{*e}
+	if err := s.forRole(ctx, e.Table.BaseID, m, es); err != nil {
+		return err
+	}
+	*e = es[0]
 	return nil
 }
 
@@ -187,6 +186,7 @@ func (s *Service) TableHealth(ctx context.Context, actor auth.Actor, baseID, tab
 	if err != nil {
 		return TableHealth{}, err
 	}
+	s.remember([]entry{e})
 	if err := s.narrowToRole(ctx, actor, &e); err != nil {
 		return TableHealth{}, err
 	}

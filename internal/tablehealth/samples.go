@@ -43,11 +43,6 @@ func (s *Service) registerSampleJob(q *jobs.Queue) error {
 	return s.sampleJob.Every("tablehealth-sample-daily", "10 3 * * *", sampleArgs{})
 }
 
-type findingBrief struct {
-	Kind     string `json:"kind"`
-	Severity int    `json:"severity"`
-}
-
 // RunSample takes today's sample of every table and removes samples older
 // than SampleKeepDays. It returns how many tables were sampled. Running it
 // again the same day replaces that day's rows.
@@ -76,7 +71,7 @@ func (s *Service) RunSample(ctx context.Context) (int, error) {
 		del = append(del, e.stat.Deletes)
 		list := make([]findingBrief, 0, len(e.findings))
 		for _, f := range e.findings {
-			list = append(list, findingBrief{Kind: f.Kind, Severity: int(f.Severity)})
+			list = append(list, briefOf(f))
 		}
 		b, _ := json.Marshal(list)
 		briefs = append(briefs, string(b))

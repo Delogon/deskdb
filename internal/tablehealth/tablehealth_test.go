@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -216,6 +217,36 @@ func TestCatalogueQueriesReadNoValues(t *testing.T) {
 	for _, col := range []string{"null_frac", "n_distinct", "avg_width", "correlation"} {
 		if !strings.Contains(columnSQL, col) {
 			t.Errorf("columnSQL does not read %s", col)
+		}
+	}
+}
+
+// M8-P20: the count follows what a request saw after the daily sample, keeps
+// the sample's relationships beside it, and a later sample wins again.
+func TestOpenSuggestionBriefs(t *testing.T) {
+	noon := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	personal := findingBrief{Kind: "personal.candidate"}
+	link := findingBrief{Kind: "links.reference_candidate"}
+	kinds := func(list []findingBrief) string {
+		var out []string
+		for _, b := range list {
+			out = append(out, b.Kind)
+		}
+		return strings.Join(out, " ")
+	}
+	stored := []findingBrief{personal, link}
+	for _, c := range []struct {
+		name string
+		seen seenSuggestions
+		want string
+	}{
+		{"nobody looked", seenSuggestions{}, "personal.candidate links.reference_candidate"},
+		{"seen later", seenSuggestions{at: noon.Add(time.Hour)}, "links.reference_candidate"},
+		{"cut short", seenSuggestions{at: noon.Add(time.Hour), partial: true}, "personal.candidate links.reference_candidate"},
+		{"older than the sample", seenSuggestions{at: noon.Add(-time.Hour)}, "personal.candidate links.reference_candidate"},
+	} {
+		if got := kinds(openBriefs(slices.Clone(stored), noon, c.seen)); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
 }

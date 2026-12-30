@@ -205,8 +205,8 @@ Table health looks at the text and long text fields of a table (not the primary 
 | Single or multiple select | at least 20 records, 2 to 30 different values (or comma list entries), each used at least twice, none over 40 characters |
 
 A finding holds the type, the numbers and the conversion options, never a value. People who may
-change the schema also see it in the field's menu ("Suggested: Single select, 6 values"); choosing
-it opens the preview. Nothing changes without the confirmation.
+change the schema see it in the field's menu ("Suggested: Single select, 6 values") and on the
+[Suggestions](guide/suggestions.md) tab; choosing it opens the preview. Nothing changes without the confirmation.
 
 ### The three steps
 

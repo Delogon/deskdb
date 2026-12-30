@@ -49,9 +49,9 @@ export const de: SuggestionMessages = {
   fieldTypeHintValues: 'Vorschlag: {type}, {count} Werte',
   fieldTypeTitle: 'Ein Textfeld, das einen anderen Typ haben könnte',
   fieldTypeBody:
-    'Alle {filled} ausgefüllten Werte von {records} Datensätzen passen zum Typ „{type}“. Öffnen Sie das Menü des Felds, um die Änderung in der Vorschau zu sehen.',
+    'Alle {filled} ausgefüllten Werte von {records} Datensätzen passen zum Typ „{type}“.',
   fieldTypeBodyValues:
-    'Die {filled} ausgefüllten Werte von {records} Datensätzen wiederholen {count} Möglichkeiten: „{type}“ würde passen. Öffnen Sie das Menü des Felds, um die Änderung in der Vorschau zu sehen.',
+    'Die {filled} ausgefüllten Werte von {records} Datensätzen wiederholen {count} Möglichkeiten: „{type}“ würde passen.',
 
   // M8-P19
   autoFollowUp: 'Wenn {trigger} zu {value} wird, {field} auf {set} setzen',
@@ -83,4 +83,33 @@ export const de: SuggestionMessages = {
   autoDismiss: 'Verwerfen',
   autoDueNote:
     'Läuft einmal für jeden Datensatz, dessen Datum vorbei ist und der die Bedingungen erfüllt, höchstens 500 je Mal.',
+
+  // M8-P20
+  tabHealth: 'Zustand',
+  tabSuggestions: 'Vorschläge ({count})',
+  intro:
+    'Änderungen, die DeskDB aus Ihren Daten vorschlägt. Nichts ändert sich, bevor Sie einen Vorschlag anwenden.',
+  none: 'Keine offenen Vorschläge. DeskDB sucht jede Nacht nach neuen.',
+  showHidden: 'Ausgeblendete Vorschläge anzeigen',
+  notNow: 'Nicht jetzt',
+  never: 'Nie für dieses Feld',
+  neverAtAll: 'Nie',
+  restore: 'Wieder anzeigen',
+  hiddenUntil: 'Ausgeblendet bis {date}.',
+  hiddenForGood: 'Ausgeblendet.',
+  apply: 'Anwenden',
+  preview: 'Vorschau',
+  openTable: 'Tabelle öffnen',
+  typeDialogTitle: 'Typ von „{field}“ ändern',
+  previewHierarchy:
+    '„Anwenden“ schaltet die Hierarchie-Option der Verknüpfung ein. Kein Datensatz ändert sich.',
+  previewPersonal:
+    '„Anwenden“ markiert das Feld als personenbezogen. Mitglieder ohne das Recht, personenbezogene Daten zu sehen, erhalten es dann nicht mehr.',
+  previewEmbedding:
+    'Schalten Sie das in den Einstellungen des Felds ein. Dabei geht der Text an den KI-Anbieter, was Geld kostet.',
+  previewTimeSeries:
+    'Wandeln Sie die Tabelle über ihr Menü um. Der Dialog zeigt vorher, was sich ändert.',
+  badge: '{count} offene Vorschläge',
+  badgeOne: '1 offener Vorschlag',
+  allSuggestions: 'Alle Vorschläge',
 }

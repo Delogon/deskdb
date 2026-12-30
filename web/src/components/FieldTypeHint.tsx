@@ -1,6 +1,7 @@
 // M8-P18: what the field's header menu says about a text field that could have
 // another type. Loaded on demand, for people who may change the schema.
 import { useQuery } from '@tanstack/react-query'
+import { useRouter } from '@tanstack/react-router'
 import { Lightbulb } from 'lucide-react'
 import { unwrap } from '../lib/api/errors'
 import { getTableHealth } from '../lib/api/generated'
@@ -22,6 +23,7 @@ export default function FieldTypeHint({
 }) {
   const { t } = useI18n()
   const s = useSuggestionText()
+  const router = useRouter({ warn: false })
   const baseId = useQuery(tableOptions(tableId)).data?.baseId ?? ''
   const health = useQuery({
     queryKey: [...healthKeys.base(baseId), tableId],
@@ -54,6 +56,22 @@ export default function FieldTypeHint({
           })}
         </span>
       </button>
+      <a
+        role="menuitem"
+        href={`/bases/${baseId}?tab=suggestions`}
+        onClick={(e) => {
+          if (!router || e.metaKey || e.ctrlKey || e.shiftKey) return
+          e.preventDefault()
+          void router.navigate({
+            to: '/bases/$baseId',
+            params: { baseId },
+            search: { tab: 'suggestions' },
+          })
+        }}
+        className="block py-1.5 pr-3 pl-9 text-xs text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] focus:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--db-accent)]"
+      >
+        {s.allSuggestions}
+      </a>
     </div>
   )
 }

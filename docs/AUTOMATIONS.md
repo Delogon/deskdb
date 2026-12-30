@@ -345,9 +345,10 @@ looked at.
 | Overdue reminder | A table has a due date and a single select with a final option (such as Done or Erledigt), and at least 10 records, 30 % of those whose date passed, were not finished by that day. | A daily [due records](#due-records) schedule that notifies the collaborator field, or the creator. |
 | Form follow-up | A table with one shared form: at least 70 % of at least 10 submissions were edited within an hour by the same one to three people. | A notification to them on submission. |
 
-A suggestion shows in [table health](guide/table-health.md) of the table, to
-people who may manage automations in the base (an API token that may read
-sees it too), and never to someone who cannot see a field it is about. It
+A suggestion shows on the [Suggestions](guide/suggestions.md) tab of the base,
+to people who may manage automations there (an API token that may read sees it
+too), and never to someone who cannot see a field it is about. A suggested
+default value also needs the right to change the schema. It
 gives its numbers and a preview: how often the automation would have run in
 the last 30 days, with up to five of those records the person may read.
 
@@ -355,7 +356,8 @@ the last 30 days, with up to five of those records the person may read.
   and opens it in the builder. Turning it on is a separate step.
 - **Set default value** changes the field (it needs the right to change the
   schema) and can be undone.
-- **Dismiss** hides that one pattern of the table for good.
+- **Not now** hides the suggestion for 30 days, **Never for this field** hides
+  that one pattern for good.
 
 A suggestion that an automation of the table already covers is left out.
 Accepting is for people: there is no MCP tool for it, and a request through

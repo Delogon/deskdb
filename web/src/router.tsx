@@ -193,7 +193,11 @@ const baseRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/bases/$baseId',
   // ?automation=<id> opens an automation, as a notification about it links.
-  validateSearch: (search: Record<string, unknown>): { automation?: string } => ({
+  // ?tab=suggestions shows the suggestions of the base (M8-P20).
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { automation?: string; tab?: 'health' | 'suggestions' } => ({
+    tab: search.tab === 'suggestions' || search.tab === 'health' ? search.tab : undefined,
     automation:
       typeof search.automation === 'string' && /^[0-9a-f-]{36}$/i.test(search.automation)
         ? search.automation.toLowerCase()
@@ -201,8 +205,8 @@ const baseRoute = createRoute({
   }),
   component: function BaseRouteComponent() {
     const { baseId } = baseRoute.useParams()
-    const { automation } = baseRoute.useSearch()
-    return <BaseOverviewPage baseId={baseId} automationId={automation} />
+    const { automation, tab } = baseRoute.useSearch()
+    return <BaseOverviewPage baseId={baseId} automationId={automation} tab={tab} />
   },
 })
 

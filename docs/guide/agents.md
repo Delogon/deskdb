@@ -62,6 +62,8 @@ A base may hold millions of readings, a tree of departments or a table that Desk
 - **Time conditions on time series.** A time series is read by period. A query without a condition on the time field is allowed, but answers newest first with a note that says so. The agent adds a time range, or asks `deskdb_aggregate` for a bucketed answer.
 - **Traverse instead of walking links.** "Everything below this department", "who is above this person" and "how are these two connected" are one call to `deskdb_traverse`, not one query per level.
 
+`deskdb_describe_base` also lists the open [suggestions](suggestions.md) its owner can act on, at most 10, so that the agent can offer them. Applying one is your click in the app, or a schema tool where one makes the same change.
+
 An agent with the schema capability can create a time series table and mark a hierarchy field. It cannot set retention (which deletes old readings for good), define summary tables, switch on search by meaning or convert a table: it tells you what it would suggest, and you do it in the app. Writes to a time series are limited to 100 records per call, keep history and can be undone; the time of a reading cannot be edited (delete the reading and add a new one), and a time series has no link fields (a reference field points at a record of another table).
 
 ## Good habits

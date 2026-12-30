@@ -40,7 +40,7 @@ Each base has a **Personal data** page in its settings. It lists the marked fiel
 - A [summary table](retention-and-summaries.md) copies the marks of the fields it is made from: a column built from a personal field is personal, and a hidden one is hidden. The mark follows later changes within moments.
 - A [chart](charts.md) never draws a sum, average, minimum or maximum of a personal field for someone without the permission to see personal data, and a group of fewer than five records is shown without its count.
 - A personal field can be made [searchable by meaning](search-by-meaning.md#personal-data) only when the workspace allows personal data to go to the AI provider, and after one more confirmation.
-- Suggestions ([Data shape suggestions](data-shape-suggestions.md)) that a field may hold personal data are advice. DeskDB marks nothing by itself.
+- Suggestions ([Suggestions](suggestions.md)) that a field may hold personal data are advice. DeskDB marks nothing by itself.
 
 ## Automations and webhooks
 

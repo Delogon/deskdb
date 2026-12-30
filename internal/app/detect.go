@@ -2,7 +2,7 @@ package app
 
 // M7-D17: shape detection. The import preview and the table health sources
 // that suggest a hierarchy, search by meaning and the personal data flag
-// (internal/detect, docs/guide/data-shape-suggestions.md).
+// (internal/detect, docs/guide/suggestions.md).
 
 import (
 	"context"

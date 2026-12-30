@@ -34,6 +34,17 @@ func (s *Service) Register(srv *httpx.Server) {
 	dismiss.Errors = append(dismiss.Errors, http.StatusNotFound)
 	httpx.Register(srv, dismiss, auth.Protected(s.dismiss))
 
+	// M8-P20
+	count := httpx.ProtectedOperation(http.MethodGet, p+"/bases/{baseId}/suggestions/count", "countSuggestions",
+		"How many open suggestions of the base the caller can act on")
+	count.Errors = append(count.Errors, http.StatusNotFound)
+	httpx.Register(srv, count, auth.Protected(s.count))
+
+	hide := httpx.ProtectedOperation(http.MethodPost, p+"/bases/{baseId}/tables/{tableId}/suggestions/dismissals", "hideSuggestion",
+		"Hide one suggestion for 30 days or for good, or show it again")
+	hide.Errors = append(hide.Errors, http.StatusNotFound)
+	httpx.Register(srv, hide, auth.Protected(s.hideSuggestion))
+
 	cancel := httpx.ProtectedOperation(http.MethodPost, p+"/bases/{baseId}/health/jobs/{jobId}/cancel", "cancelHealthJob",
 		"Ask a running heavy job of the base to stop")
 	cancel.DefaultStatus = http.StatusNoContent
@@ -119,4 +130,40 @@ func (s *Service) cancel(ctx context.Context, in *cancelInput, actor auth.Actor)
 		return nil, httpx.Err(err)
 	}
 	return &httpx.NoContent{}, nil
+}
+
+// SuggestionCount is the number in the badge of a base.
+type SuggestionCount struct {
+	Count int `json:"count" doc:"Open suggestions the caller can act on. It follows the daily check, so a new one may take a day."`
+}
+
+type countOutput struct{ Body SuggestionCount }
+
+func (s *Service) count(ctx context.Context, in *baseInput, actor auth.Actor) (*countOutput, error) {
+	n, err := s.Count(ctx, actor, in.BaseID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &countOutput{Body: SuggestionCount{Count: n}}, nil
+}
+
+// HideRequest names one suggestion and what to do with it.
+type HideRequest struct {
+	Kind     string      `json:"kind" minLength:"1" maxLength:"60" doc:"The kind of the finding."`
+	FieldIDs []uuid.UUID `json:"fieldIds,omitempty" maxItems:"50" doc:"Its fields, as the health view lists them."`
+	How      string      `json:"how" enum:"later,never,restore" doc:"later: hidden for 30 days. never: for good, for this field. restore: shown again."`
+}
+
+type hideInput struct {
+	BaseID  uuid.UUID `path:"baseId"`
+	TableID uuid.UUID `path:"tableId"`
+	Body    HideRequest
+}
+
+func (s *Service) hideSuggestion(ctx context.Context, in *hideInput, actor auth.Actor) (*tableHealthOutput, error) {
+	h, err := s.HideSuggestion(ctx, actor, in.BaseID, in.TableID, in.Body.Kind, in.Body.FieldIDs, in.Body.How)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &tableHealthOutput{Body: h}, nil
 }
