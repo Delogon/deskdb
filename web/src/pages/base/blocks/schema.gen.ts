@@ -35,6 +35,35 @@ export interface BlockProps {
     /** The table the button acts on. Who may not change its records cannot use the button. */
     tableId?: string
   }
+  chart: {
+    /** The span of one point of a date axis. Weeks start on Monday; days are those of the workspace's time zone. */
+    bucket?: 'auto' | 'minute' | 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year'
+    /** Which records are counted. A value can be a variable of the page. */
+    filter?: {
+      args?: Array<Filter>
+      fieldId?: string
+      operator: string
+      value?: unknown
+    }
+    /** The horizontal axis: a date, date and time, single select, checkbox or text field. */
+    groupBy: string
+    /** How far back from now a date axis goes. */
+    range?: 'day' | 'week' | 'month' | 'year' | 'all'
+    /** A series for each value of a single select, checkbox or text field. The twelve with the most records are kept. */
+    splitBy?: string
+    tableId: string
+    /** What the chart shows, at most 100 characters. */
+    title: string
+    /** A pie takes one count or sum and no splitBy. */
+    type?: 'bar' | 'stackedBar' | 'line' | 'area' | 'pie'
+    /** One to three numbers for the vertical axis. */
+    values: Array<{
+      /** The number field of sum, average, min and max. Not used by count. */
+      fieldId?: string
+      /** count counts records; the others read a number field. */
+      fn: 'count' | 'sum' | 'average' | 'min' | 'max'
+    }>
+  }
   divider: Record<string, never>
   heading: {
     /** 1 is the largest. */
@@ -54,6 +83,44 @@ export interface BlockProps {
       viewId?: string
     }>
     style?: 'list' | 'buttons'
+  }
+  metric: {
+    aggregate: {
+      /** The number field of sum, average, min and max. Not used by count. */
+      fieldId?: string
+      /** count counts records; the others read a number field. */
+      fn: 'count' | 'sum' | 'average' | 'min' | 'max'
+    }
+    /** A second number beside the first. */
+    compare?: {
+      /** The date field that puts a record into a period. */
+      dateFieldId?: string
+      /** The records of the second number. It does not add to the block's own filter. */
+      filter?: {
+        args?: Array<Filter>
+        fieldId?: string
+        operator: string
+        value?: unknown
+      }
+      /** What the second number is, at most 100 characters. */
+      label?: string
+      /** The number is that of the current period, up to now, and is compared with the whole period before. Days are those of the workspace's time zone. */
+      period?: 'day' | 'week' | 'month' | 'quarter' | 'year'
+    }
+    /** An ISO 4217 code such as EUR, for currency. Left out, that of the number field. */
+    currency?: string
+    /** Which records count. A value can be a variable of the page. */
+    filter?: {
+      args?: Array<Filter>
+      fieldId?: string
+      operator: string
+      value?: unknown
+    }
+    /** Left out, that of the number field. percent shows 12 as 12 %; duration reads the number as seconds. */
+    format?: 'number' | 'currency' | 'percent' | 'duration'
+    /** What the number is, at most 100 characters. */
+    label: string
+    tableId: string
   }
   text: {
     /** Text with *emphasis*, **bold**, lists and [links](https://example.org). No HTML and no images. At most 10000 characters. */
