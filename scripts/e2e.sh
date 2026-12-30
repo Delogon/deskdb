@@ -89,7 +89,8 @@ cleanup() {
 }
 trap cleanup INT TERM EXIT
 
-./bin/e2eidp -addr "$IDP_ADDR" -email "$E2E_IDP_EMAIL" -name "$E2E_IDP_NAME" >/dev/null 2>&1 &
+./bin/e2eidp -addr "$IDP_ADDR" -email "$E2E_IDP_EMAIL" -name "$E2E_IDP_NAME" \
+  -redirect "${DESKDB_PUBLIC_ORIGIN}/api/v1/auth/sso/oidc/callback" >/dev/null 2>&1 &
 IDP_PID=$!
 
 ./bin/deskdb serve >"$SERVER_LOG" 2>&1 &

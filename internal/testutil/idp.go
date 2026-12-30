@@ -23,7 +23,9 @@ import (
 // answers like GitHub's OAuth 2 and REST API. Whoever comes to its
 // authorization endpoint is signed in at once as the person set with SignIn,
 // and sent back with a code. The code is redeemed once, only with the PKCE
-// verifier that matches its challenge, and only by the registered client.
+// verifier that matches its challenge, and only by the registered client. As
+// at a real provider, the browser is only sent back to an address registered
+// with RegisterRedirect.
 type IdentityProvider struct {
 	URL          string
 	ClientID     string
@@ -32,10 +34,11 @@ type IdentityProvider struct {
 	t   tb
 	key *rsa.PrivateKey
 
-	mu     sync.Mutex
-	person Person
-	codes  map[string]grant
-	tokens map[string]Person
+	mu        sync.Mutex
+	person    Person
+	redirects []string
+	codes     map[string]grant
+	tokens    map[string]Person
 	// Audience, when set, is put in ID tokens instead of the client ID.
 	audience string
 	// nonce, when set, is put in ID tokens instead of the one asked for.
@@ -136,6 +139,26 @@ func (p *IdentityProvider) SignIn(person Person) {
 	p.person = person
 }
 
+// RegisterRedirect allows the provider to send the browser back to uri, which
+// has no query of its own.
+func (p *IdentityProvider) RegisterRedirect(uri string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.redirects = append(p.redirects, uri)
+}
+
+// registeredRedirect returns the registered address equal to uri.
+func (p *IdentityProvider) registeredRedirect(uri string) (string, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, registered := range p.redirects {
+		if registered == uri {
+			return registered, true
+		}
+	}
+	return "", false
+}
+
 // AddressTokensTo makes ID tokens name another audience, as a token meant for
 // another application would.
 func (p *IdentityProvider) AddressTokensTo(audience string) {
@@ -174,8 +197,13 @@ func (p *IdentityProvider) jwks(w http.ResponseWriter, _ *http.Request) {
 
 func (p *IdentityProvider) authorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	if q.Get("client_id") != p.ClientID || q.Get("redirect_uri") == "" || q.Get("state") == "" {
+	if q.Get("client_id") != p.ClientID || q.Get("state") == "" {
 		http.Error(w, "bad authorization request", http.StatusBadRequest)
+		return
+	}
+	redirect, ok := p.registeredRedirect(q.Get("redirect_uri"))
+	if !ok {
+		http.Error(w, "redirect_uri is not registered", http.StatusBadRequest)
 		return
 	}
 	if q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" {
@@ -184,14 +212,10 @@ func (p *IdentityProvider) authorize(w http.ResponseWriter, r *http.Request) {
 	}
 	code := b64(randomBytes(p.t, 16))
 	p.mu.Lock()
-	p.codes[code] = grant{person: p.person, challenge: q.Get("code_challenge"), nonce: q.Get("nonce"), redirectURI: q.Get("redirect_uri")}
+	p.codes[code] = grant{person: p.person, challenge: q.Get("code_challenge"), nonce: q.Get("nonce"), redirectURI: redirect}
 	p.mu.Unlock()
-	back, _ := url.Parse(q.Get("redirect_uri"))
-	values := back.Query()
-	values.Set("code", code)
-	values.Set("state", q.Get("state"))
-	back.RawQuery = values.Encode()
-	http.Redirect(w, r, back.String(), http.StatusFound)
+	values := url.Values{"code": {code}, "state": {q.Get("state")}}
+	http.Redirect(w, r, redirect+"?"+values.Encode(), http.StatusFound)
 }
 
 func (p *IdentityProvider) token(w http.ResponseWriter, r *http.Request) {

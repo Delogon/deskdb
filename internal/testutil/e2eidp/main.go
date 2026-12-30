@@ -19,6 +19,7 @@ func main() {
 	email := flag.String("email", "member@example.org", "verified email of the person signed in")
 	name := flag.String("name", "Member", "name of the person signed in")
 	subject := flag.String("subject", "e2e-member", "subject of the person signed in")
+	redirect := flag.String("redirect", "", "callback address of the application, the only one the browser is sent back to")
 	flag.Parse()
 
 	p, stop, err := testutil.StartIdentityProvider(*addr)
@@ -27,6 +28,7 @@ func main() {
 		os.Exit(1)
 	}
 	defer stop()
+	p.RegisterRedirect(*redirect)
 	p.SignIn(testutil.Person{Subject: *subject, Email: *email, EmailVerified: true, Name: *name})
 	fmt.Printf("e2eidp: issuer=%s client_id=%s client_secret=%s\n", p.URL, p.ClientID, p.ClientSecret)
 
