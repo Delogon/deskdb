@@ -1,7 +1,11 @@
 import { CircleAlert, CircleCheck, Info } from 'lucide-react'
+import { lazy, Suspense } from 'react'
 import type { FindingView, HeavyStatus } from '../lib/api/tableHealth'
 import { fill, useI18n } from '../lib/i18n'
 import { describeFinding, jobKindLabel } from './tableHealthText'
+
+// M8-P17: loaded with the first such finding, with its own catalogue.
+const RelationFinding = lazy(() => import('./RelationFinding'))
 
 const smallButton =
   'inline-flex min-h-7 items-center rounded-md border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1 text-xs font-medium transition-colors hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-40'
@@ -28,6 +32,18 @@ export function FindingItem({
   onDismiss?: (f: FindingView) => void
 }) {
   const { t, locale } = useI18n()
+  if (finding.kind === 'links.reference_candidate' || finding.kind === 'links.lookup_candidate') {
+    return (
+      <Suspense>
+        <RelationFinding
+          finding={finding}
+          canAct={canAct}
+          pending={pending}
+          onDismiss={onDismiss}
+        />
+      </Suspense>
+    )
+  }
   const text = describeFinding(finding, t, locale)
   const Icon = severityIcon[finding.severity]
   const severity = {

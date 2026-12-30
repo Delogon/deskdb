@@ -225,6 +225,15 @@ test it.
 - Audit: `field.convert_start`, `field.convert_cancel`, `field.convert_fail` (with `reason`), and
   `field.convert` when it finishes ([`AUDIT.md`](AUDIT.md)).
 
+### Conversion into a link or a lookup
+
+A text, e-mail or number field can also become a link or a lookup, through the same two endpoints. The primary field, and a required or unique field, cannot.
+
+- `type: "link"`, `options: { targetTableId, keyFieldId?, separated?, unmatched? }`. Every value is looked up in the key field (the primary field by default, or a unique one) of another table. `separated` reads a cell as a list. `unmatched` is `create` (add the missing records, in the confirming transaction, at most 5,000) or `empty`. The preview answers `link` with the counts and up to 50 unmatched values, none for personal data.
+- `type: "lookup"`, `options: { linkFieldId, targetFieldId }`, for a field of the same type as the target. It writes nothing and is instant.
+
+The field keeps its id and name, and the old column becomes a field in the trash. Above the backfill threshold a link is written batch by batch by the same job; a record added to the target during the backfill is found when a written record is converted again.
+
 ### What stays instant, and what is not here
 
 Formulas, lookups and rollups are virtual: they are worked out when records are read, nothing is stored

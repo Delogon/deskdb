@@ -5,6 +5,7 @@
 import type { ImportReasonView, ImportSuggestions } from '../lib/api/generated'
 import { fill, useI18n } from '../lib/i18n'
 import { everyText } from '../lib/shapeHint'
+import { RelationImportNotes } from './RelationImportNotes'
 
 export interface ShapeChoice {
   timeSeries?: { tableName: string }
@@ -85,13 +86,15 @@ export function ImportShapeSuggestions({
   const { t, locale } = useI18n()
   const ts = suggestions?.timeSeries
   const h = suggestions?.hierarchy
-  if (!ts && !h) return null
+  const references = suggestions?.references ?? []
+  if (!ts && !h && references.length === 0) return null
   const names = (cols: readonly number[]) =>
     cols.length ? cols.map((i) => headers[i] ?? '').join(', ') : t.shapeNone
   const box =
     'space-y-2 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-3 text-xs'
   return (
     <div className="space-y-2" data-testid="shape-suggestions">
+      <RelationImportNotes references={references} headers={headers} />
       {ts ? (
         <section className={box} aria-label={t.shapeTimeSeriesTitle}>
           <h3 className="text-sm font-semibold">{t.shapeTimeSeriesTitle}</h3>
