@@ -97,6 +97,7 @@ export default function ListBlock({
     <BlockFrame
       title={props.title}
       dropped={data.dropped}
+      filterIncomplete={data.filterIncomplete}
       fill
       actions={
         selected && rows.some((row) => row.id === selected) ? (

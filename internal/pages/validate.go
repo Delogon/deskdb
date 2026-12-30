@@ -204,6 +204,15 @@ var driftCodes = map[string]bool{
 	CodeFieldRequired: true,
 }
 
+// structural reports whether the problem lies in the document itself, so that
+// a template that has it is refused. The others are drift: a page can have them
+// in its own base too, and says there what has to be chosen again. That
+// includes a variable that no longer fits where a block uses it, because the
+// type of a field changed; a variable that is declared wrongly is structural.
+func structural(p Problem) bool {
+	return !driftCodes[p.Code] && (p.Code != CodeVarType || p.BlockID == "")
+}
+
 // nulCharacter finds an escaped U+0000 in JSON, which PostgreSQL cannot store.
 var nulCharacter = regexp.MustCompile(`(^|[^\\])(\\\\)*\\u0000`)
 

@@ -31,6 +31,7 @@ export interface RecordsResult {
   name?: string
   kind?: string
   dropped?: unknown[]
+  filterIncomplete?: boolean
 }
 
 export const recordsResult = (result: BlockResult | undefined) => result as unknown as RecordsResult

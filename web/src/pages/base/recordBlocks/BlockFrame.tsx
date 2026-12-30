@@ -8,6 +8,7 @@ import { usePageText } from '../../../locales/pages'
 export function BlockFrame({
   title,
   dropped,
+  filterIncomplete = false,
   actions,
   fill = false,
   children,
@@ -15,6 +16,8 @@ export function BlockFrame({
   title?: string
   /** What the data left out; only people who may edit the page get it. */
   dropped?: unknown[]
+  /** The filter lost a condition that the viewer may not see, or that is gone. */
+  filterIncomplete?: boolean
   actions?: ReactNode
   /** The block keeps its height on the grid and its content scrolls inside. */
   fill?: boolean
@@ -36,6 +39,10 @@ export function BlockFrame({
       {dropped?.length ? (
         <p role="note" className="border-b border-[var(--db-border)] px-3 py-1.5 text-xs">
           {text.pageFieldsMissing}
+        </p>
+      ) : filterIncomplete ? (
+        <p role="note" className="border-b border-[var(--db-border)] px-3 py-1.5 text-xs">
+          {text.pageFilterIncomplete}
         </p>
       ) : null}
       {children}

@@ -115,6 +115,19 @@ describe('the board block', () => {
     expect(screen.getByRole('article').getAttribute('draggable')).toBe('false')
   })
 
+  it('says that some filters do not apply, and to editors what is missing', () => {
+    const result = {
+      ...answer([record({ name: 'Write', status: 'done' })]),
+      filterIncomplete: true,
+    }
+    const { unmount } = show(<BoardBlock {...common} props={props} result={result} />)
+    expect(screen.getByRole('note').textContent).toBe(en.pageFilterIncomplete)
+    unmount()
+    const told = { ...result, dropped: [{ fieldId: 'gone', part: 'filter' as const }] }
+    show(<BoardBlock {...common} props={props} result={told} />)
+    expect(screen.getByRole('note').textContent).toBe(en.pageFieldsMissing)
+  })
+
   it('names the variables when nothing matches', () => {
     const filter = { operator: 'eq', fieldId: 'status', value: { var: 'status' } }
     show(<BoardBlock {...common} props={{ ...props, filter }} result={answer([])} />)

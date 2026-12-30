@@ -44,10 +44,16 @@ interface Entry {
   target?: Table
 }
 
+/** What an import puts in the place of a person or record that it does not bring. */
+const GONE = '00000000-0000-0000-0000-000000000000'
+
 /** A default as the field's input takes it; `{"var": name}` is the variable's value. */
 function defaultOf(field: Field, value: unknown, variables: Readonly<Record<string, unknown>>) {
   const name = value && typeof value === 'object' && 'var' in value ? String(value.var) : undefined
-  if (name === undefined) return value === undefined ? field.defaultValue : value
+  // A person or record that a copy of the page does not have is no default.
+  if (name === undefined) {
+    return value === undefined || value === GONE ? field.defaultValue : value
+  }
   const set = variables[name]
   // A day becomes the start of that day where the viewer is.
   if (field.type === 'dateTime' && typeof set === 'string' && set.length === 10) {

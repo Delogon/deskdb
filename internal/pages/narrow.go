@@ -2,6 +2,7 @@ package pages
 
 import (
 	"encoding/json"
+	"reflect"
 
 	"github.com/google/uuid"
 
@@ -29,7 +30,7 @@ func (h hiddenIDs) visible(id uuid.UUID) bool { return !h.fields[id] && !h.sourc
 func narrowDocument(doc Document, hidden hiddenIDs) Document {
 	blocks := make([]Block, len(doc.Blocks))
 	for i, b := range doc.Blocks {
-		b.Props = narrowProps(b.Props, hidden)
+		b.Props = narrowProps(b.Type, b.Props, hidden)
 		blocks[i] = b
 	}
 	doc.Blocks = blocks
@@ -47,7 +48,16 @@ func narrowDocument(doc Document, hidden hiddenIDs) Document {
 	return doc
 }
 
-func narrowProps(raw json.RawMessage, hidden hiddenIDs) json.RawMessage {
+// tellingTexts are the properties by kind of block that say what the block is
+// about as a whole, and go when a part of it is hidden. A list keeps its title:
+// it is about the table, which the person sees.
+var tellingTexts = map[string][]string{
+	"button": {"label", "confirm"},
+	"metric": {"label", "compare"},
+	"chart":  {"title"},
+}
+
+func narrowProps(blockType string, raw json.RawMessage, hidden hiddenIDs) json.RawMessage {
 	empty := json.RawMessage("{}")
 	var props map[string]any
 	if err := kernel.Unmarshal(raw, &props); err != nil {
@@ -62,7 +72,15 @@ func narrowProps(raw json.RawMessage, hidden hiddenIDs) json.RawMessage {
 			}
 		}
 	}
-	out, err := json.Marshal(views.NarrowConfig(props, hidden.visible))
+	narrowed := views.NarrowConfig(props, hidden.visible)
+	// So may the label of a button or a number that sets, counts or adds up
+	// something hidden.
+	if kept, ok := narrowed.(map[string]any); ok && !reflect.DeepEqual(narrowed, any(props)) {
+		for _, name := range tellingTexts[blockType] {
+			delete(kept, name)
+		}
+	}
+	out, err := json.Marshal(narrowed)
 	if err != nil {
 		return empty
 	}

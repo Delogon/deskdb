@@ -29,6 +29,7 @@ export const de: PageMessages = {
   pageContains: 'enthält',
   pageNoRecordChosen: 'Noch ist kein Datensatz ausgewählt.',
   pageOpenRecord: 'Datensatz öffnen',
+  pageFilterIncomplete: 'Einige Filter gelten nicht für Sie.',
   pageFieldsMissing:
     'Teile dieses Blocks fehlen: Ein genanntes Feld wurde entfernt, oder Sie dürfen es nicht sehen.',
   pageImageLarge: '{name} groß anzeigen',

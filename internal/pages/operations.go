@@ -120,28 +120,46 @@ func mergeProps(props, change json.RawMessage) (json.RawMessage, error) {
 	return json.Marshal(merged)
 }
 
-// freeID is the next free id of the form b1.
-func freeID(blocks []Block) string {
-	next := 1
+// freeIDs gives out free ids of the form b1, one after the other.
+type freeIDs struct{ last int }
+
+func freeIDsOf(blocks []Block) freeIDs {
+	var ids freeIDs
 	for _, b := range blocks {
 		if len(b.ID) > 1 && b.ID[0] == 'b' {
-			if n, err := strconv.Atoi(b.ID[1:]); err == nil && n >= next && n < 1_000_000_000 {
-				next = n + 1
+			if n, err := strconv.Atoi(b.ID[1:]); err == nil && n < 1_000_000_000 {
+				ids.last = max(ids.last, n)
 			}
 		}
 	}
-	return "b" + strconv.Itoa(next)
+	return ids
+}
+
+func (f *freeIDs) next() string {
+	f.last++
+	return "b" + strconv.Itoa(f.last)
+}
+
+// freeID is the next free id.
+func freeID(blocks []Block) string {
+	ids := freeIDsOf(blocks)
+	return ids.next()
 }
 
 // normalize brings a document into the form it is stored in: every block has
 // an id, blocks are in reading order, and the props are written the way their
-// type writes them, so that an id has one spelling everywhere.
+// type writes them, so that an id has one spelling everywhere. A document with
+// too many blocks stays as it is: Validate refuses it before it looks at them.
 func normalize(doc Document) Document {
+	if len(doc.Blocks) > MaxBlocks {
+		return doc
+	}
 	doc.Blocks = append([]Block{}, doc.Blocks...)
+	ids := freeIDsOf(doc.Blocks)
 	for i := range doc.Blocks {
 		b := &doc.Blocks[i]
 		if b.ID == "" {
-			b.ID = freeID(doc.Blocks)
+			b.ID = ids.next()
 		}
 		if len(b.Props) == 0 {
 			b.Props = json.RawMessage("{}")
