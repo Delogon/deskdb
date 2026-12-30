@@ -69,6 +69,17 @@ describe('automation references', () => {
     expect(triggerTable({ type: 'schedule' })).toBeUndefined()
   })
 
+  it('offers the record of a button that has a table, and who pressed', () => {
+    expect(hasLiveRecord({ type: 'button.pressed' })).toBe(false)
+    expect(hasLiveRecord({ type: 'button.pressed', tableId: 'tasks' })).toBe(true)
+    const plain = referenceOptions({ type: 'button.pressed' }, [], 0, () => undefined, t)
+    expect(plain.map((r) => r.path)).toEqual([
+      'trigger.pressedBy',
+      'trigger.page',
+      'trigger.firedAt',
+    ])
+  })
+
   it('inserts references in double braces', () => {
     expect(insertRef('', 'trigger.record.id')).toBe('{{trigger.record.id}}')
     expect(insertRef('Hello', 'a.b')).toBe('Hello {{a.b}}')

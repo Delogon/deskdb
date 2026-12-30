@@ -131,6 +131,7 @@ DeskDB can hand out PostgreSQL logins of their own: read connections to a base, 
 |---|---|
 | `deskdb_c_<12 characters>` | A read connection. It reads the views in its own schema `c_<the same 12 characters>` and nothing else. |
 | `deskdb_a_<12 characters>` | The owner of one app database `app_<name>`. It cannot connect to DeskDB's own database. |
+| `deskdb_t_<12 characters>` | The login of one backup, restore or restore drill of an app database. It can do what the owner of that database can, for 13 hours at most, and is dropped at the end. |
 
 **Who makes them.** Only `deskdb maintain`, as `deskdb_owner`, which needs `CREATEROLE` for it. PostgreSQL lets such a role manage only the roles it made itself, and it cannot give them `SUPERUSER`, `REPLICATION` or `BYPASSRLS`. `deskdb serve` only writes down what is wanted. `deskdb migrate` with a superuser connection sets this up. On an install whose `deskdb_owner` does not have the right yet, DeskDB says that connections are not available. A superuser runs this once:
 
@@ -140,6 +141,11 @@ ALTER ROLE deskdb_owner CREATEROLE;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_reload_conf() TO deskdb_owner;
 -- Optional: lets DeskDB limit the temporary files of each login (64 MB).
 GRANT SET ON PARAMETER temp_file_limit TO deskdb_owner;
+-- Optional, in DeskDB's database: lets the check read the rules of pg_hba.conf,
+-- for the scorecard row about the endpoint. Read-only. If your rules hold a
+-- password (LDAP or RADIUS options), the role can then read it.
+GRANT SELECT ON pg_catalog.pg_hba_file_rules TO deskdb_owner;
+GRANT EXECUTE ON FUNCTION pg_catalog.pg_hba_file_rules() TO deskdb_owner;
 -- Optional, in DeskDB's database: functions that PostgreSQL lets every role
 -- call and that write (POSTGRES.md, "What a read connection can still do").
 REVOKE EXECUTE ON FUNCTION lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea),

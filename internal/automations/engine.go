@@ -78,6 +78,8 @@ func allowed(chain []uuid.UUID, automationID uuid.UUID, loopLimit int) bool {
 
 // pending is a run about to be queued.
 type pending struct {
+	// id is the run's id, when the caller needs to know it.
+	id           uuid.UUID
 	automationID uuid.UUID
 	trigger      map[string]any
 }
@@ -226,6 +228,9 @@ func (s *Service) enqueue(ctx context.Context, tx pgx.Tx, chain []uuid.UUID, roo
 		raw, err := json.Marshal(r.trigger)
 		if err != nil {
 			return fmt.Errorf("automations: encode trigger data: %w", err)
+		}
+		if r.id != uuid.Nil {
+			ids[i] = r.id
 		}
 		automationIDs[i], triggers[i], args[i] = r.automationID, string(raw), runArgs{RunID: ids[i]}
 	}

@@ -146,10 +146,12 @@ var instanceOnly = map[string]bool{
 	"pg_read_connections": true, "pg_read_changes": true,
 
 	// PC04
-	// Which app databases there are, next to their logins. Their content is not in a DeskDB backup.
+	// Which app databases there are, next to their logins. An instance archive holds a dump of each (appdb.go).
 	"app_databases": true,
 
 	// PC05
+	// Where the last backups of dropped app databases are.
+	"app_database_archives": true,
 
 	// M8-P19
 }

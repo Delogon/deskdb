@@ -10,6 +10,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/tables"
 )
 
 // Validate checks a document against the schema of its base and returns every
@@ -144,7 +145,7 @@ func missing(t Type, raw json.RawMessage) []string {
 }
 
 // checkQueries compiles the filters and orders of a block as a view does. A
-// condition on a variable has no value yet and is left to the page's data.
+// condition on a variable is checked with a value of the variable's type.
 func (c *Check) checkQueries(props any) {
 	if c.Schema.CheckQuery == nil {
 		return
@@ -162,22 +163,14 @@ func (c *Check) checkQueries(props any) {
 			c.Add(path, CodeFilter, "%s", reason)
 		}
 	}
+	sample := samples(c.Variables, c.Schema)
 	WalkFilters(props, func(path string, tableID uuid.UUID, f *api.Filter) *api.Filter {
-		if literal := withoutVariables(f); literal != nil {
-			check(path, tableID, nil, literal)
+		if bound := sample.bind(c.Schema.Tables[tableID], f); bound != nil {
+			check(path, tableID, nil, bound)
 		}
 		return f
 	})
 	walkSorts(props, func(path string, tableID uuid.UUID, sorts []api.Sort) { check(path, tableID, sorts, nil) })
-}
-
-// withoutVariables is the filter without the conditions that take a variable,
-// or nil when nothing is left. The filter given is not changed.
-func withoutVariables(f *api.Filter) *api.Filter {
-	return pruneFilter(f, func(leaf *api.Filter) bool {
-		_, isVar := VarName(leaf.Value)
-		return !isVar
-	})
 }
 
 // pruneFilter is the filter without the conditions that keep refuses, and
@@ -207,7 +200,8 @@ func pruneFilter(f *api.Filter, keep func(leaf *api.Filter) bool) *api.Filter {
 // changes: what it names was removed, or is of another type now.
 var driftCodes = map[string]bool{
 	CodeUnknownTable: true, CodeUnknownField: true, CodeUnknownView: true, CodeUnknownAuto: true,
-	CodeUnknownPage: true, CodeFieldType: true, CodeFilter: true,
+	CodeUnknownPage: true, CodeFieldType: true, CodeFilter: true, CodeVarDefault: true, CodeBadValue: true,
+	CodeFieldRequired: true,
 }
 
 // nulCharacter finds an escaped U+0000 in JSON, which PostgreSQL cannot store.
@@ -274,11 +268,18 @@ func checkVariable(v Variable, schema *Schema) []Problem {
 			out = append(out, bad(r.Path, code, "%s", message)...)
 		}
 	})
-	if len(out) == 0 && v.Type == VarSelect {
-		f, _ := schema.Tables[*v.TableID].Field(*v.FieldID)
+	if len(out) > 0 {
+		return out
+	}
+	var f tables.Field
+	if v.Type == VarSelect {
+		f, _ = schema.Tables[*v.TableID].Field(*v.FieldID)
 		if f.Type != fieldtypes.SingleSelect && f.Type != fieldtypes.MultiSelect {
 			return bad("fieldId", CodeFieldType, "the field %q is not a select field.", f.Name)
 		}
 	}
-	return out
+	if code, message := checkDefault(v, f); code != "" {
+		return bad("default", code, "%s", message)
+	}
+	return nil
 }

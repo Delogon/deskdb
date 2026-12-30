@@ -81,6 +81,13 @@ export function cleanTrigger(trigger: AutomationTrigger): AutomationTrigger {
       return { type: trigger.type, schedule: trigger.schedule }
     case 'webhook.received':
       return { type: trigger.type, requireSignature: trigger.requireSignature ?? false }
+    case 'button.pressed':
+      return {
+        type: trigger.type,
+        tableId: trigger.tableId || undefined,
+        pageId: trigger.pageId,
+        blockId: trigger.blockId,
+      }
   }
 }
 

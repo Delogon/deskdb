@@ -70,6 +70,7 @@ describe('AdminPage', () => {
       'email',
       'ai',
       'storage',
+      'app-databases',
       'table-health',
       'disk',
       'encryption',

@@ -27,6 +27,7 @@ import { useBaseSearch, useBases, useSession, useSignOut } from '../lib/api/quer
 import { useSearchMode, useSearchModes } from '../lib/api/searchMeaning'
 import { fill, useI18n } from '../lib/i18n'
 import { initials } from '../lib/initials'
+import { lazyDialog } from '../lib/lazyDialog'
 import { usePermissions } from '../lib/permissions'
 import { useInboxRealtime, useRealtimeState } from '../lib/realtime-context'
 import { ssoErrorMessage, takeSearchParams } from '../lib/ssoErrors'
@@ -34,7 +35,6 @@ import { useTheme } from '../lib/theme'
 import { useLocalePreference } from '../lib/useLocalePreference'
 import { useMediaQuery } from '../lib/useMediaQuery'
 import { localeNames, locales } from '../locales'
-import { AccountModal } from './AccountModal'
 import { AlertBanner } from './AlertBanner'
 import { ApiTokensModal } from './ApiTokensModal'
 import { AuditLogModal } from './AuditLogModal'
@@ -49,6 +49,9 @@ import { useToast } from './Toast'
 import { TrashModal } from './TrashModal'
 import { WorkspaceAiModal } from './WorkspaceAiModal'
 import { WorkspaceTimeZoneModal } from './WorkspaceTimeZoneModal'
+
+// Loaded when first opened: the first load of a base has a budget.
+const AccountModal = lazyDialog(() => import('./AccountModal').then((m) => m.AccountModal))
 
 const deskIconButton =
   'inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'

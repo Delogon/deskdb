@@ -45,6 +45,10 @@ type Ref struct {
 //	Sort     []api.Sort   `json:"sort" of:"tableId"`
 //
 // `of` names the property with the table, in the same struct or one around it.
+// On a property that is no reference but a value, such as the default of a
+// variable, `of` names the property with its field, so that agents
+// can write the options of a select field by name (names.go).
+//
 // References are visited in the order of the struct, so changing table ids and
 // field ids in one walk works: TableID is read before anything changes.
 func WalkRefs(props any, fn func(Ref)) {
@@ -88,7 +92,7 @@ func walkStruct(v reflect.Value, path string, scope map[string]uuid.UUID, w walk
 	if v.Kind() != reflect.Struct {
 		return
 	}
-	inner := make(map[string]uuid.UUID, len(scope)+2)
+	inner := make(map[string]uuid.UUID)
 	for k, id := range scope {
 		inner[k] = id
 	}

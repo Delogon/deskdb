@@ -2,10 +2,16 @@
 import { useCallback, useMemo, useState } from 'react'
 import type { Page, PageBlock } from '../../lib/api/pages'
 import { useSession } from '../../lib/api/queries'
-import { type Messages, useI18n } from '../../lib/i18n'
+import { type PageMessages, usePageText } from '../../locales/pages'
 import { BlockHost } from './BlockHost'
 import { BlockPageContext } from './blocks/context'
-import { builtinVariables, type PageSearch, readVariables, writeVariable } from './pageVariables'
+import {
+  builtinVariables,
+  type PageSearch,
+  readVariables,
+  resolvePeople,
+  writeVariable,
+} from './pageVariables'
 import { usePageData } from './usePageData'
 import { usePageRealtime } from './usePageRealtime'
 
@@ -15,18 +21,26 @@ export function readingOrder(blocks: readonly PageBlock[]): PageBlock[] {
 }
 
 /** A name for every block's landmark; blocks of the same name are numbered. */
-function blockNames(blocks: readonly PageBlock[], t: Messages): string[] {
+function blockNames(blocks: readonly PageBlock[], text: PageMessages): string[] {
   const kinds: Record<string, string> = {
-    heading: t.pageBlockHeading,
-    text: t.pageBlockText,
-    links: t.pageBlockLinks,
+    heading: text.pageBlockHeading,
+    text: text.pageBlockText,
+    links: text.pageBlockLinks,
+    form: text.pageBlockForm,
+    filter: text.pageBlockFilter,
+    totals: text.pageBlockTotals,
+    list: text.pageBlockList,
+    board: text.pageBlockBoard,
+    record: text.pageBlockRecord,
+    gallery: text.pageBlockGallery,
+    view: text.pageBlockView,
   }
   const seen = new Map<string, number>()
   return blocks.map(({ type, props }) => {
     const own = [props.title, props.label, type === 'heading' ? props.text : undefined].find(
       (value): value is string => typeof value === 'string' && value.trim() !== '',
     )
-    const name = own ?? kinds[type] ?? t.pageBlockGeneric
+    const name = own ?? kinds[type] ?? text.pageBlockGeneric
     const count = (seen.get(name) ?? 0) + 1
     seen.set(name, count)
     return count > 1 ? `${name} ${count}` : name
@@ -44,12 +58,15 @@ export function PageBody({
   search: PageSearch
   onSearch: (change: (search: PageSearch) => PageSearch) => void
 }) {
-  const { t } = useI18n()
+  const text = usePageText()
   const { session } = useSession()
-  const declared = page.document.variables ?? []
-  const set = readVariables(declared, search)
+  const declared = useMemo(() => page.document.variables ?? [], [page.document.variables])
+  const set = useMemo(() => readVariables(declared, search), [declared, search])
   const [openedAt] = useState(() => new Date())
-  const variables = { ...builtinVariables(session?.user.id, timeZone, openedAt), ...set }
+  const variables = {
+    ...builtinVariables(session?.user.id, timeZone, openedAt),
+    ...resolvePeople(declared, set, session?.user.id),
+  }
   const { query, refresh } = usePageData(page, set)
   usePageRealtime(page.baseId, page, query.data, refresh)
 
@@ -60,15 +77,21 @@ export function PageBody({
   )
 
   const blocks = readingOrder(page.document.blocks)
-  const names = blockNames(blocks, t)
+  const names = blockNames(blocks, text)
   const hasTitle = blocks.some((block) => block.type === 'heading' && block.props.level === 1)
   const context = useMemo(
-    () => ({ baseId: page.baseId, pageId: page.id, headingOffset: hasTitle ? 0 : 1 }),
-    [page.baseId, page.id, hasTitle],
+    () => ({
+      baseId: page.baseId,
+      pageId: page.id,
+      headingOffset: hasTitle ? 0 : 1,
+      declared,
+      chosen: set,
+    }),
+    [page.baseId, page.id, declared, set, hasTitle],
   )
 
   if (blocks.length === 0) {
-    return <p className="text-sm text-[var(--db-text-muted)]">{t.pageEmpty}</p>
+    return <p className="text-sm text-[var(--db-text-muted)]">{text.pageEmpty}</p>
   }
   return (
     <BlockPageContext.Provider value={context}>

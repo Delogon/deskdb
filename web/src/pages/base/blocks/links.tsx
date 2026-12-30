@@ -6,6 +6,7 @@ import { buttonQuiet, focusRing } from '../../../components/ui'
 import { getPage, pageKeys } from '../../../lib/api/pages'
 import { useBaseOverview } from '../../../lib/api/queries'
 import { useI18n } from '../../../lib/i18n'
+import { usePageText } from '../../../locales/pages'
 import { safeHref } from '../pageMarkdown'
 import { useBlockPage } from './context'
 import type { BlockProps } from './schema.gen'
@@ -17,6 +18,7 @@ type Item = BlockProps['links']['items'][number]
 
 export default function LinksBlock({ props }: BlockComponentProps<'links'>) {
   const { t } = useI18n()
+  const text = usePageText()
   const { baseId } = useBlockPage()
   const items = props.items ?? []
   const overview = useBaseOverview(
@@ -103,7 +105,7 @@ export default function LinksBlock({ props }: BlockComponentProps<'links'>) {
   if (shown.length === 0) {
     return (
       <p className="flex min-h-12 items-center text-sm text-[var(--db-text-muted)]">
-        {loading ? t.loading : t.pageNotAvailable}
+        {loading ? t.loading : text.pageNotAvailable}
       </p>
     )
   }

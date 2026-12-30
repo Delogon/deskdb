@@ -193,6 +193,9 @@ func (s *Logins) Create(ctx context.Context, tx pgx.Tx, n NewLogin) (Login, stri
 	if n.ConnLimit < 1 || n.ConnLimit > maxConnLimit {
 		return Login{}, "", kernel.Invalid(fmt.Sprintf("Enter a connection limit from 1 to %d.", maxConnLimit))
 	}
+	if err := s.reserve(ctx, tx, n.ConnLimit); err != nil { // PC07
+		return Login{}, "", err
+	}
 	role, err := newRoleName(n.Kind)
 	if err != nil {
 		return Login{}, "", err
@@ -231,6 +234,11 @@ func (s *Logins) Rotate(ctx context.Context, tx pgx.Tx, id uuid.UUID) (string, e
 	}
 	if err := s.require(ctx, tx, !comesBack); err != nil {
 		return "", err
+	}
+	if comesBack { // PC07: it counts again
+		if err := s.reserve(ctx, tx, l.ConnLimit); err != nil {
+			return "", err
+		}
 	}
 	password, ver, err := newCredentials()
 	if err != nil {
@@ -281,6 +289,9 @@ func (s *Logins) Enable(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	}
 	if l.NeedsPassword {
 		return kernel.Conflict("Set a new password to use this connection again.")
+	}
+	if err := s.reserve(ctx, tx, l.ConnLimit); err != nil { // PC07
+		return err
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE deskdb.pg_logins SET state = 'pending', disabled_at = NULL, disabled_reason = '', last_error = '',

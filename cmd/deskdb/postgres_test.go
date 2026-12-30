@@ -24,7 +24,7 @@ func TestConfigPostgresFormats(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"shared_buffers = 32MB", "work_mem = 2MB", "maintenance_work_mem = 16MB",
-		"effective_cache_size = 256MB", "max_connections = 20", "max_wal_size = 256MB", "autovacuum = on"} {
+		"effective_cache_size = 256MB", "max_connections = 60", "max_wal_size = 256MB", "autovacuum = on"} {
 		if !strings.Contains(conf.String(), want) {
 			t.Errorf("conf lacks %q:\n%s", want, conf.String())
 		}

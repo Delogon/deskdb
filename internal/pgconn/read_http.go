@@ -71,6 +71,8 @@ func (r *Reads) Register(srv *httpx.Server) {
 		"Describe the views of a read connection: their names, columns, and what is left out and why")
 	describe.Tags = tag
 	httpx.Register(srv, describe, auth.Protected(r.describe))
+
+	r.registerCA(srv)
 }
 
 // gapReasons are the codes of why a field has no column.

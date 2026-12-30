@@ -27,6 +27,7 @@ func (a *App) wireReadConnections() error {
 	if a.PgReads, err = pgconn.NewReads(a.PgConn, a.Jobs, a.Tables); err != nil {
 		return err
 	}
+	a.PgReads.CAFile = a.cfg.PostgresCAFile
 	a.Tables.OnStorageChange(a.PgReads.BeforeStorageChange)
 	a.Bases.OnPurge(a.PgReads.BeforeStorageChange)
 	a.engine.OnReplace = a.PgReads.BeforeStorageChange

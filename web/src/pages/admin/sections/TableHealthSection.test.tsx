@@ -43,6 +43,15 @@ function overview(): AdminOverview {
     tables: 2,
     totalBytes: 3 * 1024 ** 3,
     largeRows: 1_000_000,
+    appDatabases: [
+      {
+        name: 'shop',
+        database: 'app_shop',
+        sizeBytes: 5 * 1024 ** 2,
+        sizeLimitBytes: 0,
+        bytesGrowthPerDay: -1024,
+      },
+    ],
     largest: [row('Events', 'Telemetry', 2 * 1024 ** 3), row('Orders', 'Shop', 1024 ** 3)],
     attention: [
       row('Events', 'Telemetry', 2 * 1024 ** 3, {
@@ -115,6 +124,12 @@ describe('TableHealthSection', () => {
     expect(screen.getByText('copying: 5 of 10')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel the Table conversion job' }))
     expect(cancel).toHaveBeenCalledWith('j1')
+  })
+
+  it('lists the app databases with size, limit and growth', () => {
+    setup(overview())
+    const row = screen.getByRole('row', { name: /app_shop/ })
+    expect(row.textContent).toMatch(/5 MB.*None.*−1 KB/)
   })
 
   it('says when nothing needs attention', () => {

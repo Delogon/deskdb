@@ -37,6 +37,11 @@ A chart does not need a date: with a single select field on the x axis, **Count 
 
 A chart over a field you cannot see shows a notice instead of numbers, the same as a grid shows no column for it. A sum, average, minimum or maximum over a field with personal data is never drawn for someone without the permission to see personal data. See [Personal data](personal-data.md).
 
+## Charts on a page
+
+A [page](../PAGES.md#charts-and-numbers) has a `chart` block with the same numbers, plus a pie
+chart, and a `metric` block for a single number.
+
 ## Share a chart
 
 A chart view can be published like other views (**Publish public link**). The page of the link has no scripts, so it shows the numbers of the chart as a table, for what the Viewer role sees. The view's filter applies; the time range is the saved one, and the time zone is UTC unless the chart names one.

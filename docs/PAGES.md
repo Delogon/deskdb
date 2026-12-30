@@ -22,7 +22,8 @@ What a page shows is one JSON document:
 - A block's `id` is unique in its page. `props` depend on the `type`.
 - A **variable** is a value of one visit, that some blocks set and others use. In a filter,
   `{"var": "status"}` stands in the place of a value. `me`, `today` and `now` are always there.
-- Documents name tables, fields, views, automations and pages by **id**, never by name.
+- Documents name tables, fields, views, automations and pages by **id**, never by name. AI agents
+  can write names, which the MCP tools turn into ids ([MCP.md](MCP.md#building-pages)).
 - At most 40 blocks and 64 KB, at most 200 pages in a base.
 
 `GET /api/v1/page-blocks` lists the kinds of block with a summary, the JSON Schema of their props
@@ -34,6 +35,7 @@ and an example.
 | --- | --- | --- |
 | `GET /bases/{id}/pages` | The pages you see, in order, without documents | `page.read` |
 | `GET /pages/{id}` | One page with its document | `page.read` |
+| `POST /pages/{id}/data` | The data of its blocks, see [below](#the-data-of-blocks) | `page.read` |
 | `POST /bases/{id}/pages` | Adds a page at the end | `page.write` |
 | `PATCH /pages/{id}` | Changes name, icon, document or access | `page.write`; access also `page.access` |
 | `PUT /bases/{id}/pages/order` | Sets the order: the ids of all pages you see | `page.write` |
@@ -54,12 +56,104 @@ and an example.
 The steps run in order, and only the result is checked, so two blocks can trade places. With
 `baseVersion` the change is refused with 409 when the page has another version by now.
 
+## Buttons
+
+A `button` block has a `label`, a `style` (`primary`, `normal`, `danger`), an
+optional `confirm` question, an optional `tableId` with a `record` variable,
+and one `action`:
+
+| `action.type` | Settings |
+| --- | --- |
+| `create_record` | `values`: a list of `fieldId` and `value` |
+| `update_record` | `values`, for the record of `record` |
+| `open` | one of `pageId`, `viewId` or `openRecord` |
+| `set_variable` | `variable` and `value` |
+| `run_automation` | `automationId`, an automation with the [button trigger](AUTOMATIONS.md#the-button-trigger) |
+
+A `danger` button always asks before it acts, with `confirm` or a question of its own.
+
+A `value` is fixed or `{"var": name}`. A fixed value has the form the records API takes, and it
+is checked against its field (or the variable of `set_variable`): a select field takes option
+ids. A variable must fit the field:
+
+| Variable | Fields |
+| --- | --- |
+| `text` | text, long text, email, URL, phone |
+| `number` | number, rating |
+| `checkbox` | checkbox |
+| `date`, `today` | date |
+| `now` | date and time |
+| `select` | the select field the variable is about |
+| `person`, `me` | collaborator |
+| `record` | a link or reference to the variable's table |
+
+Without a `value` the field is emptied.
+
+The writes of `create_record` and `update_record` use the normal records API with the viewer's
+rights. Only `run_automation` is pressed on the server.
+
+The button is disabled, and says why, when pressing it could not work: the viewer may not change
+records or one of the fields it sets, a field is hidden or gone, no record is selected, a
+variable it writes is unset, or the automation is missing, not set up for the button or turned
+off. A button never writes part of its values. The [data of the block](#the-data-of-blocks) says
+what the server knows of this: `blocked` (`no_write`, `unavailable`, `read_only`, `invalid`,
+`automation`, `automation_off`), and to people who may edit the page the `automation`'s name and
+owner.
+
+Copies keep option ids. A template names no member: a fixed person is taken out. An import
+without records cannot keep a fixed record. Such a value has the problem `bad_value`, and the
+button is disabled until somebody chooses again.
+
+## Filters
+
+A `filter` block is a control that sets one variable. It has `variable` and an optional `label`.
+The variable's type decides the control:
+
+| Type | Control |
+| --- | --- |
+| `select` | The options of its field |
+| `person` | The members, and **Me**, which means whoever looks |
+| `dateRange` | Today, last 7 or 30 days, this or last month, this year, or two dates |
+| `text` | A search text |
+| `checkbox` | Yes or no |
+| `record` | A search for one record of its table, by the primary field |
+
+Unset, a filter shows **Any**. Several blocks may set the same variable. `number` and `date`
+variables have no filter, and `me`, `today` and `now` cannot be set. A date range chosen by name
+is stored as its two days, so a shared link keeps those days.
+
+## Forms
+
+A `form` block adds a record to a table.
+
+| Property | Meaning |
+| --- | --- |
+| `tableId` | The table |
+| `title`, `submitLabel` | Optional texts |
+| `fields` | 1 to 50 of `fieldId`, `label`, `help`, `required`, `default`, in order |
+| `after` | `message` (with an optional `message`), `clear`, or `set_variable` |
+| `variable` | For `set_variable`: a record variable of the table, set to the new record |
+
+- A `default` is a fixed value or `{"var": name}`. The variable has to fit the field: a record
+  variable fills a link or a reference to its table, a person a collaborator, and a select
+  variable only its own field. A link takes only a variable. So a form beside a record filter
+  creates records linked to the chosen one.
+- Every field that the table requires without a default has to be in the form. Computed fields
+  and file fields cannot be.
+- The form is sent through the [records API](API.md) with your rights. A field that you may not
+  change is not asked for. If you may not add records, the form says so.
+- `required` is asked for by the form. The table's own rules are checked by the server, as for
+  every write. A form view's conditions and cover have no counterpart here
+  ([FORMS.md](FORMS.md)).
+
 ## Checks
 
 Every write of a document is checked against the base: the grid, the props of each block, that
-every id exists, that filters and orders work on their table, and that every variable is
-declared. If anything is wrong, nothing is saved. The answer is 422 with **all** problems in
+every id exists, that filters and orders work on their table, that every variable is declared and
+fits the field it is compared with, and that a variable's `default` is a value of its type. If anything is wrong, nothing is saved. The answer is 422 with **all** problems in
 `problems`, each with a `code`, the `blockId`, the `path` and a sentence that says what to do.
+
+A value that a block writes and that is not one of its field has the code `bad_value`.
 
 `?dryRun=true` checks and saves nothing. The answer is 200 with the page as it would be stored,
 and its `problems`.
@@ -68,6 +162,164 @@ A page never holds up the rest of its base. When a table, field, view, automatio
 it uses goes away, the page stays and has problems. `GET /pages/{id}` lists them to people who
 may change the page. The name, icon, access and order can be changed all the same. When the
 document changes, its problems have to be fixed.
+
+## The data of blocks
+
+`POST /pages/{id}/data` answers all blocks that show data, in one request:
+
+```json
+{ "variables": { "status": "optOpen" }, "blocks": ["b2"], "cursors": { "b2": "…" } }
+```
+
+Every part may be left out. Without `blocks`, all of them are answered. The answer has one entry
+for each block, and `ok` says whether it has data:
+
+```json
+{ "blocks": {
+    "b2": { "ok": true, "tableId": "…", "fieldIds": ["…"], "records": [], "next": "…" },
+    "b3": { "ok": false, "code": "not_available" } } }
+```
+
+| `code` | Means |
+| --- | --- |
+| `not_available` | You may not see it, or it is gone. The answer does not say which. |
+| `timeout` | The block took too long. The others are answered all the same. |
+| `invalid` | The block no longer fits its table. People who may edit the page also get a `message`. |
+| `error` | Something went wrong; the server's log says what. |
+
+The data is read with **your** rights, see [PERMISSIONS.md](PERMISSIONS.md#pages). A condition, an
+order or a column on a field that you do not see is left out, as in a view. When a field is gone,
+people who may edit the page find what was left out in `dropped`.
+
+A block takes at most 6 seconds and a page 12. Four blocks are read at the same time, two on the
+`pi` profile.
+
+### Variables
+
+A variable that is left out has its default. `null`, an empty text and an empty list mean
+**unset**, also when there is a default. A condition on an unset variable matches everything.
+
+| Type | A value |
+| --- | --- |
+| `text` | Text of at most 1000 characters |
+| `number` | A number |
+| `checkbox` | `true` or `false` |
+| `date` | `"2026-01-31"` |
+| `dateRange` | `{"from": "2026-01-01", "to": "2026-01-31"}`; one end may be absent |
+| `select` | The id of an option, or a list of them |
+| `person` | The id of a member, or `"me"` for whoever looks |
+| `record` | The id of a record |
+
+- A value that does not fit counts as unset. So does a record that you do not see, and an option of
+  a field that you do not see in clear. `ignoredVariables` names such variables, without a reason.
+- `me`, `today` and `now` come from the server. A value given for them is not used.
+- Days are those of the workspace's time zone. Compared with a date and time, a day is the whole
+  day.
+- With a range, "is" means within it and "is not" outside it. Before and after look at its start
+  and its end.
+- With several options, "is" matches any of them and "is not" none of them.
+
+### The view block
+
+`view` shows a shared view with its filter, search, order and columns. Its own `filter` narrows the
+view further and may use variables. The answer has `tableId`, `viewId`, `name` and `kind`, and a
+page of records. A form, a chart, a tree and a network come without records: they read their own
+data.
+
+### The totals block
+
+`totals` adds up the lines of one record, such as a bill of materials: a product has lines, and
+each line has a quantity and links to a part. The mass of the product is the sum of quantity times
+the mass of each part, and so are its price and every other number of the parts. One block does
+this for all of them, without a lookup or a rollup for each.
+
+```json
+{ "tableId": "Products", "record": "product",
+  "linesTableId": "Bill of materials", "recordLink": "Product", "weightField": "Quantity",
+  "itemsLink": "Part", "itemsTableId": "Parts",
+  "divideByField": "Pieces", "unitLabel": "Per piece",
+  "groups": [{ "name": "Cost", "fieldIds": ["Price", "Customs duty"] }],
+  "fields": [{ "fieldId": "Mass", "unit": "kg", "reference": 2.5 }] }
+```
+
+(The names stand for ids here.)
+
+| Property | Means |
+| --- | --- |
+| `record` | A `record` variable of `tableId`. For a fixed record, declare a variable with a `default`: a copy of the base then names its own record. |
+| `linesLink` or `recordLink` | The link between the record and its lines. `linesLink` is a field of the record's table, `recordLink` one of the lines. |
+| `weightField` | What each line counts: a number, or a formula that gives one. |
+| `itemsLink` | The link from a line to its item. A line with several items counts for each of them. |
+| `fieldIds` | The number fields of the items, in order. Without it, all of them in the order of the table. |
+| `per` | What the numbers of an item are for: 100 for a price per 100 pieces. |
+| `divideByField` | A number of the record that gives a second column, such as the amount per piece. |
+| `groups` | Headings, all but the first folded. Fields in no group come last. |
+| `fields` | A `unit` to show, and a `reference`: the amount that is 100 percent. With `divideByField` it is compared with the divided amount. |
+| `hide` | `empty` hides fields without any value, `zero` also those whose total is 0. A button shows them. |
+
+- Numbers are exact decimals. A result without an end, such as a third, has ten decimals.
+- A line without a weight or without an item is not counted; the answer says how many, in `skipped`
+  of `lines`. Records in the trash are not counted.
+- A missing value is never taken for 0. `missing` says how many of the counted lines have none for
+  a field, and `total` is `null` when no line has one.
+- Without a value above 0 in `divideByField` there are no amounts per unit and no percentages.
+- Whoever does not see one of the three tables, a link or the weight gets `not_available`. A number
+  of the items that they do not see is left out. Personal data is added up only for people who see
+  it in clear.
+- A weight whose formula reads linked records works for up to 5000 lines.
+
+## Charts and numbers
+
+`chart` and `metric` count and add up the records of a table, with the aggregations of
+[chart views](guide/charts.md). Both take a `filter` with variables. Both answer with `tableId`.
+
+A `chart` has a `title`, a `type` (`bar`, `stackedBar`, `line`, `area`, `pie`), a `groupBy`
+field (date, date and time, single select, checkbox or text) and one to three `values`, each
+`{"fn": "count"}` or `{"fn": "sum", "fieldId": "…"}` (`average`, `min`, `max`). `splitBy` adds a
+series per value of a single select, checkbox or text field. A date axis takes `bucket` (`auto`,
+`minute` to `year`) and `range` (`day`, `week`, `month`, `year`, `all`, counted back from now)
+in the workspace's time zone. A pie takes one count or sum without `splitBy`. An axis without
+dates shows the 100 largest groups. Everybody can show the numbers as a table.
+
+A `metric` shows one number: a `label`, an `aggregate` as above, and optionally `format`
+(`number`, `currency` with `currency`, `percent`, `duration` in seconds; left out, that of the
+field). `percent` writes 12 as 12 %. Numbers from 10,000 on are abbreviated; the full one is
+the title. `compare` puts a second number beside it:
+
+- `{"period": "month", "dateFieldId": "…"}` (`day`, `week`, `month`, `quarter`, `year`): the
+  number is that of the current calendar period, and it is compared with the whole period
+  before. Periods are those of the workspace's time zone, and weeks start on Monday.
+- `{"filter": {…}, "label": "Open"}`: the same aggregate over the records of another filter.
+
+A number over a field that you get in a reduced form is `not_available`, and groups that are
+too small to show about [personal data](guide/personal-data.md) are left out. On a
+[large table](guide/large-tables.md) a count is "about" (no filter) or "over 10,000" (with a
+filter). Sums and averages there have the block's time limit.
+
+### The blocks of records
+
+`list`, `board`, `record` and `gallery` show the records of one table (`tableId`). All take a
+`title`. `list`, `board` and `gallery` take a `filter`, a `sort`, a `pageSize` and `select`, a
+record variable that a click on a row or card sets.
+
+| Block | Its own properties |
+| --- | --- |
+| `list` | `fieldIds` (the columns, 1 to 30), `editable` |
+| `board` | `groupFieldId` (a single select or collaborator field), `fieldIds`, `coverFieldId`, `editable` |
+| `gallery` | `titleFieldId`, `imageFieldId`, `fieldIds` (at most 4), `fit` |
+| `record` | `record` (a record variable; for a fixed record, one with a `default`), `fieldIds` (1 to 50, in order), `imageFieldId`, `layout` (`top`, `side`), `columns` (1, 2), `hideEmpty`, `editable` |
+
+- The answer has `tableId`, `fieldIds` (those you see), `records` and `next`. The primary field
+  is always read, because it names a record.
+- `editable` only offers editing. Whether you may write is decided as everywhere else, when the
+  record API is called.
+- A field that you do not see is left out. A board whose `groupFieldId` you do not see is
+  `not_available`.
+- "Open record" shows the record drawer of the table, on the page.
+- A block follows its table: changes by others arrive without a reload.
+
+A write made on a page has the source `page` in the record history. The web app says so with the
+header `DeskDB-Source: page`; it counts only for a session, so an API token stays `api` or `mcp`.
 
 ## Who sees a page
 
@@ -100,4 +352,16 @@ Snapshots and forks hold the pages and their versions; in a fork every id is the
 
 Call `pages.Define` in an `init` function in `internal/pages/blocks`. Mark ids in the props
 struct with the tags `ref` and `of`, as described at `pages.WalkRefs`: checks, imports and
-narrowing find them there. Then run `make gen-api`.
+narrowing find them there, and so do the names that agents write. A value of a field, such as what
+a button writes, has `of` with the property of the field, so that agents can give select options by
+name. Then run `make gen-api`.
+
+A block with fixed values in its props (a value for a field, typed `any`) lists them in
+`Values`, so that templates can clear people and give records their new ids.
+
+A block that shows data also has a `Data` function. The comment at the top of
+`internal/pages/data.go` shows how to write one. `Data` gets a `DataRequest`, and that is its only
+way to data: `Table`, and from there `Page`, `Count`, `Record`, `Aggregate` and `View`; and `Totals`,
+which reads across two links. These apply the viewer's rights, the variables and the time limit. A
+block never gets a database, a service or the person, and a test fails when the package imports
+one. `view.go` is the example to follow.

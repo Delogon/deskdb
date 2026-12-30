@@ -1,6 +1,7 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import {
   Camera,
+  Database,
   Download,
   LockKeyhole,
   MoreHorizontal,
@@ -17,6 +18,7 @@ import { AppShell } from '../components/AppShell'
 import { AutomationsModal } from '../components/AutomationsModal'
 import type { PaletteCommand } from '../components/CommandPalette'
 import { type OverflowItem, OverflowMenu } from '../components/OverflowMenu'
+import { PgAccessDialog } from '../components/pgaccess/PgAccessButton'
 import { SnapshotsModal } from '../components/SnapshotsModal'
 import { TableActions } from '../components/TableActions'
 import { TableCreateDialog } from '../components/TableCreateDialog'
@@ -78,6 +80,7 @@ export function BaseOverviewPage({
   const [webhooksOpen, setWebhooksOpen] = useState(false)
   const [snapshotsOpen, setSnapshotsOpen] = useState(false)
   const [automationsOpen, setAutomationsOpen] = useState(automationId !== undefined)
+  const [pgAccessOpen, setPgAccessOpen] = useState(false)
   useEffect(() => {
     if (automationId) setAutomationsOpen(true)
   }, [automationId])
@@ -199,6 +202,16 @@ export function BaseOverviewPage({
             label: t.snapshots,
             Icon: Camera,
             onSelect: () => setSnapshotsOpen(true),
+          },
+        ]
+      : []),
+    ...(permissions.can('pgconn.own')
+      ? [
+          {
+            key: 'pg-access',
+            label: t.pgAccessButton,
+            Icon: Database,
+            onSelect: () => setPgAccessOpen(true),
           },
         ]
       : []),
@@ -475,6 +488,12 @@ export function BaseOverviewPage({
           focusId={automationId}
         />
       ) : null}
+      <PgAccessDialog
+        open={pgAccessOpen}
+        onClose={() => setPgAccessOpen(false)}
+        baseId={baseId}
+        baseName={base?.name ?? ''}
+      />
       {snapshotsOpen && base ? (
         <SnapshotsModal
           open

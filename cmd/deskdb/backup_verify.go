@@ -46,29 +46,15 @@ func backupVerifyCommand(ctx context.Context, args []string, environ []string, s
 		return err
 	}
 
-	f, err := os.Open(rest[0])
+	f, keys, err := openArchiveFile(rest[0], decryptOptions{
+		PassphraseFile: *passFile, EnvPassphrase: cfg.Backup["DESKDB_BACKUP_PASSPHRASE"], Keyring: keyring,
+		KitFile: *kitFile, RecoveryKeyFile: *keyFile, InstanceKeys: instanceRecoveryKeys(ctx, cfg, keyring, log),
+		Stdin: stdin, Stdout: stdout,
+	})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	var keys crypt.KeySource
-	header, encrypted, err := crypt.IsEncrypted(f)
-	if err != nil {
-		return fmt.Errorf("%s: %w", rest[0], err)
-	}
-	if encrypted {
-		o := decryptOptions{
-			PassphraseFile: *passFile, EnvPassphrase: cfg.Backup["DESKDB_BACKUP_PASSPHRASE"], Keyring: keyring,
-			KitFile: *kitFile, RecoveryKeyFile: *keyFile, InstanceKeys: instanceRecoveryKeys(ctx, cfg, keyring, log),
-			Stdin: stdin, Stdout: stdout,
-		}
-		if keys, err = o.keysFor(header); err != nil {
-			return err
-		}
-		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			return err
-		}
-	}
 
 	tools := pgTools(cfg)
 	check := &backup.Checker{Tools: tools, OwnerURL: cfg.AdminDatabaseURL(), RestoreURL: cfg.DatabaseURL, Log: log, Template: scratchTemplate, RequireSignature: *requireSig}
@@ -79,6 +65,11 @@ func backupVerifyCommand(ctx context.Context, args []string, environ []string, s
 	}
 	check.TrustedSigningKeys = func(context.Context) []string { return trusted }
 	if *restoreToo {
+		_, closeDB, err := withApps(ctx, cfg, check) // PC05
+		if err != nil {
+			return err
+		}
+		defer closeDB()
 		rep, err := check.Drill(ctx, f, keys)
 		var skip *backup.SkipError
 		if errors.As(err, &skip) {
@@ -91,6 +82,11 @@ func backupVerifyCommand(ctx context.Context, args []string, environ []string, s
 			return err
 		}
 		_, _ = fmt.Fprintf(stdout, "Restored into a scratch database (dropped again): %d tables, %d rows, all counts match the archive.\n", rep.Tables, rep.Rows)
+		if rep.AppDatabase != "" {
+			_, _ = fmt.Fprintf(stdout, "The app database %s was restored too.\n", rep.AppDatabase)
+		} else if rep.AppSkipped != "" {
+			_, _ = fmt.Fprintf(stdout, "No app database was restored: %s.\n", rep.AppSkipped)
+		}
 		switch rep.AmcheckStatus {
 		case backup.AmcheckOK:
 			_, _ = fmt.Fprintln(stdout, "pg_amcheck --heapallindexed found no corruption.")
@@ -106,6 +102,28 @@ func backupVerifyCommand(ctx context.Context, args []string, environ []string, s
 	return err
 }
 
+// openArchiveFile opens an archive and finds what decrypts it.
+func openArchiveFile(path string, o decryptOptions) (*os.File, crypt.KeySource, error) {
+	var keys crypt.KeySource
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, keys, err
+	}
+	header, encrypted, err := crypt.IsEncrypted(f)
+	if err != nil {
+		err = fmt.Errorf("%s: %w", path, err)
+	} else if encrypted {
+		if keys, err = o.keysFor(header); err == nil {
+			_, err = f.Seek(0, io.SeekStart)
+		}
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, keys, err
+	}
+	return f, keys, nil
+}
+
 func printArchiveReport(w io.Writer, file string, r *backup.ArchiveReport, trusted []string, fromKit bool) {
 	m := r.Manifest
 	how := "plain"
@@ -118,6 +136,9 @@ func printArchiveReport(w io.Writer, file string, r *backup.ArchiveReport, trust
 	_, _ = fmt.Fprintf(w, "  read %d bytes: %d entries and %d attachment files match the checksums in the trailer\n", r.Bytes, r.Entries, r.Files)
 	if r.DumpEntries > 0 {
 		_, _ = fmt.Fprintf(w, "  pg_restore --list reads the dump: %d entries\n", r.DumpEntries)
+	}
+	if good := r.Trailer.GoodAppDatabases(); len(good) > 0 {
+		_, _ = fmt.Fprintf(w, "  app databases: %s\n", strings.Join(good, ", "))
 	}
 	printSignature(w, r.Signature, trusted, fromKit)
 	for _, warn := range r.Warnings {

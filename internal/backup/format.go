@@ -41,6 +41,9 @@ const (
 	// chunks: db/database.dump/000001, 000002, ... Concatenated they are the
 	// dump.
 	dumpDir = "db/database.dump/"
+	// appDir holds the dumps of the app databases, cut in the same way:
+	// app-databases/<database>.dump/000001, ... (appdb.go).
+	appDir = "app-databases/"
 
 	// chunkSize is the size at which a data or dump chunk is closed.
 	chunkSize = 4 << 20
@@ -70,7 +73,7 @@ func OneBase(id uuid.UUID) Scope { return Scope{Base: &id} }
 
 // ScopeInfo is the scope as recorded in the manifest.
 type ScopeInfo struct {
-	// Kind is "instance" or "base".
+	// Kind is "instance", "base" or "app_database".
 	Kind       string    `json:"kind"`
 	BaseID     uuid.UUID `json:"baseId,omitempty"`
 	SchemaName string    `json:"schemaName,omitempty"`
@@ -114,6 +117,9 @@ type Manifest struct {
 	Schemas []string `json:"schemas"`
 	// AttachmentBackend is "local", "s3" or "none".
 	AttachmentBackend string `json:"attachmentBackend"`
+	// AppDatabases are the app databases that the backup set out to dump;
+	// what became of each is in the trailer.
+	AppDatabases []AppDatabase `json:"appDatabases,omitempty"`
 	// Notes are things the archive does not cover, such as extensions in the
 	// source database that DeskDB did not create.
 	Notes []string `json:"notes,omitempty"`
@@ -175,6 +181,8 @@ type Trailer struct {
 	// MissingFiles are attachment keys that rows refer to but that were not
 	// in the storage directory when the archive was written.
 	MissingFiles []string `json:"missingFiles,omitempty"`
+	// AppDatabases are the dumps of the app databases, also the failed ones.
+	AppDatabases []AppDump `json:"appDatabases,omitempty"`
 	// Signature is the hybrid signature of the instance (M5-S15) over this
 	// trailer without the signature. Archives written before it, and base
 	// archives, leave it out.

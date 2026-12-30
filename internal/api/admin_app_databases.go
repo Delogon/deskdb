@@ -38,6 +38,13 @@ type AppDatabase struct {
 	RotatedAt   *time.Time `json:"rotatedAt,omitempty"`
 	LastSeenAt  *time.Time `json:"lastSeenAt,omitempty"`
 	DeleteAfter *time.Time `json:"deleteAfter,omitempty"`
+	// Missing: the database was made and is not on the server, as after a
+	// restore of DeskDB on another one. Restore it, or start empty.
+	Missing bool `json:"missing,omitempty"`
+	// RestoreState is how far the restore that was asked for last is.
+	RestoreState string     `json:"restoreState,omitempty" enum:"queued,running,done,failed"`
+	RestoreError string     `json:"restoreError,omitempty"`
+	RestoreAt    *time.Time `json:"restoreAt,omitempty"`
 }
 
 // PostgresExtension is an extension that the owner of an app database may
@@ -57,6 +64,27 @@ type AppDatabaseList struct {
 	// Max is how many there may be; 0 is no limit.
 	Max        int                 `json:"max"`
 	Extensions []PostgresExtension `json:"extensions" nullable:"false"`
+	Endpoint   PostgresEndpoint    `json:"endpoint"`
+}
+
+// PostgresEndpoint is how other programs reach PostgreSQL, as far as DeskDB
+// knows (docs/POSTGRES.md).
+type PostgresEndpoint struct {
+	// Enabled is the setting pgconn.enabled.
+	Enabled bool `json:"enabled"`
+	// PortPublished is true when the install sets DESKDB_POSTGRES_PORT. DeskDB
+	// cannot tell whether the port is reachable otherwise.
+	PortPublished bool `json:"portPublished"`
+	// Host, Port and SSLMode are what connection strings show. Host is empty
+	// while no admin has set one; the strings then name localhost.
+	Host    string `json:"host,omitempty"`
+	Port    int    `json:"port"`
+	SSLMode string `json:"sslMode"`
+	// TLS says whether PostgreSQL has TLS on, TLSMinVersion its lowest version.
+	TLS           bool   `json:"tls"`
+	TLSMinVersion string `json:"tlsMinVersion,omitempty"`
+	// CAAvailable is true when DeskDB offers its CA certificate for download.
+	CAAvailable bool `json:"caAvailable"`
 }
 
 // AppDatabaseCreate is the request to make an app database.
@@ -83,5 +111,34 @@ type AppDatabaseSecret struct {
 
 // AppDatabaseDrop drops an app database at once.
 type AppDatabaseDrop struct {
+	ConfirmDatabase string `json:"confirmDatabase" doc:"The database's name (app_<name>), typed to confirm."`
+	SkipBackup      bool   `json:"skipBackup,omitempty" doc:"Drop it without the last backup."`
+}
+
+// AppDatabaseArchive is a stored archive that holds an app database.
+type AppDatabaseArchive struct {
+	ID uuid.UUID `json:"id"`
+	// Kind: instance, a backup of DeskDB with its app databases, or final,
+	// the archive of this database alone from before it was dropped.
+	Kind       string    `json:"kind" enum:"instance,final"`
+	FinishedAt time.Time `json:"finishedAt"`
+	Name       string    `json:"name" doc:"The archive's file name."`
+	SizeBytes  int64     `json:"sizeBytes" doc:"Of the whole archive."`
+}
+
+// AppDatabaseArchives lists them, the newest first.
+type AppDatabaseArchives struct {
+	Archives []AppDatabaseArchive `json:"archives" nullable:"false"`
+}
+
+// AppDatabaseRestore restores an app database from an archive. What is in the
+// database now is lost when it succeeds, and stays when it fails.
+type AppDatabaseRestore struct {
+	BackupID        uuid.UUID `json:"backupId" doc:"The id of an archive of listAppDatabaseBackups."`
+	ConfirmDatabase string    `json:"confirmDatabase" doc:"The database's name (app_<name>), typed to confirm."`
+}
+
+// AppDatabaseStartEmpty gives up the content of a missing database.
+type AppDatabaseStartEmpty struct {
 	ConfirmDatabase string `json:"confirmDatabase" doc:"The database's name (app_<name>), typed to confirm."`
 }

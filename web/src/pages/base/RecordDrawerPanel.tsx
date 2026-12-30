@@ -7,6 +7,7 @@ import type {
   LinkRecordPage,
 } from '@deskdb/grid'
 import { useRouter } from '@tanstack/react-router'
+import type { ComponentProps } from 'react'
 import { AttachmentField } from '../../components/AttachmentField'
 import { LinkField } from '../../components/LinkField'
 import { RecordComments } from '../../components/RecordComments'
@@ -17,6 +18,74 @@ import { useToast } from '../../components/Toast'
 import { describe as describeError } from '../../lib/api/errors'
 import type { AttachmentCellPath } from '../../lib/attachments'
 import { useGridLabels } from '../../lib/gridLabels'
+
+/**
+ * The editor of a field that the plain inputs cannot edit: attachments, links
+ * and references. Null for every other field. The drawer and the record block
+ * of a page use it.
+ */
+export function fieldEditor({
+  field,
+  value,
+  path,
+  labels,
+  canWrite,
+  save,
+  uploadAttachments,
+  refreshAttachments,
+  searchLinkRecords,
+  createLinkRecord,
+}: {
+  field: GridColumn
+  value: unknown
+  path: AttachmentCellPath
+  labels: ComponentProps<typeof LinkField>['labels']
+  canWrite: boolean
+  save: (edits: GridCellEdit[]) => Promise<void>
+  uploadAttachments: (path: AttachmentCellPath, files: File[]) => Promise<void>
+  refreshAttachments: (path: AttachmentCellPath) => Promise<void>
+  searchLinkRecords: (columnId: string, query: string) => Promise<LinkRecordPage>
+  createLinkRecord?: (columnId: string, text: string) => Promise<LinkRecord | null>
+}) {
+  const rowId = path.recordId
+  if (field.type === 'attachment') {
+    return (
+      <AttachmentField
+        name={field.name}
+        path={path}
+        value={value}
+        onUpload={(files) => uploadAttachments(path, files)}
+        onChanged={() => void refreshAttachments(path)}
+        readOnly={!canWrite}
+      />
+    )
+  }
+  // Without write access a link shows as text, like any read-only field.
+  if (field.type === 'link' && field.link && canWrite) {
+    return (
+      <LinkField
+        field={field}
+        recordId={rowId}
+        value={value}
+        labels={labels}
+        searchLinkRecords={searchLinkRecords}
+        createLinkRecord={createLinkRecord}
+        onSave={(ids) => save([{ rowId, columnId: field.id, value: ids }])}
+      />
+    )
+  }
+  // A reference names one record of another table.
+  if (field.type === 'reference' && canWrite) {
+    return (
+      <ReferenceField
+        field={field}
+        value={value}
+        onSave={(id) => save([{ rowId, columnId: field.id, value: id }])}
+      />
+    )
+  }
+  return null
+}
 
 /** The record open beside the table: its fields, comments and history, and paging to its neighbours. */
 export function RecordDrawerPanel({
@@ -124,47 +193,22 @@ export function RecordDrawerPanel({
           ? () => void openNext()
           : undefined
       }
-      renderField={({ field, value }) => {
-        if (!tableId || !recordId) return null
-        const path = { tableId, recordId, fieldId: field.id }
-        if (field.type === 'attachment') {
-          return (
-            <AttachmentField
-              name={field.name}
-              path={path}
-              value={value}
-              onUpload={(files) => uploadAttachments(path, files)}
-              onChanged={() => void refreshAttachments(path)}
-              readOnly={!canWrite}
-            />
-          )
-        }
-        // Without write access a link shows as text, like any read-only field.
-        if (field.type === 'link' && field.link && canWrite) {
-          return (
-            <LinkField
-              field={field}
-              recordId={recordId}
-              value={value}
-              labels={labels.link}
-              searchLinkRecords={searchLinkRecords}
-              createLinkRecord={createLinkRecord}
-              onSave={(ids) => save([{ rowId: recordId, columnId: field.id, value: ids }])}
-            />
-          )
-        }
-        // A reference names one record of another table.
-        if (field.type === 'reference' && canWrite) {
-          return (
-            <ReferenceField
-              field={field}
-              value={value}
-              onSave={(id) => save([{ rowId: recordId, columnId: field.id, value: id }])}
-            />
-          )
-        }
-        return null
-      }}
+      renderField={({ field, value }) =>
+        tableId && recordId
+          ? fieldEditor({
+              field,
+              value,
+              path: { tableId, recordId, fieldId: field.id },
+              labels: labels.link,
+              canWrite,
+              save,
+              uploadAttachments,
+              refreshAttachments,
+              searchLinkRecords,
+              createLinkRecord,
+            })
+          : null
+      }
       onSave={(columnId, value) =>
         recordId ? save([{ rowId: recordId, columnId, value }]) : Promise.resolve()
       }

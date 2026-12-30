@@ -57,7 +57,7 @@ type Variable struct {
 	Type    string          `json:"type" enum:"text,number,checkbox,date,dateRange,select,person,record"`
 	FieldID *uuid.UUID      `json:"fieldId,omitempty" ref:"field" of:"tableId" desc:"The select field whose options it takes. Needs tableId."`
 	TableID *uuid.UUID      `json:"tableId,omitempty" ref:"table" desc:"The table of a record variable, or of fieldId."`
-	Default json.RawMessage `json:"default,omitempty" desc:"The value when the page opens."`
+	Default json.RawMessage `json:"default,omitempty" of:"fieldId" desc:"The value when the page opens, in the form of its type: text, a number, true or false, a date such as 2026-01-31, a dateRange such as {\"from\": \"2026-01-01\", \"to\": \"2026-01-31\"}, option ids, or the id of a member or record. A person may also be \"me\", whoever looks."`
 }
 
 // The variables every page has.
@@ -115,6 +115,7 @@ const (
 	CodeOverlap          = "overlap"
 	CodeVarName          = "var_name"
 	CodeVarType          = "var_type"
+	CodeVarDefault       = "var_default"
 	CodeVarUndefined     = "var_undefined"
 	CodeUnknownTable     = "unknown_table"
 	CodeUnknownField     = "unknown_field"
@@ -122,6 +123,8 @@ const (
 	CodeUnknownAuto      = "unknown_automation"
 	CodeUnknownPage      = "unknown_page"
 	CodeFieldType        = "field_type"
+	CodeBadValue         = "bad_value"
+	CodeFieldRequired    = "field_required"
 	CodeFilter           = "filter"
 	CodeOperation        = "operation"
 	CodeInvalid          = "invalid"

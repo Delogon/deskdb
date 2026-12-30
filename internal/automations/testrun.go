@@ -106,6 +106,11 @@ func (s *Service) sampleData(ctx context.Context, actor auth.Actor, a stored, in
 		if a.Trigger.ViewID != nil {
 			data["viewId"] = a.Trigger.ViewID.String()
 		}
+	case TriggerButtonPressed:
+		data["pressedBy"] = actor.UserID.String()
+		if a.Trigger.PageID != nil {
+			data["page"], data["blockId"] = a.Trigger.PageID.String(), a.Trigger.BlockID
+		}
 	case TriggerSchedule:
 		data["scheduledAt"] = time.Now().UTC().Format(time.RFC3339)
 	case TriggerWebhookReceived:

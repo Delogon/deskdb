@@ -46,7 +46,7 @@ func requireCapability(next Handler) Handler {
 // toolVisible is the one rule for tools/list and tools/call: the grant covers
 // the tool's group and the tool says it is available.
 func toolVisible(ctx context.Context, env *Env, t *Tool) bool {
-	if !GroupAllowed(ctx, t.Group) {
+	if !t.allowed(ctx) {
 		return false
 	}
 	return t.Available == nil || t.Available(ctx, env)

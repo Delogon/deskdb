@@ -443,6 +443,7 @@ export const de: Messages = {
   historySourceImport: 'über einen Import',
   historySourceAutomation: 'über eine Automation',
   historySourceForm: 'über ein Formular',
+  historySourcePage: 'auf einer Seite',
   historyEmptyValue: 'leer',
   historyUnnamed: 'Unbenannter Datensatz',
   historyBefore: 'Vorher',
@@ -3028,25 +3029,27 @@ export const de: Messages = {
   // PC04
 
   // PC06
+  pgAccessButton: 'Postgres-Zugriff',
+  adminSectionAppDatabases: 'App-Datenbanken',
 
   // PC07
+  healthAdminAppDatabases: 'App-Datenbanken',
+  healthColDatabase: 'Datenbank',
+  healthColLimit: 'Limit',
+  healthColSizeGrowth: 'Zuwachs pro Tag',
+  healthNoLimit: 'Keins',
 
   // M8-P03
-  pageNotAvailable: 'Für Sie nicht verfügbar',
-  pageGone: 'Diese Seite gibt es nicht oder sie ist für Sie nicht verfügbar.',
-  pageToBase: 'Zurück zur Base',
-  pageEmpty: 'Diese Seite hat noch keine Blöcke.',
-  pageBlockBroken: 'Dieser Block konnte nicht angezeigt werden.',
-  pageBlockUnknown: 'Diese Art von Block gibt es in dieser Version nicht.',
-  pageBlockTimeout: 'Das Laden dieses Blocks hat zu lange gedauert.',
-  pageBlockRetry: 'Erneut versuchen',
-  pageDrift: 'Dieser Block braucht Aufmerksamkeit',
-  pageBlockHeading: 'Überschrift',
-  pageBlockText: 'Text',
-  pageBlockLinks: 'Links',
-  pageBlockGeneric: 'Block',
-
   // M8-P04
+  automationTriggerButton: 'Eine Schaltfläche auf einer Seite wird gedrückt',
+  automationButtonTable: 'Tabelle des übergebenen Datensatzes',
+  automationButtonNoRecord: 'Kein Datensatz',
+  automationButtonHint:
+    'Wählen Sie diese Automatisierung in einem Schaltflächen-Block einer Seite aus. Mit einer Tabelle übergibt die Schaltfläche den ausgewählten Datensatz.',
+  automationRefPressedBy: 'Auslöser: wer gedrückt hat',
+  automationRefPage: 'Auslöser: Seiten-ID',
+  automationPressedBy: 'gedrückt von {name}',
+  automationPressedByUnknown: 'jemandem, der nicht mehr dabei ist',
 
   // M8-P06
 

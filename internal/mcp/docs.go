@@ -21,11 +21,11 @@ func markdownOf(list []Tool) string {
 	b.WriteString("| Tool | Group | Hints |\n|---|---|---|\n")
 	tools := sorted(list)
 	for _, t := range tools {
-		fmt.Fprintf(&b, "| [`%s`](#%s) | %s | %s |\n", t.Name, t.Name, t.Group, hintsText(t.Hints))
+		fmt.Fprintf(&b, "| [`%s`](#%s) | %s | %s |\n", t.Name, t.Name, groupsText(t, ""), hintsText(t.Hints))
 	}
 	for _, t := range tools {
 		fmt.Fprintf(&b, "\n## %s\n\n**%s.** %s\n\n", t.Name, t.Title, t.Description)
-		fmt.Fprintf(&b, "Group: `%s`. Hints: %s.\n\n", t.Group, hintsText(t.Hints))
+		fmt.Fprintf(&b, "Group: %s. Hints: %s.\n\n", groupsText(t, "`"), hintsText(t.Hints))
 		schema := toolschema.Of(t.Input)
 		props, _ := schema["properties"].(map[string]any)
 		if len(props) == 0 {
@@ -47,6 +47,15 @@ func markdownOf(list []Tool) string {
 		}
 	}
 	return b.String()
+}
+
+// groupsText names the groups that allow a tool, each between quote.
+func groupsText(t Tool, quote string) string {
+	text := quote + string(t.Group) + quote
+	for _, g := range t.Also {
+		text += " or " + quote + string(g) + quote
+	}
+	return text
 }
 
 func hintsText(h Hints) string {

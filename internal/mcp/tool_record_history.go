@@ -33,7 +33,7 @@ func recordHistoryTool() Tool {
 		Name:  "deskdb_record_history",
 		Title: "History of a record",
 		Description: "Shows who changed one record, when, and how: newest first, each entry with the fields it changed (from and " +
-			"to), the person, and what the change came through (web, api, import, automation, form or mcp). Use it to " +
+			"to), the person, and what the change came through (web, api, import, automation, form, mcp or page). Use it to " +
 			"answer 'who changed this' or 'what was it before'. Only fields you may see appear. It does not search across " +
 			"records; to find records first use deskdb_query_records.",
 		Group: GroupRead,

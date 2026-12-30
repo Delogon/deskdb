@@ -29,13 +29,15 @@ var postgresSettings = map[Profile][]PostgresSetting{
 		{"work_mem", "2MB"},
 		{"maintenance_work_mem", "16MB"},
 		{"effective_cache_size", "256MB"},
-		{"max_connections", "20"},
+		// Most slots are for the logins of other programs (docs/POSTGRES.md). A
+		// slot nobody uses costs a few kilobytes.
+		{"max_connections", "60"},
 		// The lock table holds max_locks_per_transaction x max_connections
 		// slots. A restore runs in one transaction and locks every table,
 		// index and partition it makes: up to about 1,700 for a time series
 		// with years of partitions (docs/SCALE.md), more than the 1,280 slots
-		// of the default 64. A slot costs a few hundred bytes of shared memory.
-		{"max_locks_per_transaction", "256"},
+		// of 20 connections with the default 64. A slot costs a few hundred bytes of shared memory.
+		{"max_locks_per_transaction", "128"},
 		{"max_wal_size", "256MB"},
 		{"min_wal_size", "64MB"},
 		{"wal_buffers", "1MB"},
@@ -55,7 +57,7 @@ var postgresSettings = map[Profile][]PostgresSetting{
 		{"work_mem", "4MB"},
 		{"maintenance_work_mem", "64MB"},
 		{"effective_cache_size", "1GB"},
-		{"max_connections", "40"},
+		{"max_connections", "80"},
 		{"max_locks_per_transaction", "128"}, // as on pi: room for a restore
 		{"max_wal_size", "1GB"},
 		{"min_wal_size", "128MB"},
@@ -151,6 +153,12 @@ func PostgresMaxConnections(p Profile) int {
 // wants available for migrations, `deskdb` subcommands, backups and an
 // administrator's psql.
 const ConnectionHeadroom = 5
+
+// MaintainPoolSize is the owner pool of `deskdb maintain`: five job workers,
+// the queue's own polling, the server lock's connection, and up to three more
+// connections of a job on a PostgreSQL login or an app database, whose first
+// ones hold locks. Connections are opened when they are needed.
+const MaintainPoolSize = 16
 
 // PostgresConf renders the settings as a postgresql.conf snippet.
 func PostgresConf(p Profile, walCompression string) string {

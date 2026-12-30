@@ -8,7 +8,7 @@ import { type AdminSection, adminSections } from './registry'
 const groups = [
   ['adminGroupOverview', ['scorecard', 'alerts']],
   ['adminGroupPeople', ['users', 'workspaces', 'registration', 'quotas', 'security']],
-  ['adminGroupData', ['backups', 'encryption', 'storage', 'disk', 'table-health']],
+  ['adminGroupData', ['backups', 'app-databases', 'encryption', 'storage', 'disk', 'table-health']],
   ['adminGroupAi', ['agents', 'ai']],
 ] as const
 const known = new Set<string>(groups.flatMap(([, ids]) => ids))
@@ -62,7 +62,7 @@ export function AdminPage({ sectionId }: { sectionId?: string }) {
           </h1>
           <div className="flex gap-3 overflow-x-auto md:flex-col md:gap-4">
             {groupedSections().map((g) => (
-              <fieldset key={g.label} className="m-0 min-w-0 border-0 p-0">
+              <fieldset key={g.label} className="m-0 shrink-0 border-0 p-0 md:min-w-0 md:shrink">
                 <legend className="mb-1 hidden px-2 text-[11px] font-semibold tracking-wide text-[var(--db-text-muted)] uppercase md:block">
                   {t[g.label]}
                 </legend>

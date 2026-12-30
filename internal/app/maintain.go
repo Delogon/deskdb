@@ -37,9 +37,10 @@ const (
 	ProcessMaintain
 )
 
-// maintainWorkers is how many jobs `deskdb maintain` runs at once. The drill
-// and the reindex are long; the rest is short.
-const maintainWorkers = 2
+// maintainWorkers is how many jobs `deskdb maintain` runs at once. The drill,
+// the reindex, and the last backup and the restore of an app database are
+// long and run one of a kind; the rest is short and must not wait for them.
+const maintainWorkers = 5
 
 // MaintenanceKinds are the job kinds that need the owner role: the collation
 // reindex (REINDEX needs the table owner), the restore drill (CREATE
@@ -67,6 +68,7 @@ func MaintenanceKinds() []string {
 		pgconn.KindAppDB,
 
 		// PC05
+		pgconn.KindDumpLogin, pgconn.KindFinalBackup, pgconn.KindRestore,
 	}
 }
 

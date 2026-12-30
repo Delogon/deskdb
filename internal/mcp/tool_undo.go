@@ -32,8 +32,10 @@ func undoTool() Tool {
 			"change as one new change: records go back to what they were before. If someone changed a record since, that is a " +
 			"conflict: by default nothing is undone and the conflicts are listed; with partial true the other records are " +
 			"undone. Only changes made with this same token can be undone, and not twice. Undoing a create moves the records it made " +
-			"to the trash, also for a token that may not delete otherwise. Undoing an undo applies the change again.",
+			"to the trash, also for a token that may not delete otherwise. Undoing an undo applies the change again. " +
+			"Changes to pages are undone the same way; changes to tables and fields are not in the list.",
 		Group:  GroupRecords,
+		Also:   []Group{GroupSchema}, // changes to pages
 		Denied: readOnlyTokenMessage,
 	}, undo)
 }

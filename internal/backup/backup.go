@@ -60,6 +60,9 @@ type Engine struct {
 	// embedding fields on them can be marked paused (schema is the base's).
 	VectorAvailable     func(ctx context.Context) bool
 	OnSideTablesSkipped func(ctx context.Context, tx pgx.Tx, schema string, tables []string) error
+	// Apps gives an instance backup the app databases (PC05), and a restore the
+	// databases to put them in. nil: they are left out.
+	Apps Apps
 	// OnReplace runs before a restore over a base drops the base's schema, in
 	// the restore's transaction (PC03: the views of its read connections).
 	OnReplace func(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) error
@@ -363,8 +366,15 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 				tables = append(tables, t)
 			}
 		}
-	} else if schemas, err = instanceSchemas(ctx, tx, &m); err != nil {
-		return nil, err
+	} else {
+		if schemas, err = instanceSchemas(ctx, tx, &m); err != nil {
+			return nil, err
+		}
+		if e.Apps != nil {
+			if m.AppDatabases, err = e.Apps.AppDatabases(ctx); err != nil {
+				return nil, fmt.Errorf("backup: list the app databases: %w", err)
+			}
+		}
 	}
 	m.Schemas = schemas
 	m.Tables = tables
@@ -466,6 +476,11 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("backup: end snapshot: %w", err)
+	}
+
+	// Each app database has a snapshot of its own, after the one above is over.
+	if trailer.AppDatabases, err = e.dumpApps(ctx, aw, tools, m.AppDatabases); err != nil {
+		return nil, err
 	}
 
 	switch {

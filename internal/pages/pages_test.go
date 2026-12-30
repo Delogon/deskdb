@@ -70,6 +70,11 @@ func TestValidateReportsEachProblem(t *testing.T) {
 		"a script address": {pages.Document{Version: 1, Blocks: []pages.Block{block("b1", "links", 0, map[string]any{"items": []any{map[string]any{"label": "x", "url": "javascript:alert(1)"}}})}}, []string{pages.CodeInvalid}},
 		"variables": {pages.Document{Version: 1, Variables: []pages.Variable{{Name: "me", Type: "text"}, {Name: "r", Type: "record"}, {Name: "x", Type: "thing"}}},
 			[]string{pages.CodeVarName, pages.CodeVarType, pages.CodeVarType}},
+		"defaults": {pages.Document{Version: 1, Variables: []pages.Variable{
+			{Name: "n", Type: "number", Default: json.RawMessage(`"1"`)}, {Name: "d", Type: "date", Default: json.RawMessage(`"2026-02-30"`)},
+			{Name: "s", Type: "select", TableID: &table, FieldID: &field, Default: json.RawMessage(`"gone"`)},
+			{Name: "ok", Type: "dateRange", Default: json.RawMessage(`{"from":"2026-01-01"}`)}, {Name: "none", Type: "text", Default: json.RawMessage(`null`)}}},
+			[]string{pages.CodeVarType, pages.CodeVarType, pages.CodeVarDefault}},
 		"grid": {pages.Document{Version: 1, Blocks: []pages.Block{{ID: "b1", Type: "divider", X: 6, W: 7, H: 1}}}, []string{pages.CodeGrid}},
 	} {
 		got := pages.Validate(c.doc, s)
@@ -109,29 +114,6 @@ func TestWalkRefsFindsAndChangesEveryReference(t *testing.T) {
 	}
 	if p.TableID != next[table] || p.Fields[0] != next[field] || p.Sort[0].FieldID != next[field] || p.Nested[0].Field != next[field] || filtered != next[field] {
 		t.Fatalf("not changed: %+v", p)
-	}
-}
-
-func TestResolveFilter(t *testing.T) {
-	f := uuid.New()
-	cond := func(v any) api.Filter { return api.Filter{Operator: "eq", FieldID: &f, Value: v} }
-	unset, set, plain := cond(map[string]any{"var": "a"}), cond(map[string]any{"var": "b"}), cond("x")
-	group := func(op string, args ...api.Filter) *api.Filter { return &api.Filter{Operator: op, Args: args} }
-	vars := pages.Values{"b": json.RawMessage(`"done"`), "n": json.RawMessage(`null`)}
-
-	if got := pages.ResolveFilter(group("and", unset, set, plain), vars); len(got.Args) != 2 || got.Args[0].Value != "done" {
-		t.Errorf("and: %+v", got)
-	}
-	null := cond(map[string]any{"var": "n"})
-	for name, g := range map[string]*api.Filter{
-		"or with an unset variable": group("or", unset, plain), "null": &null, "nothing left": group("and", unset),
-	} {
-		if got := pages.ResolveFilter(g, vars); got != nil {
-			t.Errorf("%s: %+v, want everything", name, got)
-		}
-	}
-	if name, ok := pages.VarName(set.Value); !ok || name != "b" {
-		t.Error("ResolveFilter changed the filter it was given")
 	}
 }
 

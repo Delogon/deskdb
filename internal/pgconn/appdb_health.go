@@ -120,7 +120,7 @@ func (a *AppDatabases) Maintain(ctx context.Context) error {
 	if err := m.ready(ctx); err != nil {
 		return err
 	}
-	errs := []error{a.expire(ctx)}
+	errs := []error{m.sweepCopies(ctx), a.expire(ctx)}
 
 	var st diskState
 	if _, err := settings.ReadState(ctx, m.pool, diskStateKey, &st); err != nil {
@@ -137,7 +137,7 @@ func (a *AppDatabases) Maintain(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
-	errs = append(errs, a.alert(ctx))
+	errs = append(errs, a.noteSizes(ctx), a.alert(ctx)) // PC07: noteSizes
 	return errors.Join(errs...)
 }
 
@@ -161,7 +161,7 @@ func (a *AppDatabases) expire(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			return a.drop(ctx, tx, id, login, slug, nil)
+			return a.drop(ctx, tx, id, login, slug, nil, false)
 		})
 		if err != nil {
 			errs = append(errs, fmt.Errorf("pgconn: drop an app database that is due: %w", err))
@@ -172,14 +172,14 @@ func (a *AppDatabases) expire(ctx context.Context) error {
 
 // drop marks an app database for removal and records it. actor is nil when
 // its seven days are over.
-func (a *AppDatabases) drop(ctx context.Context, tx pgx.Tx, id, login uuid.UUID, slug string, actor *uuid.UUID) error {
+func (a *AppDatabases) drop(ctx context.Context, tx pgx.Tx, id, login uuid.UUID, slug string, actor *uuid.UUID, noBackup bool) error {
 	if err := a.s.Logins.Drop(ctx, tx, login); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE deskdb.app_databases SET state = 'dropping' WHERE id = $1`, id); err != nil {
 		return fmt.Errorf("pgconn: drop the app database: %w", err)
 	}
-	return recordApp(ctx, tx, audit.AppDatabaseDrop, actor, id, slug, nil)
+	return recordApp(ctx, tx, audit.AppDatabaseDrop, actor, id, slug, map[string]any{"finalBackup": a.backups != nil && !noBackup})
 }
 
 func recordApp(ctx context.Context, tx pgx.Tx, action audit.Action, actor *uuid.UUID, id uuid.UUID, slug string, details map[string]any) error {
@@ -217,6 +217,9 @@ func (a *AppDatabases) measure(ctx context.Context, id uuid.UUID, diskLow bool) 
 		have, err := databaseOwner(ctx, m.pool, l.Database)
 		if err != nil || have != l.Role {
 			return err // not made yet, or gone: the check says so
+		}
+		if err := m.reopen(ctx, l); err != nil {
+			return err
 		}
 		var limit *int64
 		var was string

@@ -5,6 +5,7 @@ import { Component, type CSSProperties, type ReactNode, Suspense } from 'react'
 import { Button } from '../../components/ui'
 import type { BlockResult, PageBlock, PageProblem } from '../../lib/api/pages'
 import { useI18n } from '../../lib/i18n'
+import { usePageText } from '../../locales/pages'
 import { blockComponent, forgetBlockComponent } from './blocks/registry'
 import type { VariableValues } from './blocks/types'
 
@@ -13,13 +14,13 @@ const ROW = 48
 const GAP = 12
 
 function Notice({ children, onRetry }: { children: ReactNode; onRetry?: () => void }) {
-  const { t } = useI18n()
+  const text = usePageText()
   return (
     <div className="flex min-h-[var(--height)] flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--db-border)] px-3 py-1 text-center text-sm text-[var(--db-text-muted)]">
       <p>{children}</p>
       {onRetry ? (
         <Button variant="quiet" onClick={onRetry}>
-          {t.pageBlockRetry}
+          {text.pageBlockRetry}
         </Button>
       ) : null}
     </div>
@@ -70,6 +71,7 @@ export function BlockHost({
   problems,
 }: BlockHostProps) {
   const { t } = useI18n()
+  const text = usePageText()
   const Block = blockComponent(block.type)
   const retry = () => refresh([block.id])
   const loading = <Notice>{t.loading}</Notice>
@@ -79,19 +81,19 @@ export function BlockHost({
     // Says nothing about what the block would have shown.
     body =
       result.code === 'not_available' ? (
-        <Notice>{t.pageNotAvailable}</Notice>
+        <Notice>{text.pageNotAvailable}</Notice>
       ) : (
         <Notice onRetry={retry}>
-          {result.code === 'timeout' ? t.pageBlockTimeout : t.pageBlockBroken}
+          {result.code === 'timeout' ? text.pageBlockTimeout : text.pageBlockBroken}
         </Notice>
       )
   } else if (!Block) {
-    body = <Notice>{t.pageBlockUnknown}</Notice>
+    body = <Notice>{text.pageBlockUnknown}</Notice>
   } else {
     body = (
       <BlockBoundary
         onRetry={() => forgetBlockComponent(block.type)}
-        fallback={(again) => <Notice onRetry={again}>{t.pageBlockBroken}</Notice>}
+        fallback={(again) => <Notice onRetry={again}>{text.pageBlockBroken}</Notice>}
       >
         <Suspense fallback={loading}>
           <Block
@@ -102,7 +104,7 @@ export function BlockHost({
             setVariable={setVariable}
             refresh={retry}
             canEdit={canEdit}
-            pending={dataFailed ? <Notice onRetry={retry}>{t.pageBlockBroken}</Notice> : loading}
+            pending={dataFailed ? <Notice onRetry={retry}>{text.pageBlockBroken}</Notice> : loading}
           />
         </Suspense>
       </BlockBoundary>
@@ -128,7 +130,7 @@ export function BlockHost({
             className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--db-warning)]"
           />
           <div className="min-w-0 break-words">
-            <p className="font-semibold">{t.pageDrift}</p>
+            <p className="font-semibold">{text.pageDrift}</p>
             <ul>
               {problems.map((problem) => (
                 <li key={`${problem.path}:${problem.code}:${problem.message}`}>

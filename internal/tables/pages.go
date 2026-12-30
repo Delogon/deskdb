@@ -2,6 +2,7 @@ package tables
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -42,4 +43,24 @@ func (s *Service) SetPages(p Pages) { s.pages = p }
 // is refused, as for every change to the structure of a base.
 func (s *Service) AuthorizeBase(ctx context.Context, q db.Querier, actor auth.Actor, workspaceID, baseID uuid.UUID, action authz.Action, whole bool) (*Access, error) {
 	return s.authorizeBase(ctx, q, actor, workspaceID, baseID, action, whole)
+}
+
+// SchemaMark returns the live tables of a base, and a mark that changes with
+// every change to the base's tables and fields. Somebody who reads several
+// tables one after the other compares marks to learn whether an Access that
+// was resolved before still covers every field: a field added since, or one
+// that became a formula, is not in it.
+func (s *Service) SchemaMark(ctx context.Context, q db.Querier, baseID uuid.UUID) (tableIDs []uuid.UUID, mark string, err error) {
+	err = q.QueryRow(ctx, `
+		WITH t AS (SELECT id, xmin FROM deskdb.tables WHERE base_id = $1 AND deleted_at IS NULL)
+		SELECT coalesce((SELECT array_agg(id) FROM t), '{}'), md5(coalesce((
+			SELECT string_agg(m, ',' ORDER BY m) FROM (
+				SELECT id::text || xmin::text AS m FROM t
+				UNION ALL
+				SELECT f.id::text || f.xmin::text FROM deskdb.fields f JOIN t ON t.id = f.table_id
+			) all_rows), ''))`, baseID).Scan(&tableIDs, &mark)
+	if err != nil {
+		return nil, "", fmt.Errorf("tables: read the state of the schema: %w", err)
+	}
+	return tableIDs, mark, nil
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/pgconn/hba"
@@ -44,27 +45,37 @@ var appTimeouts = [][2]string{
 	{"idle_in_transaction_session_timeout", "5min"},
 }
 
-// FinalBackup is the database that is about to be dropped.
-type FinalBackup struct {
-	LoginID  uuid.UUID
-	Database string
-	Role     string
+// AppBackups stores and reads the archives of app databases
+// (backupops.AppArchives). The methods that write run in maintain.
+type AppBackups interface {
+	// FinalBackup stores an archive of one database that is about to be
+	// dropped. An error keeps the database, and it is tried again.
+	FinalBackup(ctx context.Context, database string) error
+	// AppArchives lists the archives that hold the database and are still
+	// stored, the newest first.
+	AppArchives(ctx context.Context, database string) ([]api.AppDatabaseArchive, error)
+	// RestoreApp puts the database of an archive in the place of the one on
+	// the server.
+	RestoreApp(ctx context.Context, archive uuid.UUID, database string) error
 }
-
-// FinalBackupFunc backs up an app database before it is dropped. It runs in
-// maintain, with the pool of the owner role; AsLogin gives a connection that
-// may read the database. The sessions of the database's login have ended. An
-// error keeps the database, and the drop is tried again, so it must be
-// idempotent.
-type FinalBackupFunc func(ctx context.Context, owner *pgxpool.Pool, l Login, d FinalBackup) error
 
 // AppDatabases is the app databases of an instance, in both processes.
 type AppDatabases struct {
-	s      *Service
-	log    *slog.Logger
-	job    jobs.Kind[struct{}]
-	hba    *hba.File // nil without DESKDB_PGCONN_HBA_FILE
-	backup FinalBackupFunc
+	s   *Service
+	log *slog.Logger
+	job jobs.Kind[struct{}]
+	hba *hba.File // nil without DESKDB_PGCONN_HBA_FILE
+
+	// PC05 (appdb_backup.go)
+	backups  AppBackups
+	apps     *Apps
+	final    jobs.Kind[applyArgs]
+	restored jobs.Kind[restoreArgs]
+
+	// PortPublished and CAFile say what the install set up for the network
+	// endpoint (DESKDB_POSTGRES_PORT, DESKDB_POSTGRES_CA_FILE).
+	PortPublished bool
+	CAFile        string
 
 	// hbaLoaded is the include file that this process last had PostgreSQL
 	// load, so that the check does not reload every five minutes.
@@ -91,13 +102,10 @@ func NewAppDatabases(s *Service, queue *jobs.Queue, hbaFile string) (*AppDatabas
 	if err := a.job.Every(appSchedule, appSpec, struct{}{}); err != nil {
 		return nil, err
 	}
+	a.registerBackups(queue)
 	s.RegisterProvisioner(KindApp, a)
 	return a, nil
 }
-
-// SetFinalBackup sets what backs up a database before it is dropped. Until
-// it is set, nothing is backed up. Call it before the queue starts.
-func (a *AppDatabases) SetFinalBackup(fn FinalBackupFunc) { a.backup = fn }
 
 // Start queues a run now, for the start of the maintenance process.
 func (a *AppDatabases) Start(ctx context.Context) error {
@@ -128,6 +136,14 @@ func (a *AppDatabases) Provision(ctx context.Context, owner *pgxpool.Pool, l Log
 	}
 	if have != "" && have != l.Role {
 		return jobs.Permanent(fmt.Errorf("pgconn: there is a database %s already, which the login does not own", l.Database))
+	}
+	if have == "" {
+		// Never an empty one in the place of one with data.
+		if missing, err := missingDatabase(ctx, owner, l.ID); err != nil {
+			return err
+		} else if missing {
+			return jobs.Permanent(fmt.Errorf("pgconn: the database %s was made before and is not on the server; restore it from a backup, or start with an empty one", l.Database))
+		}
 	}
 	d, role := sqlbuilder.Ident(l.Database), sqlbuilder.Ident(l.Role)
 	err = AsLogin(ctx, owner, l, func(ctx context.Context, conn *pgx.Conn) error {
@@ -165,12 +181,15 @@ func (a *AppDatabases) Provision(ctx context.Context, owner *pgxpool.Pool, l Log
 	if err != nil {
 		return err
 	}
+	if _, err := owner.Exec(ctx, `UPDATE deskdb.app_databases SET provisioned_at = COALESCE(provisioned_at, now()) WHERE login_id = $1`, l.ID); err != nil {
+		return fmt.Errorf("pgconn: record the database: %w", err)
+	}
 	// The line of pg_hba.conf that lets the program in.
 	return a.syncHBA(ctx, owner, false)
 }
 
 // Deprovision implements Provisioner: it takes the line out of pg_hba.conf,
-// backs the database up and drops it. A database that the login does not own
+// has the database backed up and drops it. A database that the login does not own
 // is left alone.
 func (a *AppDatabases) Deprovision(ctx context.Context, owner *pgxpool.Pool, l Login) error {
 	if err := a.syncHBA(ctx, owner, false); err != nil {
@@ -181,10 +200,14 @@ func (a *AppDatabases) Deprovision(ctx context.Context, owner *pgxpool.Pool, l L
 	if err != nil || have != l.Role {
 		return err
 	}
-	if a.backup != nil {
-		if err := a.backup(ctx, owner, l, FinalBackup{LoginID: l.ID, Database: l.Database, Role: l.Role}); err != nil {
-			return fmt.Errorf("pgconn: back up the database before dropping it: %w", err)
-		}
+	if waits, err := a.awaitBackup(ctx, l); err != nil {
+		return err
+	} else if waits {
+		return errAwaitsBackup
+	}
+	// A backup that is at work in it ends: nobody else may end its session.
+	if err := a.s.Manager.withConn(ctx, func(conn *pgx.Conn) error { return a.s.Manager.endTempSessions(ctx, conn, l.Database) }); err != nil {
+		return err
 	}
 	return AsLogin(ctx, owner, l, func(ctx context.Context, conn *pgx.Conn) error {
 		if _, err := conn.Exec(ctx, "DROP DATABASE "+sqlbuilder.Ident(l.Database)+" WITH (FORCE)"); err != nil {

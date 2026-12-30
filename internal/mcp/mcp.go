@@ -64,7 +64,10 @@ type Tool struct {
 	// it returns and what to try when it fails.
 	Description string
 	Group       Group
-	Hints       Hints
+	// Also lists other groups that allow the tool as well as Group does. The
+	// service layer decides what a call may touch.
+	Also  []Group
+	Hints Hints
 	// Input is a value of the Go struct the arguments decode into. The tool's
 	// JSON Schema is derived from it.
 	Input any
@@ -85,6 +88,7 @@ type Spec struct {
 	Title       string
 	Description string
 	Group       Group
+	Also        []Group
 	Hints       Hints
 	Available   func(ctx context.Context, env *Env) bool
 	Denied      string
@@ -97,7 +101,7 @@ func NewTool[In any](spec Spec, call func(ctx context.Context, env *Env, in In) 
 	var zero In
 	return Tool{
 		Name: spec.Name, Title: spec.Title, Description: spec.Description,
-		Group: spec.Group, Hints: spec.Hints, Available: spec.Available, Denied: spec.Denied, Input: zero,
+		Group: spec.Group, Also: spec.Also, Hints: spec.Hints, Available: spec.Available, Denied: spec.Denied, Input: zero,
 		call: func(ctx context.Context, env *Env, raw json.RawMessage) (Result, error) {
 			var in In
 			if err := decodeArguments(raw, &in); err != nil {

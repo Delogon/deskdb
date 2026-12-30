@@ -105,6 +105,10 @@ func (m *Manager) Check(ctx context.Context) (Report, error) {
 		ON CONFLICT (id) DO UPDATE SET manager_role = EXCLUDED.manager_role, checked_at = EXCLUDED.checked_at`); err != nil {
 		return rep, fmt.Errorf("pgconn: record the check: %w", err)
 	}
+	if err := m.noteHBA(ctx); err != nil { // PC07
+		// Only the scorecard reads it; the check of the logins goes on.
+		m.log.Warn("pgconn: could not note the rules of pg_hba.conf", "err", err)
+	}
 	if !st.Superuser && !st.CreateRole {
 		var n int
 		if err := m.pool.QueryRow(ctx, `SELECT count(*) FROM deskdb.pg_logins`).Scan(&n); err != nil {
@@ -373,13 +377,15 @@ func inspect(ctx context.Context, q db.Querier, l Login, r *role) ([]Finding, er
 		{"member_of", "%s is a member of %s", `
 			SELECT g.rolname::text FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid WHERE m.member = $1 ORDER BY 1`, []any{r.oid}},
 		// PostgreSQL makes the role that creates another its administrator,
-		// without its privileges and without SET ROLE. That is expected.
+		// without its privileges and without SET ROLE. That is expected. So is
+		// the short-lived login of a backup or restore (appdb_copy.go).
 		{"members", "another role may act as or administer %s: %s", `
 			SELECT DISTINCT u.rolname::text FROM pg_auth_members m JOIN pg_roles u ON u.oid = m.member
 			WHERE m.roleid = $1 AND NOT u.rolsuper
 			  AND NOT (NOT m.inherit_option AND NOT m.set_option
 			           AND (u.rolname = current_user OR u.oid = (SELECT nspowner FROM pg_namespace WHERE nspname = 'deskdb')))
-			ORDER BY 1`, []any{r.oid}},
+			  AND NOT (u.rolname ~ $2 AND u.rolvaliduntil < now() + interval '14 hours' AND NOT m.admin_option)
+			ORDER BY 1`, []any{r.oid, tempPattern}},
 		{"owns", "%s owns %s", dependencies + `
 			SELECT what FROM deps WHERE deptype = 'o' AND NOT own_database AND NOT in_own_database ORDER BY 1`, []any{r.oid, schema, database}},
 		// What the owner of an app database grants there is that login's
@@ -435,10 +441,11 @@ func inspect(ctx context.Context, q db.Querier, l Login, r *role) ([]Finding, er
 
 // dependencies lists every object that names the role $1 as owner ('o') or in
 // its grants, in every database. $2 is the schema of a read login and $3 the
-// database of an app login; the other one is empty.
+// database of an app login, whose copies during a restore count as the same;
+// the other one is empty.
 const dependencies = `
 	WITH here AS (SELECT oid FROM pg_database WHERE datname = current_database()),
-	own_db AS (SELECT oid FROM pg_database WHERE datname = $3 AND datdba = $1::oid),
+	own_db AS (SELECT oid FROM pg_database WHERE (datname = $3 OR $3 <> '' AND datname ~ '` + copyPattern + `') AND datdba = $1::oid),
 	other_app AS (SELECT d.oid FROM pg_database d JOIN pg_roles o ON o.oid = d.datdba WHERE o.rolname ~ '^deskdb_a_' AND o.oid <> $1::oid),
 	deps AS (
 		SELECT s.deptype::text AS deptype,
@@ -506,6 +513,11 @@ func (m *Manager) hasJob(ctx context.Context, q db.Querier, id uuid.UUID) (bool,
 // alert raises the alert for the findings, or clears it after a complete
 // check that found nothing.
 func (m *Manager) alert(ctx context.Context, findings []Finding, complete bool) error {
+	if complete || len(findings) > 0 { // PC07: for the scorecard
+		if err := m.noteCheck(ctx, findings); err != nil {
+			return err
+		}
+	}
 	if m.alerts == nil {
 		return nil
 	}

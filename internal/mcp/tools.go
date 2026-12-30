@@ -21,5 +21,10 @@ func Registry() []Tool {
 		changeFieldsTool(),
 		traverseTool(),
 		// M8-P10: five page tools
+		listBlocksTool(),
+		getPageTool(),
+		createPageTool(),
+		updatePageTool(),
+		deletePageTool(),
 	}
 }

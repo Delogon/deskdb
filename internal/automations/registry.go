@@ -292,6 +292,9 @@ func (s *Service) validate(ctx context.Context, actor auth.Actor, a *stored, run
 	if a.Trigger.Type != TriggerWebhookReceived {
 		a.Trigger.RequireSignature = false
 	}
+	if a.Trigger.Type != TriggerButtonPressed {
+		a.Trigger.PageID, a.Trigger.BlockID = nil, ""
+	}
 	env.Trigger = a.Trigger
 	if a.Conditions != nil {
 		table, live := t.Record(a.Trigger)

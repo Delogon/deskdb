@@ -7,9 +7,16 @@ DeskDB runs on PostgreSQL, and other programs can use that server too. They sign
 
 This page describes the **endpoint**: how a program reaches PostgreSQL over the network, and which connections are accepted.
 
+## In the web app
+
+- **A base → Postgres access** (in the base's header, and under *Base actions*): your read connections, a new one, a new password, revoking, and what each one can see. A workspace owner sees every member's.
+- **Administration → App databases**: the app databases, and the card **Postgres endpoint** with the switch `pgconn.enabled` and the host name that connection strings show.
+
+A password is shown once, with the connection string, the CA certificate and examples for psql, `DATABASE_URL`, psycopg and node-postgres.
+
 ## App databases
 
-An app database is a database of its own on DeskDB's PostgreSQL, for a program that wants its own tables, migrations or ORM. An instance admin makes and drops them with the admin API under `/api/v1/admin/app-databases`. The setting `pgconn.enabled` must be on, and the [logins](INSTALL.md#roles-for-postgres-connections) must be available.
+An app database is a database of its own on DeskDB's PostgreSQL, for a program that wants its own tables, migrations or ORM. An instance admin makes and drops them under **Administration → App databases**, or with the API under `/api/v1/admin/app-databases`. The setting `pgconn.enabled` must be on, and the [logins](INSTALL.md#roles-for-postgres-connections) must be available.
 
 You give a name (`shop`: lower-case letters, digits and `_`), and if you like a note and a size limit. DeskDB makes the database `app_shop` and the role `deskdb_a_…` that owns it, and shows the password and the connection string once. `pgconn.appdb_max` says how many there may be.
 
@@ -26,7 +33,34 @@ The same happens to every app database when the [disk guard](OPERATIONS.md#disk-
 
 **Dropping** takes two steps. Switching a database off stops the login and ends its sessions. The database is kept for 7 days, and you can restore it. Then DeskDB drops it. You can also drop it at once; you type its name for that.
 
-**Backups.** App databases are not in DeskDB's backups. Back them up yourself. After a restore of DeskDB on another server, an app database does not exist there; setting a new password makes an empty one with the same name.
+**Backups.** Every backup of DeskDB holds the app databases too, and one is backed up a last time before it is dropped. You can restore one alone. [BACKUP.md](BACKUP.md#app-databases) describes it. After a restore of DeskDB on another server the databases are back with it; set a new password for each login.
+
+## How many connections
+
+Each login has a limit of sessions: 3 for a read connection and 10 for an app database by default. A member can have ten read connections for each base. All limits together must fit into what `max_connections` leaves after DeskDB's own needs: the pools of the server and of `deskdb maintain`, three more sessions (server lock, read-only SQL, the dump of a backup) and the connections PostgreSQL reserves for superusers. Replication connections have their own limit (`max_wal_senders`) and are not counted. Making a connection, switching one on again or raising a limit that does not fit is refused, and the message has the numbers. Switched-off connections do not count.
+
+The settings DeskDB suggests for the `pi` profile (`max_connections` 60) leave room for about 30 sessions, for example an app database and six read connections. For more, raise `max_connections`:
+
+- **All-in-one:** `-e AIO_POSTGRES_ARGS="-c max_connections=100"`.
+- **Compose:** add `-c max_connections=…` to the `command` of the `postgres` service.
+- **Your own server:** set it in `postgresql.conf` and restart PostgreSQL.
+
+## Monitoring
+
+Every five minutes `deskdb maintain` notes which logins have a session ("last seen"). A session shorter than that can be missed. It also measures the app databases; **Admin > Table health** lists them with size, limit and growth, never their contents.
+
+[Metrics](OPERATIONS.md#metrics): `deskdb_pg_connections_open` and `deskdb_app_database_bytes`.
+
+The setup scorecard has four rows:
+
+| Row | Fails or warns when |
+|---|---|
+| Postgres endpoint accepts only TLS 1.3 and SCRAM | `ssl` is off, `ssl_min_protocol_version` is not `TLSv1.3`, or a line of `pg_hba.conf` lets a login in without TLS or SCRAM. |
+| Outside logins have only their own rights | The check of the logins found more than the design. |
+| App databases are inside their size limits | One is above its limit, read-only, or was not measured lately. |
+| Unused Postgres connections | One was not seen for 90 days. |
+
+To check the lines of `pg_hba.conf`, `deskdb_owner` needs the right to read them. The all-in-one image and the compose init scripts grant it; [INSTALL.md](INSTALL.md#roles-for-postgres-connections) has the statements. Without it the row says "not checked". An existing compose install runs `40-deskdb-pgconn.sh` again, as [below](#what-deskdbs-owner-role-needs).
 
 ## The default: nothing is on the network
 
@@ -128,7 +162,7 @@ A restore over a base, and a restore of the whole instance, build the views agai
 
 ## The certificate
 
-A program should connect with `sslmode=verify-full`, which checks the certificate and the name. DeskDB makes its own certificate authority (CA), so give the program the CA certificate:
+A program should connect with `sslmode=verify-full`, which checks the certificate and the name. DeskDB makes its own certificate authority (CA), so give the program the CA certificate. The web app offers it for download where a password is shown and on the endpoint card (`GET /api/v1/postgres/ca`, for members of a workspace and admins). It reads the file that `DESKDB_POSTGRES_CA_FILE` names, which the compose overlay and the all-in-one image set; only the certificates in it are served. Without compose or the image you can also take it from the volume:
 
 ```sh
 docker compose -f deploy/compose.yml exec postgres cat /pgtls/ca.crt > deskdb-ca.crt
@@ -139,7 +173,7 @@ docker exec <container> cat /data/pgtls/ca.crt > deskdb-ca.crt   # all-in-one
 psql "host=db.example.org port=5432 dbname=app_shop user=deskdb_a_… sslmode=verify-full sslrootcert=deskdb-ca.crt"
 ```
 
-With your own certificate (all-in-one), use the CA that signed it.
+With your own certificate (all-in-one), use the CA that signed it. DeskDB offers no download then, unless you set `DESKDB_POSTGRES_CA_FILE` to that CA's file.
 
 ## The rules and the include file
 
@@ -199,6 +233,12 @@ DeskDB does not change the configuration of a server it did not set up. Do these
    hostssl app_shop deskdb_a_abcdefghij23 all scram-sha-256
    hostssl deskdb   /^deskdb_c_           all scram-sha-256
    host    all      all                   all reject
+   ```
+
+   Backups and restores of app databases sign in with short-lived logins, `deskdb_t_…`. Let them in from the addresses DeskDB connects from (here `192.0.2.10`), above the `reject` line:
+
+   ```
+   hostssl all      /^deskdb_t_           192.0.2.10/32 scram-sha-256
    ```
 
    Lines after `reject` never match, so put it last. On a server that others use, keep their lines above it too. A new app database needs a new line.

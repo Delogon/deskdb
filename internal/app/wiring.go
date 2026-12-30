@@ -80,8 +80,10 @@ func (a *App) routes(s *httpx.Server) {
 	a.Pages.Register(s)
 
 	// M8-P02
+	a.PageData.Register(s)
 
 	// M8-P04
+	a.Automations.RegisterPress(s)
 
 	// M8-P11
 

@@ -15,6 +15,8 @@ A base backup with all the WAL files after it is a **chain**. A restore can reac
 
 The dump backups stay. They are portable across PostgreSQL versions and machines, they restore one base, and the weekly restore drill tests them. PITR adds a small recovery point. It restores the whole cluster, on the same PostgreSQL major version only.
 
+PITR covers every database of the cluster, so [app databases](POSTGRES.md#app-databases) are in it without any setting, also one made after the last base backup. A restore brings back all of them, with their logins and passwords, as they were at that moment. It cannot bring back one alone. For that, use a dump ([BACKUP.md](BACKUP.md#app-databases)).
+
 ## Turning it on
 
 PITR runs when the app can see the spool (`DESKDB_PITR_SPOOL`). The shipped compose file and the all-in-one image set everything up.

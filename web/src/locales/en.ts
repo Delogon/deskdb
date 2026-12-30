@@ -437,6 +437,7 @@ export const en = {
   historySourceImport: 'via an import',
   historySourceAutomation: 'via an automation',
   historySourceForm: 'via a form',
+  historySourcePage: 'on a page',
   historyEmptyValue: 'empty',
   historyUnnamed: 'Unnamed record',
   historyBefore: 'Before',
@@ -2955,25 +2956,27 @@ export const en = {
   // PC04
 
   // PC06
+  pgAccessButton: 'Postgres access',
+  adminSectionAppDatabases: 'App databases',
 
   // PC07
+  healthAdminAppDatabases: 'App databases',
+  healthColDatabase: 'Database',
+  healthColLimit: 'Limit',
+  healthColSizeGrowth: 'Growth per day',
+  healthNoLimit: 'None',
 
   // M8-P03
-  pageNotAvailable: 'Not available to you',
-  pageGone: 'This page does not exist or is not available to you.',
-  pageToBase: 'Back to the base',
-  pageEmpty: 'This page has no blocks yet.',
-  pageBlockBroken: 'This block could not be shown.',
-  pageBlockUnknown: 'This kind of block is not available in this version.',
-  pageBlockTimeout: 'This block took too long to load.',
-  pageBlockRetry: 'Try again',
-  pageDrift: 'This block needs attention',
-  pageBlockHeading: 'Heading',
-  pageBlockText: 'Text',
-  pageBlockLinks: 'Links',
-  pageBlockGeneric: 'Block',
-
   // M8-P04
+  automationTriggerButton: 'A button on a page is pressed',
+  automationButtonTable: 'Table of the record it passes',
+  automationButtonNoRecord: 'No record',
+  automationButtonHint:
+    'Choose this automation in a button block of a page. With a table, the button passes the selected record.',
+  automationRefPressedBy: 'Trigger: who pressed',
+  automationRefPage: 'Trigger: page ID',
+  automationPressedBy: 'pressed by {name}',
+  automationPressedByUnknown: 'somebody who left',
 
   // M8-P06
 

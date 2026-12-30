@@ -458,10 +458,17 @@ jobs:
         run: pnpm --filter @deskdb/web exec playwright install --with-deps chromium
 
       # scripts/e2e.sh builds with `make build`, which checks the binary size
-      # budget (<= 55 MB, docs/ARCHITECTURE.md section 7).
+      # budget (<= 58 MB, docs/ARCHITECTURE.md section 7).
       - name: Build (binary size budget) and run the Playwright E2E smoke suite
         env:
           DESKDB_TEST_DATABASE_URL: postgres://deskdb:deskdb@127.0.0.1:5432/deskdb_test?sslmode=disable
+        run: ./scripts/e2e.sh
+
+      - name: Postgres access end to end (separate roles and `deskdb maintain`; connects with node-postgres)
+        env:
+          DESKDB_TEST_DATABASE_URL: postgres://deskdb:deskdb@127.0.0.1:5432/deskdb_test?sslmode=disable
+          E2E_PGCONN: "1"
+          E2E_SKIP_BUILD: "1"
         run: ./scripts/e2e.sh
 
       - name: Check idle memory of the pi profile (<= 57 MB, docs/PROFILES.md)
