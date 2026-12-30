@@ -451,6 +451,22 @@ func TestAMissingAppDatabaseIsNotMadeEmpty(t *testing.T) {
 	}
 }
 
+// A restore that finds the database switched off says so, so that nobody waits
+// for it.
+func TestARestoreThatCannotRunIsNotLeftQueued(t *testing.T) {
+	d := startAppDBs(t, nil)
+	d.manager.AppDatabases.SetBackups(&fakeAppBackups{})
+	x := d.create(api.AppDatabaseCreate{}).Database
+	d.post(x, "disable", nil)
+	d.exec(d.pool, `UPDATE deskdb.app_databases SET restore_state = 'queued', restore_at = now() WHERE id = $1`, x.ID)
+	if err := d.manager.AppDatabases.RestoreFrom(context.Background(), x.ID, uuid.New()); err == nil {
+		t.Fatal("the job was not skipped")
+	}
+	if got := d.one(x.ID); got.RestoreState != "failed" || got.RestoreError == "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
 // What a process that died in a restore left is cleared away.
 func TestLeftoversOfARestoreAreSwept(t *testing.T) {
 	d := startAppDBs(t, nil)

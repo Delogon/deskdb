@@ -57,6 +57,7 @@ export default defineConfig({
             { label: 'Admin guide', items: [{ autogenerate: { directory: 'admin' } }] },
             'reference/profiles',
             'reference/operations',
+            'reference/postgres',
             'reference/admin',
             'reference/backup',
             'reference/pitr',

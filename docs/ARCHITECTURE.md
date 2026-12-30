@@ -310,6 +310,21 @@ A table is a *large table* once its estimated records pass `storage.large_rows`.
 
 A write path does the same on the other side: it goes through `tables.authorize` with a write action, which also refuses a table with a write block (`tables.Service.CheckWritable`, migration 0088), or it calls `CheckWritable` itself.
 
+### 5.11 PostgreSQL roles
+
+| Role | Login | What it may do |
+|---|---|---|
+| `deskdb_owner` | yes | Owns DeskDB's database and the `deskdb` schema. May create databases and roles. Used by `deskdb maintain` and the commands that change the schema, never by `deskdb serve`. |
+| `deskdb_bases` | no | Owns every base schema. DDL on base tables runs as this role. |
+| `deskdb_app` | yes | The server. Reads and writes rows; member of `deskdb_bases`. |
+| `deskdb_sql` | yes | Read-only SQL for agents: the SQL views and nothing else ([SQL.md](SQL.md)). |
+| `deskdb_replication` | yes | `pg_basebackup` of point-in-time recovery ([PITR.md](PITR.md)). |
+| `deskdb_c_…` | yes | One read connection: the views of its own schema. |
+| `deskdb_a_…` | yes | Owns one app database. No access to DeskDB's database. |
+| `deskdb_t_…` | yes | One backup, restore or drill of one app database. Dropped afterwards. |
+
+The first three are described in [INSTALL.md](INSTALL.md#database-roles), the last three in [Roles for Postgres connections](INSTALL.md#roles-for-postgres-connections).
+
 ## 6. Security baseline
 
 Each item is a test or a CI check. They follow OWASP ASVS 5.0, the API Security Top 10 and the relevant OWASP Cheat Sheets.

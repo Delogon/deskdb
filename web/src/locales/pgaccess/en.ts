@@ -147,6 +147,36 @@ export const en = {
   restore: 'Restore',
   drop: 'Delete now',
   dropTitle: 'Delete {name} now',
+  restoreBackup: 'Restore from backup',
+  restoreBackupTitle: 'Restore {name} from a backup',
+  restoreBackupWarning:
+    'The database is replaced with its copy in the backup. What was written since then is lost, and open sessions end. If the restore fails, nothing changes.',
+  restoreBackupSubmit: 'Restore database',
+  restoreBackupPick: 'Backup',
+  restoreBackupNone: 'No stored backup holds {name}.',
+  archive_instance: 'Backup of DeskDB',
+  archive_final: 'Last backup before a deletion',
+  archiveSize: 'whole archive {size}',
+  restoreState_queued: 'A restore was asked for on {date} and waits to start.',
+  restoreState_running: 'Restoring from a backup since {date}.',
+  restoreState_done: 'Restored from a backup on {date}.',
+  restoreState_failed: 'The restore on {date} failed and changed nothing: {error}',
+  missing:
+    'This database is not on the server, for example after DeskDB was restored on another one. Restore it from a backup, or start with an empty one.',
+  missingDeleting:
+    'This database is not on the server. Press Restore to keep it, then restore it from a backup.',
+  startEmpty: 'Start empty',
+  startEmptyTitle: 'Start {name} empty',
+  startEmptyWarning:
+    'DeskDB makes a new, empty database with this name. What the old one held is not brought back, unless you restore a backup later.',
+  startEmptySubmit: 'Start with an empty database',
+  skipBackupHint:
+    'The database is deleted once its last backup is stored. If that backup keeps failing, you can delete without it.',
+  skipBackup: 'Delete without a last backup',
+  skipBackupTitle: 'Delete {name} without a last backup',
+  skipBackupWarning:
+    'No last backup is made. What no earlier backup holds is lost. This cannot be undone.',
+  skipBackupSubmit: 'Delete without backup',
   dropWarning: 'The database and everything in it is deleted. This cannot be undone.',
   dropType: 'Type {name} to confirm',
   dropSubmit: 'Delete database',

@@ -134,7 +134,7 @@ On PostgreSQL that you configure yourself, `pg_hba.conf` must let these logins i
 
 ### Restore one
 
-`POST /api/v1/admin/app-databases/{id}/restore-backup`, or on the command line, while DeskDB runs:
+In **Administration → App databases**, choose **Restore from backup** at the database, pick a backup and type the database's name. The row shows how far the restore is and why it failed. The API is `POST /api/v1/admin/app-databases/{id}/restore-backup`. On the command line, while DeskDB runs:
 
 ```sh
 deskdb restore --app-database shop deskdb-backup-….tar.gz.enc
@@ -149,13 +149,13 @@ The login keeps its password. Settings of the database (`ALTER DATABASE … SET`
 
 `deskdb restore` restores the app databases after DeskDB's own data, and replaces those of the same name. `--skip-app-databases` leaves them out. An app database made after the backup stays on the server, but DeskDB no longer knows it.
 
-On another server the databases come back with their content. Their logins are made again without a password, so set a new one for each. If an app database could not be restored, or was skipped, DeskDB shows it as missing. It then refuses a new password, so that no empty database appears in its place. Restore it, or say that you want to start with an empty one (`…/start-empty`).
+On another server the databases come back with their content. Their logins are made again without a password, so set a new one for each. If an app database could not be restored, or was skipped, DeskDB shows it as missing. It then refuses a new password, so that no empty database appears in its place. Restore it (**Restore from backup**), or say that you want to start with an empty one (**Start empty**, or `…/start-empty`). Then set the new password.
 
 A copy of DeskDB on the *same* server cannot restore the app databases: they belong to the first one.
 
 ### The last backup before a drop
 
-Before DeskDB drops an app database, it writes an archive of this database alone, `deskdb-backup-app-<name>-<UTC time>-<id>.tar.gz`, to the primary target and to every further target, and reads it back. Without a good archive on the primary target nothing is dropped, and DeskDB tries again: eight times over some hours, then again with the next check. The app database shows the error. To drop it without a last backup, send `skipBackup: true` with the drop.
+Before DeskDB drops an app database, it writes an archive of this database alone, `deskdb-backup-app-<name>-<UTC time>-<id>.tar.gz`, to the primary target and to every further target, and reads it back. Without a good archive on the primary target nothing is dropped, and DeskDB tries again: eight times over some hours, then again with the next check. The app database shows the error. To drop it without a last backup, choose **Delete without a last backup** at the database, which the page offers while the backup fails, or send `skipBackup: true` with the drop.
 
 This is a job of its own (`pgconn.final_backup`), so a large database does not hold up the work on other logins.
 

@@ -78,6 +78,11 @@ These need something that does not exist yet outside DeskDB. DeskDB says so in t
 - **Hybrid key exchange where the other side does not offer it.** The connection falls back to a classical group unless you turn on "require hybrid" for that destination; PostgreSQL outside the compose files offers none until `ssl_groups` names one, and the panel shows which of your other destinations negotiated a classical group.
 - **Protection against someone with the database owner role or a superuser.** The audit chain finds changes after the fact, with an anchor kept elsewhere; it does not prevent them.
 
+**Programs that connect to PostgreSQL** ([POSTGRES.md](../POSTGRES.md), off until an admin turns it on) are limited to their own views or database, but:
+
+- **The owner of an app database can fill it and use the server's CPU and memory.** PostgreSQL has no quota per database. The size limit is advisory: DeskDB measures every five minutes and makes a database that is far above its limit read-only, which its owner can undo for a session.
+- **A program that connects can read names in PostgreSQL's catalog:** schemas, tables, columns and the definitions of views, also of other bases. It reads no records of them ([details](../POSTGRES.md#what-a-read-connection-can-still-do)).
+
 The wording DeskDB stands behind is **hybrid post-quantum key exchange where the other side supports it, verified in the admin scorecard**. The full table is in [SECURITY.md](../SECURITY.md#post-quantum-status-and-policy).
 
 ## 4. Personal data

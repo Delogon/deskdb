@@ -171,13 +171,17 @@ func (a *AppDatabases) RestoreFrom(ctx context.Context, id, archive uuid.UUID) e
 	if err != nil {
 		return err
 	}
-	if a.backups == nil || r.State != "active" {
-		return jobs.Skip("the database cannot be restored now")
-	}
 	note := func(state, text string) error {
 		_, err := m.pool.Exec(context.WithoutCancel(ctx), `
 			UPDATE deskdb.app_databases SET restore_state = $2, restore_error = $3, restore_at = now() WHERE id = $1`, r.ID, state, safeText(text))
 		return err
+	}
+	if a.backups == nil || r.State != "active" {
+		// Said, so that it does not stay "queued" for ever.
+		if err := note("failed", "the database could not be restored in its state"); err != nil {
+			return err
+		}
+		return jobs.Skip("the database cannot be restored now")
 	}
 	if err := note("running", ""); err != nil {
 		return err
