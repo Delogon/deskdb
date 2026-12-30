@@ -34,9 +34,6 @@ interface ButtonData {
 type Props = BlockProps['button']
 type Action = Props['action']
 
-/** How the writes of a button reach the history. The source "page" goes here. */
-const fromPage = {}
-
 /** How long a run is watched before the button stops asking. */
 const POLL_MS = 1000
 const POLL_TIMES = 60
@@ -196,7 +193,6 @@ export default function ButtonBlock({
       case 'create_record':
         await unwrap(
           createRecords({
-            ...fromPage,
             path: { tableId },
             body: { records: [{ values: writtenValues(action, data, variables) }] },
           }),
@@ -205,7 +201,6 @@ export default function ButtonBlock({
       case 'update_record':
         await unwrap(
           updateRecords({
-            ...fromPage,
             path: { tableId },
             body: {
               records: [{ id: recordId ?? '', values: writtenValues(action, data, variables) }],

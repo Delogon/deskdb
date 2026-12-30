@@ -17,6 +17,21 @@ export const de: PageMessages = {
   pageBlockGeneric: 'Block',
 
   // M8-P06
+  pageBlockList: 'Liste',
+  pageBlockBoard: 'Board',
+  pageBlockRecord: 'Datensatz',
+  pageBlockGallery: 'Galerie',
+  pageBlockView: 'Ansicht',
+  pageNoRecords: 'Noch keine Datensätze.',
+  pageNoMatch: 'Keine passenden Einträge in {table}.',
+  pageNoMatchWith: 'Keine Einträge in {table} mit {conditions}.',
+  pageAnd: ' und ',
+  pageContains: 'enthält',
+  pageNoRecordChosen: 'Noch ist kein Datensatz ausgewählt.',
+  pageOpenRecord: 'Datensatz öffnen',
+  pageFieldsMissing:
+    'Teile dieses Blocks fehlen: Ein genanntes Feld wurde entfernt, oder Sie dürfen es nicht sehen.',
+  pageImageLarge: '{name} groß anzeigen',
 
   // M8-P07
   pageChartPie: 'Kreis',

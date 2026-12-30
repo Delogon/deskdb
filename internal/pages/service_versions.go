@@ -32,7 +32,7 @@ type Version struct {
 	// account is gone.
 	AuthorID   *uuid.UUID `json:"authorId,omitempty"`
 	AuthorName string     `json:"authorName,omitempty"`
-	Source     string     `json:"source" enum:"web,api,import,automation,form,mcp" doc:"What the change came through, as in the list of changes. The command line is api."`
+	Source     string     `json:"source" enum:"web,api,import,automation,form,mcp,page" doc:"What the change came through, as in the list of changes. The command line is api."`
 	ChangeID   *uuid.UUID `json:"changeId,omitempty" doc:"The change set, to read or undo with /changes/{changeId}."`
 	CreatedAt  time.Time  `json:"createdAt"`
 }

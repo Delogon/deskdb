@@ -15,6 +15,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/ratelimit"
@@ -278,6 +279,9 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		if ctx == nil {
 			ctx = WithActor(r.Context(), actor)
 			ctx = authz.WithAuthentication(ctx, actor.TwoFactor)
+			if r.Header.Get(history.SourceHeader) == string(history.SourcePage) {
+				ctx = history.WithSource(ctx, history.SourcePage)
+			}
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

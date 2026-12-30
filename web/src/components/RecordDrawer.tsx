@@ -56,7 +56,7 @@ function initialInput(value: unknown, field: GridColumn): string {
   return value == null ? '' : String(value)
 }
 
-function DrawerField({ field, value, evaluationError, users, onSave }: DrawerFieldProps) {
+export function DrawerField({ field, value, evaluationError, users, onSave }: DrawerFieldProps) {
   const { t } = useI18n()
   const id = useId()
   const labelId = `${id}-label`

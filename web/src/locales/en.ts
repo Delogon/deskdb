@@ -437,6 +437,7 @@ export const en = {
   historySourceImport: 'via an import',
   historySourceAutomation: 'via an automation',
   historySourceForm: 'via a form',
+  historySourcePage: 'on a page',
   historyEmptyValue: 'empty',
   historyUnnamed: 'Unnamed record',
   historyBefore: 'Before',

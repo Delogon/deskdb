@@ -82,6 +82,8 @@ function sourceLabel(source: RecordHistoryEntry['source'], t: Messages): string 
       return t.historySourceImport
     case 'automation':
       return t.historySourceAutomation
+    case 'page':
+      return t.historySourcePage
     case 'form':
       return t.historySourceForm
     default:

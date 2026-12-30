@@ -4,6 +4,7 @@ import { useCallback, useEffect } from 'react'
 import { AppShell } from '../../components/AppShell'
 import { Button, focusRing } from '../../components/ui'
 import { describe as describeError, missing } from '../../lib/api/errors'
+import { client } from '../../lib/api/generated/client.gen'
 import { getPage, pageKeys } from '../../lib/api/pages'
 import { useBase, useBases, useSession, useTables } from '../../lib/api/queries'
 import { useI18n } from '../../lib/i18n'
@@ -55,6 +56,15 @@ export function PagePage({
   const page = query.data?.baseId === baseId ? query.data : undefined
   // Once it is gone or hidden, what was read before is not shown any more.
   const gone = missing(query.error) || Boolean(query.data && !page)
+
+  // Record history says that what was written here was written on a page.
+  useEffect(() => {
+    const id = client.interceptors.request.use((request) => {
+      request.headers.set('DeskDB-Source', 'page')
+      return request
+    })
+    return () => client.interceptors.request.eject(id)
+  }, [])
 
   useEffect(() => {
     document.title = [page?.name, base?.name, t.appName].filter(Boolean).join(' · ')

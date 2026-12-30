@@ -1,5 +1,5 @@
 // The blocks of a page on their grid, with the variables and data of one visit.
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { Page, PageBlock } from '../../lib/api/pages'
 import { useSession } from '../../lib/api/queries'
 import { type PageMessages, usePageText } from '../../locales/pages'
@@ -29,6 +29,11 @@ function blockNames(blocks: readonly PageBlock[], text: PageMessages): string[] 
     form: text.pageBlockForm,
     filter: text.pageBlockFilter,
     totals: text.pageBlockTotals,
+    list: text.pageBlockList,
+    board: text.pageBlockBoard,
+    record: text.pageBlockRecord,
+    gallery: text.pageBlockGallery,
+    view: text.pageBlockView,
   }
   const seen = new Map<string, number>()
   return blocks.map(({ type, props }) => {
@@ -55,8 +60,8 @@ export function PageBody({
 }) {
   const text = usePageText()
   const { session } = useSession()
-  const declared = page.document.variables ?? []
-  const set = readVariables(declared, search)
+  const declared = useMemo(() => page.document.variables ?? [], [page.document.variables])
+  const set = useMemo(() => readVariables(declared, search), [declared, search])
   const [openedAt] = useState(() => new Date())
   const variables = {
     ...builtinVariables(session?.user.id, timeZone, openedAt),
@@ -74,13 +79,16 @@ export function PageBody({
   const blocks = readingOrder(page.document.blocks)
   const names = blockNames(blocks, text)
   const hasTitle = blocks.some((block) => block.type === 'heading' && block.props.level === 1)
-  const context = {
-    baseId: page.baseId,
-    pageId: page.id,
-    headingOffset: hasTitle ? 0 : 1,
-    declared,
-    chosen: set,
-  }
+  const context = useMemo(
+    () => ({
+      baseId: page.baseId,
+      pageId: page.id,
+      headingOffset: hasTitle ? 0 : 1,
+      declared,
+      chosen: set,
+    }),
+    [page.baseId, page.id, declared, set, hasTitle],
+  )
 
   if (blocks.length === 0) {
     return <p className="text-sm text-[var(--db-text-muted)]">{text.pageEmpty}</p>
