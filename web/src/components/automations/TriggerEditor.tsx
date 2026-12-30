@@ -89,6 +89,23 @@ export function TriggerEditor({
             </select>
           </label>
         ) : null}
+        {trigger.type === 'button.pressed' ? (
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium">{t.automationButtonTable}</span>
+            <select
+              value={trigger.tableId ?? ''}
+              onChange={(e) => onChange({ ...trigger, tableId: e.target.value || undefined })}
+              className={inputClass}
+            >
+              <option value="">{t.automationButtonNoRecord}</option>
+              {ctx.tables.map((tb) => (
+                <option key={tb.id} value={tb.id}>
+                  {tb.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         {trigger.type === 'form.submitted' ? (
           <label className="block text-sm">
             <span className="mb-1 block font-medium">{t.automationForm}</span>
@@ -107,6 +124,10 @@ export function TriggerEditor({
           </label>
         ) : null}
       </div>
+
+      {trigger.type === 'button.pressed' ? (
+        <p className="text-xs text-[var(--db-text-muted)]">{t.automationButtonHint}</p>
+      ) : null}
 
       {trigger.type === 'record.updated' && fields.length > 0 ? (
         <fieldset>

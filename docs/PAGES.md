@@ -54,6 +54,23 @@ and an example.
 The steps run in order, and only the result is checked, so two blocks can trade places. With
 `baseVersion` the change is refused with 409 when the page has another version by now.
 
+## Buttons
+
+A `button` block has a `label`, a `style` (`primary`, `normal`, `danger`), an
+optional `confirm` question, an optional `tableId` with a `record` variable,
+and one `action`:
+
+| `action.type` | Settings |
+| --- | --- |
+| `create_record` | `values`: a list of `fieldId` and `value` |
+| `update_record` | `values`, for the record of `record` |
+| `open` | one of `pageId`, `viewId` or `openRecord` |
+| `set_variable` | `variable` and `value` |
+| `run_automation` | `automationId`, an automation with the [button trigger](AUTOMATIONS.md#the-button-trigger) |
+
+A `value` is fixed or `{"var": name}`. Only `run_automation` is pressed on the
+server; the other actions use the normal APIs with the viewer's rights.
+
 ## Checks
 
 Every write of a document is checked against the base: the grid, the props of each block, that

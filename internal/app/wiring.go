@@ -82,6 +82,7 @@ func (a *App) routes(s *httpx.Server) {
 	// M8-P02
 
 	// M8-P04
+	a.Automations.RegisterPress(s)
 
 	// M8-P11
 

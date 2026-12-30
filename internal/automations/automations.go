@@ -111,6 +111,10 @@ type Service struct {
 	keyring  *secrets.Keyring
 	origin   string
 	hooks    *ratelimit.Limiter
+
+	// What SetPages adds: the buttons of pages.
+	pages   Pages
+	presses *ratelimit.Limiter
 }
 
 // New creates the service, registers the built-in triggers and actions, and
@@ -138,7 +142,8 @@ func New(pool *pgxpool.Pool, az *authz.Service, bases Bases, tablesSvc *tables.S
 		pool: pool, authz: az, bases: bases, tables: tablesSvc, records: recordsSvc, views: views,
 		opts: opts, log: opts.Log,
 		triggers: map[string]Trigger{}, actions: map[string]Action{},
-		hooks: ratelimit.New(hookRequestsPerMinute, hookRequestsPerMinute/2),
+		hooks:   ratelimit.New(hookRequestsPerMinute, hookRequestsPerMinute/2),
+		presses: ratelimit.New(pressesPerMinute, pressesPerMinute),
 	}
 	registerBuiltins(s)
 

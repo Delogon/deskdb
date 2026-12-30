@@ -40,6 +40,7 @@ func (a *App) wireDataShapes(opts Options, module moduleLogger) error {
 		// M8-P02
 
 		// M8-P04
+		func() error { a.Automations.SetPages(a.Pages); return nil },
 
 		// M8-P17
 

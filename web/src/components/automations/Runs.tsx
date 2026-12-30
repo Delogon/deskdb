@@ -8,6 +8,7 @@ import {
   useSampleRecords,
 } from '../../lib/api/automations'
 import { describe as describeError } from '../../lib/api/errors'
+import { useWorkspaceMembers } from '../../lib/api/queries'
 import { fill, useI18n } from '../../lib/i18n'
 import type { BuilderContext } from './AutomationBuilder'
 import { actionLabel, quietButton, runStatusLabel, smallInput } from './shared'
@@ -97,7 +98,7 @@ export function TestPanel({
       </button>
       {run ? (
         <div role="status" aria-live="polite">
-          <RunDetail run={run} />
+          <RunDetail run={run} members={ctx.members} />
         </div>
       ) : null}
     </section>
@@ -106,15 +107,18 @@ export function TestPanel({
 
 export function RunHistory({
   automation,
+  workspaceId,
   onBack,
   onEdit,
 }: {
   automation: Automation
+  workspaceId: string | undefined
   onBack: () => void
   onEdit: () => void
 }) {
   const { t, locale } = useI18n()
   const runs = useAutomationRuns(automation.id)
+  const members = useWorkspaceMembers(workspaceId).data ?? []
   const [openId, setOpenId] = useState<string | null>(null)
   const time = useMemo(
     () => new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'medium' }),
@@ -167,6 +171,7 @@ export function RunHistory({
                 ) : null}
                 <span className="ml-2 text-xs text-[var(--db-text-muted)]">
                   {time.format(new Date(r.createdAt))}
+                  <PressedBy run={r} members={members} />
                 </span>
               </span>
               <span className="shrink-0 text-xs text-[var(--db-text-muted)]">
@@ -174,7 +179,7 @@ export function RunHistory({
                 {r.durationMs != null ? ` · ${r.durationMs} ms` : ''}
               </span>
             </button>
-            {openId === r.id ? <RunDetail run={r} /> : null}
+            {openId === r.id ? <RunDetail run={r} members={members} /> : null}
           </li>
         ))}
       </ul>
@@ -182,7 +187,18 @@ export function RunHistory({
   )
 }
 
-export function RunDetail({ run }: { run: AutomationRun }) {
+type Members = BuilderContext['members']
+
+/** Who pressed the button that started the run, for button triggers. */
+function PressedBy({ run, members }: { run: AutomationRun; members: Members }) {
+  const { t } = useI18n()
+  const id = run.trigger.pressedBy
+  if (typeof id !== 'string') return null
+  const name = members.find((m) => m.id === id)?.name ?? t.automationPressedByUnknown
+  return <> · {fill(t.automationPressedBy, { name })}</>
+}
+
+export function RunDetail({ run, members }: { run: AutomationRun; members: Members }) {
   const { t } = useI18n()
   return (
     <div className="mt-2 space-y-2 rounded-md bg-[var(--db-surface-muted)] p-2 text-xs">
@@ -196,6 +212,7 @@ export function RunDetail({ run }: { run: AutomationRun }) {
         </span>
         {run.test ? ` · ${t.automationTestBadge}` : ''}
         {run.depth ? ` · ${fill(t.automationRunDepth, { n: run.depth })}` : ''}
+        <PressedBy run={run} members={members} />
       </p>
       {run.error ? <p className="text-[var(--db-danger)]">{run.error}</p> : null}
       <ol className="space-y-1.5">

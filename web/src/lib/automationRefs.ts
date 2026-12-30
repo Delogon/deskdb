@@ -15,7 +15,8 @@ export function hasLiveRecord(trigger: AutomationTrigger): boolean {
   return (
     trigger.type === 'record.created' ||
     trigger.type === 'record.updated' ||
-    trigger.type === 'form.submitted'
+    trigger.type === 'form.submitted' ||
+    (trigger.type === 'button.pressed' && Boolean(trigger.tableId))
   )
 }
 
@@ -28,6 +29,7 @@ export function triggerTable(
     case 'record.created':
     case 'record.updated':
     case 'record.deleted':
+    case 'button.pressed':
       return trigger.tableId || undefined
     case 'form.submitted':
       return trigger.tableId || (trigger.viewId ? formTable?.(trigger.viewId) : undefined)
@@ -82,6 +84,10 @@ export function referenceOptions(
   }
   if (trigger.type === 'webhook.received') {
     out.push({ path: 'trigger.body', label: t.automationRefBody })
+  }
+  if (trigger.type === 'button.pressed') {
+    out.push({ path: 'trigger.pressedBy', label: t.automationRefPressedBy })
+    out.push({ path: 'trigger.page', label: t.automationRefPage })
   }
   out.push({ path: 'trigger.firedAt', label: t.automationRefFiredAt })
 

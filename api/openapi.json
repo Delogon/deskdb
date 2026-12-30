@@ -1927,6 +1927,10 @@
       "AutomationTrigger": {
         "additionalProperties": false,
         "properties": {
+          "blockId": {
+            "maxLength": 16,
+            "type": "string"
+          },
           "fieldIds": {
             "items": {
               "type": "string"
@@ -1936,6 +1940,9 @@
               "array",
               "null"
             ]
+          },
+          "pageId": {
+            "type": "string"
           },
           "requireSignature": {
             "type": "boolean"
@@ -1953,7 +1960,8 @@
               "record.deleted",
               "schedule",
               "form.submitted",
-              "webhook.received"
+              "webhook.received",
+              "button.pressed"
             ],
             "type": "string"
           },
@@ -3153,6 +3161,43 @@
         "required": [
           "kind"
         ],
+        "type": "object"
+      },
+      "ButtonPress": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "description": "Why the run failed or did nothing. It never holds data of the run.",
+            "type": "string"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "skipped"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "runId",
+          "status"
+        ],
+        "type": "object"
+      },
+      "ButtonPressInput": {
+        "additionalProperties": false,
+        "properties": {
+          "recordId": {
+            "description": "The record selected on the page, when the button acts on one.",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "CalendarWindow": {
@@ -31870,6 +31915,231 @@
           }
         ],
         "summary": "Rename a page, change who sees it, or change its document as a whole or by operations",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/pages/{pageId}/blocks/{blockId}/press": {
+      "post": {
+        "description": "Needs a signed-in session: API tokens cannot press buttons. The caller must see the page and may change records of the button's table. What runs comes from the stored page. At most 10 presses a minute for each person and button.",
+        "operationId": "pressButton",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pageId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "blockId",
+            "required": true,
+            "schema": {
+              "maxLength": 16,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ButtonPressInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ButtonPress"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Press the button of a page block that runs an automation",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/pages/{pageId}/blocks/{blockId}/press/{runId}": {
+      "get": {
+        "operationId": "getButtonPress",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pageId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "blockId",
+            "required": true,
+            "schema": {
+              "maxLength": 16,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "runId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ButtonPress"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Say how the run went that you started with a button",
         "tags": [
           "Other"
         ]

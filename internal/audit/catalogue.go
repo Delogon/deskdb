@@ -394,6 +394,7 @@ const (
 )
 
 // M8-P04
+const PageButtonPress Action = "page.button_press"
 
 // M8-P11
 
@@ -648,6 +649,7 @@ var definitions = []Definition{
 	{PageAccessUpdate, ScopeWorkspace, false},
 
 	// M8-P04
+	{PageButtonPress, ScopeWorkspace, false},
 
 	// M8-P11
 }
