@@ -175,7 +175,10 @@ func (a *AppDatabases) List(ctx context.Context) (api.AppDatabaseList, error) {
 		}
 		out.Databases = append(out.Databases, d)
 	}
-	out.Extensions, err = a.Extensions(ctx)
+	if out.Extensions, err = a.Extensions(ctx); err != nil {
+		return out, err
+	}
+	out.Endpoint, err = a.endpoint(ctx)
 	return out, err
 }
 

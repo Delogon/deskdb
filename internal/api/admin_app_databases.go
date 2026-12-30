@@ -57,6 +57,27 @@ type AppDatabaseList struct {
 	// Max is how many there may be; 0 is no limit.
 	Max        int                 `json:"max"`
 	Extensions []PostgresExtension `json:"extensions" nullable:"false"`
+	Endpoint   PostgresEndpoint    `json:"endpoint"`
+}
+
+// PostgresEndpoint is how other programs reach PostgreSQL, as far as DeskDB
+// knows (docs/POSTGRES.md).
+type PostgresEndpoint struct {
+	// Enabled is the setting pgconn.enabled.
+	Enabled bool `json:"enabled"`
+	// PortPublished is true when the install sets DESKDB_POSTGRES_PORT. DeskDB
+	// cannot tell whether the port is reachable otherwise.
+	PortPublished bool `json:"portPublished"`
+	// Host, Port and SSLMode are what connection strings show. Host is empty
+	// while no admin has set one; the strings then name localhost.
+	Host    string `json:"host,omitempty"`
+	Port    int    `json:"port"`
+	SSLMode string `json:"sslMode"`
+	// TLS says whether PostgreSQL has TLS on, TLSMinVersion its lowest version.
+	TLS           bool   `json:"tls"`
+	TLSMinVersion string `json:"tlsMinVersion,omitempty"`
+	// CAAvailable is true when DeskDB offers its CA certificate for download.
+	CAAvailable bool `json:"caAvailable"`
 }
 
 // AppDatabaseCreate is the request to make an app database.

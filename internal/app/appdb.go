@@ -11,8 +11,12 @@ import (
 // wireAppDatabases builds the app databases (PC04). It runs after wirePgConn.
 func (a *App) wireAppDatabases(opts Options) error {
 	var err error
-	a.AppDatabases, err = pgconn.NewAppDatabases(a.PgConn, a.Jobs, opts.Cfg.PGHBAFile)
-	return err
+	if a.AppDatabases, err = pgconn.NewAppDatabases(a.PgConn, a.Jobs, opts.Cfg.PGHBAFile); err != nil {
+		return err
+	}
+	a.AppDatabases.PortPublished = opts.Cfg.PostgresPort != 0
+	a.AppDatabases.CAFile = opts.Cfg.PostgresCAFile
+	return nil
 }
 
 // noteDisk hands the disk guard's findings to the app databases, which stop

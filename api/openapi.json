@@ -1179,6 +1179,9 @@
             },
             "type": "array"
           },
+          "endpoint": {
+            "$ref": "#/components/schemas/PostgresEndpoint"
+          },
           "extensions": {
             "items": {
               "$ref": "#/components/schemas/PostgresExtension"
@@ -1203,7 +1206,8 @@
           "databases",
           "available",
           "max",
-          "extensions"
+          "extensions",
+          "endpoint"
         ],
         "type": "object"
       },
@@ -9314,6 +9318,45 @@
           "mayIncludePersonalData",
           "seesAll",
           "connections"
+        ],
+        "type": "object"
+      },
+      "PostgresEndpoint": {
+        "additionalProperties": false,
+        "properties": {
+          "caAvailable": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "portPublished": {
+            "type": "boolean"
+          },
+          "sslMode": {
+            "type": "string"
+          },
+          "tls": {
+            "type": "boolean"
+          },
+          "tlsMinVersion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "portPublished",
+          "port",
+          "sslMode",
+          "tls",
+          "caAvailable"
         ],
         "type": "object"
       },
@@ -32387,6 +32430,110 @@
           }
         ],
         "summary": "Set a new password for one's own read connection and end its sessions. The password is shown only in this answer. Needs a recent sign-in",
+        "tags": [
+          "PostgreSQL connections"
+        ]
+      }
+    },
+    "/api/v1/postgres/ca": {
+      "get": {
+        "operationId": "getPostgresCA",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "contentEncoding": "base64",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Download the CA certificate of the PostgreSQL port, for sslmode=verify-full. For members of a workspace and instance admins",
         "tags": [
           "PostgreSQL connections"
         ]

@@ -23,4 +23,5 @@ func readPGConnConfig(cfg *Config, get func(string) (string, bool), bad func(str
 		}
 	}
 	cfg.PGHBAFile, _ = get("DESKDB_PGCONN_HBA_FILE")
+	cfg.PostgresCAFile, _ = get("DESKDB_POSTGRES_CA_FILE")
 }
