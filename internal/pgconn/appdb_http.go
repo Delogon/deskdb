@@ -69,10 +69,13 @@ func (a *AppDatabases) Register(srv *httpx.Server) {
 	drop := adminroute.Operation(http.MethodPost, one+"/drop", "dropAppDatabase",
 		"Drop the database now; its name has to be typed")
 	httpx.Register(srv, drop, adminroute.Guard(a.dropNow))
+	a.registerBackupRoutes(srv, root, one)
 }
 
 const appColumns = `a.id, a.slug, a.note, a.size_limit_bytes, a.state, a.created_by, a.created_at, a.disabled_at,
-	a.size_bytes, a.measured_at, a.read_only_reason, a.login_id`
+	a.size_bytes, a.measured_at, a.read_only_reason, a.login_id,
+	a.provisioned_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_database d WHERE d.datname = 'app_' || a.slug),
+	a.restore_state, a.restore_error, a.restore_at, a.no_final_backup`
 
 // appRow is a row of deskdb.app_databases.
 type appRow struct {
@@ -87,6 +90,11 @@ type appRow struct {
 	MeasuredAt *time.Time
 	ReadOnly   string
 	LoginID    uuid.UUID
+	// PC05
+	Missing                    bool
+	RestoreState, RestoreError string
+	RestoreAt                  *time.Time
+	NoFinalBackup              bool
 }
 
 func readApp(ctx context.Context, q db.Querier, id uuid.UUID, suffix string) (appRow, error) {
@@ -119,6 +127,7 @@ func view(r appRow, l Login) api.AppDatabase {
 		State: string(l.State), DisabledReason: l.DisabledReason, Error: l.LastError, NeedsPassword: l.NeedsPassword,
 		ConnectionLimit: l.ConnLimit, MeasuredAt: r.MeasuredAt, ReadOnly: r.ReadOnly,
 		CreatedAt: r.CreatedAt, CreatedBy: r.CreatedBy, RotatedAt: l.RotatedAt, LastSeenAt: l.LastSeenAt,
+		Missing: r.Missing, RestoreState: r.RestoreState, RestoreError: r.RestoreError, RestoreAt: r.RestoreAt,
 	}
 	if r.Limit != nil {
 		out.SizeLimitBytes = *r.Limit
@@ -371,6 +380,9 @@ func (a *AppDatabases) rotate(ctx context.Context, in *appDatabaseInput, actor a
 		if r.State == "disabled" {
 			return kernel.Conflict("This database is to be deleted. Restore it first.")
 		}
+		if err := refuseMissing(ctx, tx, r.LoginID); err != nil {
+			return err
+		}
 		if password, err = a.s.Logins.Rotate(ctx, tx, r.LoginID); err != nil {
 			return err
 		}
@@ -435,6 +447,9 @@ func (a *AppDatabases) restore(ctx context.Context, in *appDatabaseInput, actor 
 		// Without a password (after a restore of DeskDB) Rotate switches it on.
 		waits := r.State == "disabled" && l.NeedsPassword
 		if off && !waits {
+			if err := refuseMissing(ctx, tx, r.LoginID); err != nil {
+				return err
+			}
 			if err := a.s.Logins.Enable(ctx, tx, r.LoginID); err != nil {
 				return err
 			}
@@ -460,8 +475,14 @@ func (a *AppDatabases) dropNow(ctx context.Context, in *dropAppDatabaseInput, ac
 		if in.Body.ConfirmDatabase != "app_"+r.Slug {
 			return &kernel.InvalidError{Reason: "Type the database's name, app_" + r.Slug + ", to drop it.", Field: "confirmDatabase"}
 		}
+		// Also for one whose last backup keeps failing.
+		if in.Body.SkipBackup && !r.NoFinalBackup {
+			if err := a.skipFinalBackup(ctx, tx, r); err != nil {
+				return err
+			}
+		}
 		if r.State != "dropping" {
-			if err := a.drop(ctx, tx, in.ID, r.LoginID, r.Slug, &actor.UserID); err != nil {
+			if err := a.drop(ctx, tx, in.ID, r.LoginID, r.Slug, &actor.UserID, in.Body.SkipBackup); err != nil {
 				return err
 			}
 		}

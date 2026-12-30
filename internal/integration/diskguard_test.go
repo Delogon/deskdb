@@ -302,7 +302,7 @@ func TestTheJobKindPoliciesAreTheKnownSets(t *testing.T) {
 	s, _ := startWithDisk(t)
 	kept := s.app.Jobs.ReadOnlyKept()
 	wantKept := []string{"alerts.deliver", "audit.prune", "automations.prune", "history.prune", "invitations.cleanup",
-		"mail.send", "notifications.cleanup", "pgconn.appdb", "pgconn.apply", "pgconn.check", "pgconn.read_sweep", "scorecard.tick", "webhooks.sweep"}
+		"mail.send", "notifications.cleanup", "pgconn.appdb", "pgconn.apply", "pgconn.check", "pgconn.dump_login", "pgconn.read_sweep", "scorecard.tick", "webhooks.sweep"}
 	if !slices.Equal(kept, wantKept) {
 		t.Errorf("kept in read-only mode: %v, want %v", kept, wantKept)
 	}
@@ -312,7 +312,7 @@ func TestTheJobKindPoliciesAreTheKnownSets(t *testing.T) {
 	if !slices.Equal(heavy, wantHeavy) {
 		t.Errorf("pausing the heavy lane: %v, want %v", heavy, wantHeavy)
 	}
-	for _, k := range []string{"backups.run", "backups.tick"} {
+	for _, k := range []string{"backups.run", "backups.tick", "pgconn.final_backup"} {
 		if !s.app.Jobs.PausesReadOnly(k, true) || s.app.Jobs.PausesReadOnly(k, false) {
 			t.Errorf("%s must pause only when the backup volume is full", k)
 		}

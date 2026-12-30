@@ -38,6 +38,13 @@ type AppDatabase struct {
 	RotatedAt   *time.Time `json:"rotatedAt,omitempty"`
 	LastSeenAt  *time.Time `json:"lastSeenAt,omitempty"`
 	DeleteAfter *time.Time `json:"deleteAfter,omitempty"`
+	// Missing: the database was made and is not on the server, as after a
+	// restore of DeskDB on another one. Restore it, or start empty.
+	Missing bool `json:"missing,omitempty"`
+	// RestoreState is how far the restore that was asked for last is.
+	RestoreState string     `json:"restoreState,omitempty" enum:"queued,running,done,failed"`
+	RestoreError string     `json:"restoreError,omitempty"`
+	RestoreAt    *time.Time `json:"restoreAt,omitempty"`
 }
 
 // PostgresExtension is an extension that the owner of an app database may
@@ -83,5 +90,34 @@ type AppDatabaseSecret struct {
 
 // AppDatabaseDrop drops an app database at once.
 type AppDatabaseDrop struct {
+	ConfirmDatabase string `json:"confirmDatabase" doc:"The database's name (app_<name>), typed to confirm."`
+	SkipBackup      bool   `json:"skipBackup,omitempty" doc:"Drop it without the last backup."`
+}
+
+// AppDatabaseArchive is a stored archive that holds an app database.
+type AppDatabaseArchive struct {
+	ID uuid.UUID `json:"id"`
+	// Kind: instance, a backup of DeskDB with its app databases, or final,
+	// the archive of this database alone from before it was dropped.
+	Kind       string    `json:"kind" enum:"instance,final"`
+	FinishedAt time.Time `json:"finishedAt"`
+	Name       string    `json:"name" doc:"The archive's file name."`
+	SizeBytes  int64     `json:"sizeBytes" doc:"Of the whole archive."`
+}
+
+// AppDatabaseArchives lists them, the newest first.
+type AppDatabaseArchives struct {
+	Archives []AppDatabaseArchive `json:"archives" nullable:"false"`
+}
+
+// AppDatabaseRestore restores an app database from an archive. What is in the
+// database now is lost when it succeeds, and stays when it fails.
+type AppDatabaseRestore struct {
+	BackupID        uuid.UUID `json:"backupId" doc:"The id of an archive of listAppDatabaseBackups."`
+	ConfirmDatabase string    `json:"confirmDatabase" doc:"The database's name (app_<name>), typed to confirm."`
+}
+
+// AppDatabaseStartEmpty gives up the content of a missing database.
+type AppDatabaseStartEmpty struct {
 	ConfirmDatabase string `json:"confirmDatabase" doc:"The database's name (app_<name>), typed to confirm."`
 }

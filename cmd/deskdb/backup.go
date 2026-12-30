@@ -22,6 +22,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/embeddings"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/pgconn"
 	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
@@ -32,11 +33,13 @@ import (
 // It connects as the owner role (DESKDB_OWNER_DATABASE_URL, M5-S09): backups
 // and restores read and replace the whole database.
 func engine(ctx context.Context, cfg *kernel.Config) (*backup.Engine, func(), error) {
-	pool, err := db.Open(ctx, cfg.AdminDatabaseURL(), 2)
+	pool, err := db.Open(ctx, cfg.AdminDatabaseURL(), 6)
 	if err != nil {
 		return nil, nil, err
 	}
-	return engineOn(pool, cfg), pool.Close, nil
+	e := engineOn(pool, cfg)
+	e.Apps = pgconn.NewApps(pool, slog.Default()) // PC05
+	return e, pool.Close, nil
 }
 
 // engineOn builds the backup engine on an open pool.
@@ -166,6 +169,12 @@ func backupCommand(ctx context.Context, args []string, environ []string, stdout,
 	if w := res.Trailer.MissingFilesWarning(); w != "" {
 		_, _ = fmt.Fprintln(stderr, "Warning: "+w)
 	}
+	if good := res.Trailer.GoodAppDatabases(); len(good) > 0 { // PC05
+		_, _ = fmt.Fprintf(stderr, "With %d app database(s): %s\n", len(good), strings.Join(good, ", "))
+	}
+	if w := res.Trailer.AppDatabasesWarning(); w != "" {
+		_, _ = fmt.Fprintln(stderr, "Warning: "+w)
+	}
 	return nil
 }
 
@@ -272,12 +281,14 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 	kitFile := fs.String("kit", "", "recovery_key archives: the recovery kit file of the instance that wrote it")
 	keyFile := fs.String("recovery-key-file", "", "recovery_key archives: a file holding the recovery key (deskdb-rk1-...)")
 	requireSig := fs.Bool("require-signature", false, "refuse an archive that is not signed (archives from before signing existed are accepted otherwise, with a warning)")
+	appName := fs.String("app-database", "", "restore only the app database with this name (without app_), also while DeskDB runs")
+	skipApps := fs.Bool("skip-app-databases", false, "do not restore the app databases in the archive")
 	rest, err := parseFlags(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(rest) != 1 {
-		return errors.New("usage: deskdb restore [--yes] [--force-replace] [--skip-attachments] [--passphrase-file <file> | --kit <file> | --recovery-key-file <file>] <archive>")
+		return errors.New("usage: deskdb restore [--yes] [--force-replace] [--skip-attachments] [--skip-app-databases | --app-database <name>] [--passphrase-file <file> | --kit <file> | --recovery-key-file <file>] <archive>")
 	}
 	if rest[0] == "-" {
 		return errors.New("restore reads the archive twice (checks first, then loads), so it needs a file, not standard input")
@@ -288,6 +299,10 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 	}
 	if err := checkTools(ctx, cfg); err != nil {
 		return err
+	}
+	if *appName != "" { // PC05
+		return restoreAppCommand(ctx, cfg, log, appRestoreOptions{Name: *appName, Archive: rest[0], Yes: *yes,
+			PassphraseFile: *passFile, KitFile: *kitFile, KeyFile: *keyFile, RequireSignature: *requireSig}, stdin, stdout)
 	}
 	// Before anything is decrypted or written: can this connection restore at all?
 	if err := checkRestoreRole(ctx, cfg); err != nil {
@@ -315,7 +330,7 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 	defer closeDB()
 	eng.Log = log
 
-	opts := backup.RestoreOptions{ForceReplace: *force, SkipAttachments: *skipFiles, TargetSchema: *schema, Metadata: *metadata, RequireSignature: *requireSig}
+	opts := backup.RestoreOptions{ForceReplace: *force, SkipAttachments: *skipFiles, TargetSchema: *schema, Metadata: *metadata, RequireSignature: *requireSig, SkipAppDatabases: *skipApps}
 	// M5-S15: the signing key in the kit (else the target database's) is the key the archive must be signed by.
 	if opts.TrustedSigningKeys, err = kitSigningKeyIDs(*kitFile); err != nil {
 		return err
@@ -363,7 +378,8 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 	if len(res.AppliedMigrations) > 0 {
 		_, _ = fmt.Fprintf(stdout, "Applied newer migrations: %v\n", res.AppliedMigrations)
 	}
-	return installSecretKey(keyPlan, func(s string) { _, _ = fmt.Fprintln(stdout, s) })
+	failed := printAppRestores(stdout, res.AppDatabases) // PC05
+	return errors.Join(installSecretKey(keyPlan, func(s string) { _, _ = fmt.Fprintln(stdout, s) }), failed)
 }
 
 func printPlan(w io.Writer, file string, p *backup.Plan, opts backup.RestoreOptions, dataDir string, signingKeyFromKit bool) {
@@ -391,6 +407,9 @@ func printPlan(w io.Writer, file string, p *backup.Plan, opts backup.RestoreOpti
 			_, _ = fmt.Fprintln(w, "  - replace the empty DeskDB schema of the target database")
 		}
 		_, _ = fmt.Fprintf(w, "  - create the schema up to migration %d and load %d base schema(s)\n", m.MigrationVersion, len(m.Schemas))
+		if good := p.Trailer.GoodAppDatabases(); len(good) > 0 && !opts.SkipAppDatabases {
+			_, _ = fmt.Fprintf(w, "  - restore %d app database(s), replacing those of the same name: %s\n", len(good), strings.Join(good, ", "))
+		}
 		if len(p.PendingMigrations) > 0 {
 			_, _ = fmt.Fprintf(w, "  - then apply %d newer migration(s)\n", len(p.PendingMigrations))
 		}

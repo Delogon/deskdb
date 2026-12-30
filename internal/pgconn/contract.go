@@ -180,11 +180,10 @@ var (
 
 // newRoleName returns a role name with 60 random bits.
 func newRoleName(k Kind) (string, error) {
-	var b [8]byte
-	if _, err := rand.Read(b[:]); err != nil {
+	suffix, err := newSuffix()
+	if err != nil {
 		return "", err
 	}
-	suffix := strings.ToLower(base32.StdEncoding.EncodeToString(b[:]))[:suffixLen]
 	switch k {
 	case KindRead:
 		return readPrefix + suffix, nil
@@ -192,6 +191,14 @@ func newRoleName(k Kind) (string, error) {
 		return appPrefix + suffix, nil
 	}
 	return "", fmt.Errorf("pgconn: unknown kind %q", k)
+}
+
+func newSuffix() (string, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return strings.ToLower(base32.StdEncoding.EncodeToString(b[:]))[:suffixLen], nil
 }
 
 // KindOfRole returns the kind a role name belongs to, or false when it is not
