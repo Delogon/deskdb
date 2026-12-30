@@ -360,9 +360,17 @@ func (s *Service) swapConversion(ctx context.Context, r *run) error {
 		}
 		table := sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName).Text()
 		newColumn := sqlbuilder.New().Ident(conv.NewColumn).Text()
+		if field.Unique && !supportsUnique(plan.to) {
+			return conversionRefused{"Turn off the unique rule before converting this field."}
+		}
 		if field.Required {
 			var empty bool
-			err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM "+table+" WHERE "+newColumn+" IS NULL)").Scan(&empty)
+			// A multiple select is never NULL: nothing chosen is an empty list.
+			missing := newColumn + " IS NULL"
+			if plan.to.ID() == fieldtypes.MultiSelect {
+				missing = "cardinality(" + newColumn + ") = 0"
+			}
+			err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM "+table+" WHERE "+missing+")").Scan(&empty)
 			if err != nil {
 				return fmt.Errorf("tables: check required rule: %w", err)
 			}

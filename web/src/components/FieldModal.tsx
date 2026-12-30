@@ -6,7 +6,11 @@ import { isComputedType } from '../lib/fieldTypes'
 import { useI18n } from '../lib/i18n'
 import { DependencyImpact } from './DependencyImpact'
 import { EmbeddingSettings } from './EmbeddingSettings'
-import { FieldConversion, type FieldConversionActions } from './FieldConversion'
+import {
+  FieldConversion,
+  type FieldConversionActions,
+  type FieldConversionSpec,
+} from './FieldConversion'
 import {
   DefaultValueInput,
   formatDefault,
@@ -75,6 +79,8 @@ export interface FieldModalProps {
   ) => Promise<Record<string, unknown>>
   merging?: boolean
   conversion?: FieldConversionActions
+  /** Opens at the preview of this type change (a suggestion). */
+  suggested?: FieldConversionSpec
   dependencyPreview?: { data?: Impact; isFetching: boolean; error: Error | null }
   onClose: () => void
   onSubmit: (payload: FieldModalSubmit) => Promise<void> | void
@@ -111,6 +117,7 @@ export function FieldModal({
   onMerge,
   merging = false,
   conversion,
+  suggested,
   dependencyPreview,
   onClose,
   onSubmit,
@@ -120,7 +127,7 @@ export function FieldModal({
   const draftContext: DraftContext = { mode, initial: initial?.options, fields, tableId }
   const initialType = initial?.type ?? 'text'
 
-  const [conversionOpen, setConversionOpen] = useState(false)
+  const [conversionOpen, setConversionOpen] = useState(Boolean(suggested))
   const [name, setName] = useState(initial?.name ?? '')
   const [selectedType, setSelectedType] = useState<string>(initialType)
   const [description, setDescription] = useState(initial?.description ?? '')
@@ -271,6 +278,7 @@ export function FieldModal({
           targets={conversionTargets}
           typeLabel={(type) => fieldTypeLabel(type, t)}
           actions={conversion}
+          initial={suggested}
           onBack={() => setConversionOpen(false)}
         />
       </Modal>

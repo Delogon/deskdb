@@ -22,6 +22,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/detect"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/naming"
@@ -162,6 +163,8 @@ type Service struct {
 	// summaryHook is told when a source table or one of its fields goes away
 	// (M7-D14).
 	summaryHook SummaryHook
+	// reader reads cells as the import does (M8-P18).
+	reader detect.FieldTypeReader
 }
 
 // Options are the services and limits tables works with that need no tables

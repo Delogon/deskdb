@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, Copy, EyeOff, Pencil, Trash2, X } from 'lucide-r
 import {
   type ComponentType,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
   useCallback,
   useEffect,
   useId,
@@ -36,6 +37,8 @@ export interface FieldHeaderMenuProps {
     height: number
   } | null
   onClose: () => void
+  /** A last entry of its own, such as a suggestion; it closes the menu itself. */
+  hint?: ReactNode
   /** The field actions; each is left out of the menu when not given. */
   onEdit?: (field: FieldHeaderMenuField) => void
   onDuplicate?: (field: FieldHeaderMenuField) => void
@@ -127,6 +130,7 @@ export function FieldHeaderMenu({
   onCancelConversion,
   onMoveLeft,
   onMoveRight,
+  hint,
 }: FieldHeaderMenuProps) {
   const { t } = useI18n()
   const isOpen = field !== null && anchorRect !== null
@@ -292,27 +296,26 @@ export function FieldHeaderMenu({
       return
     }
 
-    const count = items.length
+    const entries = e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')
+    const count = entries.length
     if (count === 0) return
 
-    const activeElement = document.activeElement
-    const currentIndex =
-      activeElement instanceof HTMLButtonElement ? itemRefs.current.indexOf(activeElement) : -1
+    const currentIndex = [...entries].indexOf(document.activeElement as HTMLElement)
 
     if (e.key === 'ArrowDown') {
       e.preventDefault()
       const nextIndex = currentIndex >= 0 ? (currentIndex + 1) % count : 0
-      itemRefs.current[nextIndex]?.focus()
+      entries[nextIndex]?.focus()
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
       const prevIndex = currentIndex >= 0 ? (currentIndex - 1 + count) % count : count - 1
-      itemRefs.current[prevIndex]?.focus()
+      entries[prevIndex]?.focus()
     } else if (e.key === 'Home') {
       e.preventDefault()
-      itemRefs.current[0]?.focus()
+      entries[0]?.focus()
     } else if (e.key === 'End') {
       e.preventDefault()
-      itemRefs.current[count - 1]?.focus()
+      entries[count - 1]?.focus()
     }
   }
 
@@ -387,6 +390,7 @@ export function FieldHeaderMenu({
             </div>
           )
         })}
+        {hint}
       </div>
     </div>
   )
