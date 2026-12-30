@@ -23,6 +23,33 @@ export const en = {
   // M8-P07
 
   // M8-P08
+  pageBlockForm: 'Form',
+  pageBlockFilter: 'Filter',
+  pageFilterAny: 'Any',
+  pageFilterMe: 'Me',
+  pageFilterYes: 'Yes',
+  pageFilterNo: 'No',
+  pageFilterSeveral: 'Several',
+  pageFilterSearch: 'Search',
+  pageFilterDate: 'Dates',
+  pageFilterPerson: 'Person',
+  pageFilterRecord: 'Record',
+  pageFilterCheckbox: 'Checked',
+  pageFilterChoice: 'Choice',
+  pageFilterFrom: 'From',
+  pageFilterTo: 'To',
+  pageFilterClear: 'Clear {name}',
+  pageRangeToday: 'Today',
+  pageRangeWeek: 'Last 7 days',
+  pageRangeMonth: 'Last 30 days',
+  pageRangeThisMonth: 'This month',
+  pageRangeLastMonth: 'Last month',
+  pageRangeYear: 'This year',
+  pageRangeCustom: 'Custom',
+  pageFormSubmit: 'Add record',
+  pageFormDone: 'Record added.',
+  pageFormReadOnly: 'You cannot add records here.',
+  pageFormRemove: 'Remove {name}',
 
   // M8-P09
 

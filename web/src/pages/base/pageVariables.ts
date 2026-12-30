@@ -82,6 +82,19 @@ export function writeVariable(
   return next
 }
 
+/** The values with "me" in a person variable replaced by the viewer's id. */
+export function resolvePeople(
+  declared: readonly PageVariable[],
+  values: Record<string, unknown>,
+  userId: string | undefined,
+): Record<string, unknown> {
+  const out = { ...values }
+  for (const { name, type } of declared) {
+    if (type === 'person' && out[name] === 'me') out[name] = userId
+  }
+  return out
+}
+
 /** me, today and now, as the server fills them for filters. */
 export function builtinVariables(
   userId: string | undefined,

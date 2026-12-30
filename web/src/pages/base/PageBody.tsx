@@ -1,11 +1,17 @@
 // The blocks of a page on their grid, with the variables and data of one visit.
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { Page, PageBlock } from '../../lib/api/pages'
 import { useSession } from '../../lib/api/queries'
 import { type PageMessages, usePageText } from '../../locales/pages'
 import { BlockHost } from './BlockHost'
 import { BlockPageContext } from './blocks/context'
-import { builtinVariables, type PageSearch, readVariables, writeVariable } from './pageVariables'
+import {
+  builtinVariables,
+  type PageSearch,
+  readVariables,
+  resolvePeople,
+  writeVariable,
+} from './pageVariables'
 import { usePageData } from './usePageData'
 import { usePageRealtime } from './usePageRealtime'
 
@@ -20,6 +26,8 @@ function blockNames(blocks: readonly PageBlock[], text: PageMessages): string[] 
     heading: text.pageBlockHeading,
     text: text.pageBlockText,
     links: text.pageBlockLinks,
+    form: text.pageBlockForm,
+    filter: text.pageBlockFilter,
   }
   const seen = new Map<string, number>()
   return blocks.map(({ type, props }) => {
@@ -49,7 +57,10 @@ export function PageBody({
   const declared = page.document.variables ?? []
   const set = readVariables(declared, search)
   const [openedAt] = useState(() => new Date())
-  const variables = { ...builtinVariables(session?.user.id, timeZone, openedAt), ...set }
+  const variables = {
+    ...builtinVariables(session?.user.id, timeZone, openedAt),
+    ...resolvePeople(declared, set, session?.user.id),
+  }
   const { query, refresh } = usePageData(page, set)
   usePageRealtime(page.baseId, page, query.data, refresh)
 
@@ -62,10 +73,13 @@ export function PageBody({
   const blocks = readingOrder(page.document.blocks)
   const names = blockNames(blocks, text)
   const hasTitle = blocks.some((block) => block.type === 'heading' && block.props.level === 1)
-  const context = useMemo(
-    () => ({ baseId: page.baseId, pageId: page.id, headingOffset: hasTitle ? 0 : 1 }),
-    [page.baseId, page.id, hasTitle],
-  )
+  const context = {
+    baseId: page.baseId,
+    pageId: page.id,
+    headingOffset: hasTitle ? 0 : 1,
+    declared,
+    chosen: set,
+  }
 
   if (blocks.length === 0) {
     return <p className="text-sm text-[var(--db-text-muted)]">{text.pageEmpty}</p>
