@@ -7,9 +7,16 @@ DeskDB runs on PostgreSQL, and other programs can use that server too. They sign
 
 This page describes the **endpoint**: how a program reaches PostgreSQL over the network, and which connections are accepted.
 
+## In the web app
+
+- **A base → Postgres access** (in the base's header, and under *Base actions*): your read connections, a new one, a new password, revoking, and what each one can see. A workspace owner sees every member's.
+- **Administration → App databases**: the app databases, and the card **Postgres endpoint** with the switch `pgconn.enabled` and the host name that connection strings show.
+
+A password is shown once, with the connection string, the CA certificate and examples for psql, `DATABASE_URL`, psycopg and node-postgres.
+
 ## App databases
 
-An app database is a database of its own on DeskDB's PostgreSQL, for a program that wants its own tables, migrations or ORM. An instance admin makes and drops them with the admin API under `/api/v1/admin/app-databases`. The setting `pgconn.enabled` must be on, and the [logins](INSTALL.md#roles-for-postgres-connections) must be available.
+An app database is a database of its own on DeskDB's PostgreSQL, for a program that wants its own tables, migrations or ORM. An instance admin makes and drops them under **Administration → App databases**, or with the API under `/api/v1/admin/app-databases`. The setting `pgconn.enabled` must be on, and the [logins](INSTALL.md#roles-for-postgres-connections) must be available.
 
 You give a name (`shop`: lower-case letters, digits and `_`), and if you like a note and a size limit. DeskDB makes the database `app_shop` and the role `deskdb_a_…` that owns it, and shows the password and the connection string once. `pgconn.appdb_max` says how many there may be.
 
@@ -128,7 +135,7 @@ A restore over a base, and a restore of the whole instance, build the views agai
 
 ## The certificate
 
-A program should connect with `sslmode=verify-full`, which checks the certificate and the name. DeskDB makes its own certificate authority (CA), so give the program the CA certificate:
+A program should connect with `sslmode=verify-full`, which checks the certificate and the name. DeskDB makes its own certificate authority (CA), so give the program the CA certificate. The web app offers it for download where a password is shown and on the endpoint card (`GET /api/v1/postgres/ca`, for members of a workspace and admins). It reads the file that `DESKDB_POSTGRES_CA_FILE` names, which the compose overlay and the all-in-one image set; only the certificates in it are served. Without compose or the image you can also take it from the volume:
 
 ```sh
 docker compose -f deploy/compose.yml exec postgres cat /pgtls/ca.crt > deskdb-ca.crt
@@ -139,7 +146,7 @@ docker exec <container> cat /data/pgtls/ca.crt > deskdb-ca.crt   # all-in-one
 psql "host=db.example.org port=5432 dbname=app_shop user=deskdb_a_… sslmode=verify-full sslrootcert=deskdb-ca.crt"
 ```
 
-With your own certificate (all-in-one), use the CA that signed it.
+With your own certificate (all-in-one), use the CA that signed it. DeskDB offers no download then, unless you set `DESKDB_POSTGRES_CA_FILE` to that CA's file.
 
 ## The rules and the include file
 

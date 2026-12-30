@@ -57,9 +57,10 @@ export function DropDialog({
       title={fill(p.dropTitle, { name: database.database })}
       closeLabel={t.close}
     >
+      {/* Outside the form: the sign-in confirmation has a form of its own. */}
+      <ErrorNote error={error} onRetry={onRetry} />
       <form onSubmit={submit} className="space-y-3 text-sm">
         <p className="text-[var(--db-danger)]">{p.dropWarning}</p>
-        <ErrorNote error={error} onRetry={onRetry} />
         <Field label={fill(p.dropType, { name: database.database })}>
           <TextInput
             value={typed}
