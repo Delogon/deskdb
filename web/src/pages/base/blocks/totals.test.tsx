@@ -155,3 +155,34 @@ describe('formatAmount', () => {
     expect(formatAmount('en', 0.125, { format: 'integer' }, undefined, true)).toBe('0.125')
   })
 })
+
+describe('numbers with more digits than a float holds', () => {
+  // As lib/api/exact keeps them: the text, marked with a leading NUL.
+  const kept = (text: string) => `\u0000${text}`
+
+  it('shows every digit of a total, an amount per unit and the divisor', () => {
+    show({
+      groups: [
+        {
+          fields: [
+            row('Atoms', kept('9007199254740993'), {
+              options: { format: 'integer' },
+              perUnit: kept('1234567890.12345678'),
+              reference: kept('18014398509481986'),
+              percent: kept('50.000000000000000001'),
+            }),
+          ],
+        },
+      ],
+      divideBy: { name: 'Pieces', value: kept('7.0000000000000000001') },
+    })
+    const cells = within(screen.getByRole('row', { name: /Atoms/ }))
+      .getAllByRole('cell')
+      .map((cell) => cell.textContent)
+    expect(cells[0]).toBe('9,007,199,254,740,993')
+    expect(cells[1]).toBe('1,234,567,890')
+    expect(cells[2]).toBe('50% of 18,014,398,509,481,986')
+    expect(screen.queryByText(/NaN/)).toBeNull()
+    expect(screen.getByText('Divided by Pieces: 7')).toBeTruthy()
+  })
+})

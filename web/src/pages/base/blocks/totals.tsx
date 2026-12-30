@@ -6,10 +6,12 @@ import { Button, focusRing, TextInput } from '../../../components/ui'
 import { fill, formatNumber, plural, useI18n } from '../../../lib/i18n'
 import { usePageText } from '../../../locales/pages'
 import { useBlockPage } from './context'
-import { formatAmount, type NumberOptions } from './totalsFormat'
+import { approximate, type Exact, formatAmount, type NumberOptions } from './totalsFormat'
 import type { BlockComponentProps } from './types'
 
 export const hasData = true
+/** Opened groups make the block taller instead of scrolling inside it. */
+export const grows = true
 
 /** One row. The server leaves out what the viewer may not see. */
 export interface TotalsRow {
@@ -18,10 +20,10 @@ export interface TotalsRow {
   options?: NumberOptions
   unit?: string
   /** null: no line has a value. */
-  total: number | null
-  perUnit?: number
-  reference?: number
-  percent?: number
+  total: Exact | null
+  perUnit?: Exact
+  reference?: Exact
+  percent?: Exact
   missing: number
 }
 
@@ -29,7 +31,7 @@ export interface TotalsResult {
   recordId?: string
   lines: number
   skipped: number
-  divideBy?: { name: string; options?: NumberOptions; value: number | null }
+  divideBy?: { name: string; options?: NumberOptions; value: Exact | null }
   groups: { name?: string; fields: TotalsRow[] }[]
 }
 
@@ -169,7 +171,7 @@ export default function TotalsBlock({ props, result }: BlockComponentProps<'tota
   const notes = data?.recordId
     ? [
         divideBy
-          ? divideBy.value != null && divideBy.value > 0
+          ? divideBy.value != null && approximate(divideBy.value) > 0
             ? fill(text.totalsDivided, {
                 name: divideBy.name,
                 value: formatAmount(locale, divideBy.value, divideBy.options),
@@ -186,8 +188,10 @@ export default function TotalsBlock({ props, result }: BlockComponentProps<'tota
     : []
 
   return (
-    <div ref={ref} className="flex flex-col gap-3 text-sm">
-      {props.label ? <Label className="font-semibold">{props.label}</Label> : null}
+    // The card of a block that grows: at least its h rows, as wide as the block.
+    <div className="min-h-[var(--height)] min-w-0 flex-1 overflow-x-auto rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] p-3">
+      <div ref={ref} className="flex flex-col gap-3 text-sm">
+        {props.label ? <Label className="font-semibold">{props.label}</Label> : null}
       {notes.length > 0 ? (
         <div className="text-xs text-[var(--db-text-muted)]">
           {notes.map((note) => (
@@ -195,7 +199,8 @@ export default function TotalsBlock({ props, result }: BlockComponentProps<'tota
           ))}
         </div>
       ) : null}
-      {body}
+        {body}
+      </div>
     </div>
   )
 }
@@ -370,7 +375,7 @@ function Table({
   )
 }
 
-function Amount({ value, row }: { value: number; row: TotalsRow }) {
+function Amount({ value, row }: { value: Exact; row: TotalsRow }) {
   const { locale } = useI18n()
   return (
     <span className="whitespace-nowrap">{formatAmount(locale, value, row.options, row.unit)}</span>
@@ -384,12 +389,16 @@ function Percent({
   small = false,
 }: {
   row: TotalsRow
-  percent: number
+  percent: Exact
   small?: boolean
 }) {
   const text = usePageText()
   const { locale } = useI18n()
-  const share = formatNumber(locale, percent / 100, { style: 'percent', maximumFractionDigits: 1 })
+  const hundredths = approximate(percent)
+  const share = formatNumber(locale, hundredths / 100, {
+    style: 'percent',
+    maximumFractionDigits: 1,
+  })
   const amount = formatAmount(locale, row.reference ?? 0, row.options, row.unit, true)
   return (
     <>
@@ -400,7 +409,7 @@ function Percent({
         >
           <span
             className="block h-full bg-[var(--db-accent)]"
-            style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
+            style={{ width: `${Math.min(100, Math.max(0, hundredths))}%` }}
           />
         </span>
         <span className="min-w-10 whitespace-nowrap">{share}</span>
