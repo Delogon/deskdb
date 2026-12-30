@@ -79,6 +79,8 @@ export const en = {
   pageFormSubmit: 'Add record',
   pageFormDone: 'Record added.',
   pageFormReadOnly: 'You cannot add records here.',
+  pageFormUnavailable:
+    'You cannot use this form: it fills in a value that you may not see or change.',
   pageFormRemove: 'Remove {name}',
 
   // M8-P09

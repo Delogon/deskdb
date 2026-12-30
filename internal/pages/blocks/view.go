@@ -26,6 +26,9 @@ type ViewData struct {
 	// PersonalNotice says that the view uses personal data that the viewer
 	// does not see, as api.View does.
 	PersonalNotice bool `json:"personalNotice,omitempty"`
+	// Filter is the block's filter, ready for the records API: a chart, a tree
+	// and a network read their own records, and narrow them by it.
+	Filter *api.Filter `json:"filter,omitempty"`
 	// List is absent for a view that is not a list of records: a form, a
 	// chart, a tree or a network.
 	*pages.List
@@ -60,6 +63,7 @@ func viewData(ctx context.Context, r pages.DataRequest, p ViewProps) (any, error
 	}
 	out := ViewData{TableID: t.ID(), ViewID: view.ID, Name: view.Name, Kind: view.Kind, PersonalNotice: view.PersonalNotice}
 	if !view.IsList() {
+		out.Filter = t.Bound(p.Filter)
 		return out, nil
 	}
 	out.List, err = t.Page(ctx, pages.ListQuery{View: view, Filter: p.Filter, Limit: p.PageSize, Cursor: r.Cursor})

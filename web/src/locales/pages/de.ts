@@ -77,6 +77,8 @@ export const de: PageMessages = {
   pageFormSubmit: 'Datensatz hinzufügen',
   pageFormDone: 'Datensatz hinzugefügt.',
   pageFormReadOnly: 'Sie können hier keine Datensätze anlegen.',
+  pageFormUnavailable:
+    'Sie können dieses Formular nicht verwenden: Es füllt einen Wert aus, den Sie nicht sehen oder ändern dürfen.',
   pageFormRemove: '{name} entfernen',
 
   // M8-P09

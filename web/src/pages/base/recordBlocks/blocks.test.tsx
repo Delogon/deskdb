@@ -8,7 +8,6 @@ import type { Field } from '../../../lib/api/queries'
 import { I18nProvider } from '../../../lib/i18n'
 import { en } from '../../../locales/pages/en'
 import BoardBlock from './BoardBlock'
-import { bindFilter } from './bindFilter'
 import { emptyText } from './emptyText'
 import RecordBlock from './RecordBlock'
 
@@ -160,31 +159,8 @@ describe('the record block', () => {
 })
 
 describe('filters with variables', () => {
-  const filter = {
-    operator: 'and',
-    args: [
-      { operator: 'eq', fieldId: 'status', value: { var: 'status' } },
-      { operator: 'eq', fieldId: 'due', value: { var: 'span' } },
-    ],
-  }
-
-  it('drops the conditions of unset variables', () => {
-    expect(bindFilter(filter, {})).toBeUndefined()
-    expect(bindFilter(filter, { status: ['a', 'b'] })).toEqual({
-      operator: 'and',
-      args: [
-        {
-          operator: 'or',
-          args: [
-            { operator: 'eq', fieldId: 'status', value: 'a' },
-            { operator: 'eq', fieldId: 'status', value: 'b' },
-          ],
-        },
-      ],
-    })
-  })
-
   it('says what there is none of', () => {
+    const filter = { operator: 'eq', fieldId: 'due', value: { var: 'span' } }
     expect(emptyText(en, 'Tasks', undefined, {}, [], [])).toBe(en.pageNoRecords)
     expect(emptyText(en, 'Tasks', filter, {}, [], [])).toBe('No Tasks match.')
   })

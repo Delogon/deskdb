@@ -32,6 +32,8 @@ import type { BlockProps } from './schema.gen'
 import type { BlockComponentProps } from './types'
 
 export const grows = true
+/** The server says how many fields of the stored form start with a value. */
+export const hasData = true
 
 type Setting = BlockProps['form']['fields'][number]
 
@@ -72,7 +74,9 @@ function entriesOf(
 ): Entry[] {
   return settings.flatMap((setting): Entry[] => {
     const field = table.fields?.find((candidate) => candidate.id === setting.fieldId)
-    if (!field || field.readOnly || field.type === 'attachment') return []
+    if (!field || field.readOnly || field.access === 'read_only' || field.type === 'attachment') {
+      return []
+    }
     const targetId = targetOf(field)
     const target = tables.find((candidate) => candidate.id === targetId)
     if (targetId && !target) return []
@@ -145,7 +149,12 @@ function RecordInput({
   )
 }
 
-export default function FormBlock({ props, variables, setVariable }: BlockComponentProps<'form'>) {
+export default function FormBlock({
+  props,
+  result,
+  variables,
+  setVariable,
+}: BlockComponentProps<'form'>) {
   const { t } = useI18n()
   const text = usePageText()
   const { baseId } = useBlockPage()
@@ -167,15 +176,24 @@ export default function FormBlock({ props, variables, setVariable }: BlockCompon
     const id = field && targetOf(field)
     return id ? [id] : []
   })
-  const targets = useQueries({
+  const targetQueries = useQueries({
     queries: [...new Set(targetIds)].map((id) => ({ ...tableOptions(id), retry: false })),
-  }).flatMap((query) => query.data ?? [])
+  })
+  const targets = targetQueries.flatMap((query) => query.data ?? [])
+  const targetsLoading = targetQueries.some((query) => query.isLoading)
 
   const muted = (children: string) => (
     <p className="flex min-h-12 items-center text-sm text-[var(--db-text-muted)]">{children}</p>
   )
   if (!table) return muted(own.isLoading ? t.loading : text.pageNotAvailable)
   const entries = entriesOf(table, targets, props.fields ?? [], variables)
+  // A field with a value of its own that this viewer lost: without it the form
+  // would add something else than the page says.
+  const defaults = (result as { defaults?: number } | undefined)?.defaults ?? 0
+  const kept = entries.filter((entry) => entry.setting.default !== undefined).length
+  // Until the tables of link fields are read, their entries are missing too.
+  if (targetsLoading) return muted(t.loading)
+  if (kept < defaults) return muted(text.pageFormUnavailable)
   if (entries.length === 0 || !permissions.can('records.write')) {
     return muted(base.isLoading ? t.loading : text.pageFormReadOnly)
   }

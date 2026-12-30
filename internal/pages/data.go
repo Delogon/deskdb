@@ -326,9 +326,16 @@ func (t *Table) query(q ListQuery) (records.Query, error) {
 		}
 		out.Sorts = records.VisibleSorts(t.t, q.Sort)
 	}
-	t.noteFilter(q.Filter)
-	out.Filter = both(out.Filter, t.read.snap.binder.bind(t.t, records.VisibleFilter(t.t, q.Filter)))
+	out.Filter = both(out.Filter, t.Bound(q.Filter))
 	return out, nil
+}
+
+// Bound is a block's filter as Page applies it: without the conditions on what
+// the viewer does not see, and with the values of the variables, fitted to
+// their fields. It is for a block whose component reads its records itself.
+func (t *Table) Bound(f *api.Filter) *api.Filter {
+	t.noteFilter(f)
+	return t.read.snap.binder.bind(t.t, records.VisibleFilter(t.t, f))
 }
 
 // both joins two filters without nesting deeper than needed.

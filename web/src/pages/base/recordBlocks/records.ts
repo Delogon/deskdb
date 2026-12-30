@@ -7,6 +7,7 @@ import { type BlockResult, pageKeys, postPageData } from '../../../lib/api/pages
 import {
   type Record as ApiRecord,
   type Field,
+  type Filter,
   useBase,
   useTable,
   useWorkspaceMembers,
@@ -30,6 +31,8 @@ export interface RecordsResult {
   viewId?: string
   name?: string
   kind?: string
+  /** A view that reads its own records: the block's filter with its values. */
+  filter?: Filter
   dropped?: unknown[]
 }
 
