@@ -68,4 +68,24 @@ func (a *App) routes(s *httpx.Server) {
 	a.routesOAuth(s)
 
 	a.SQL.Register(s)
+
+	// PC03
+	a.PgReads.Register(s)
+
+	// PC04
+	a.AppDatabases.Register(s)
+
+	// M8-P01
+
+	a.Pages.Register(s)
+
+	// M8-P02
+
+	// M8-P04
+
+	// M8-P11
+
+	// M8-P19
+
+	// M8-P20
 }

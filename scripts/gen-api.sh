@@ -8,4 +8,5 @@ cd "$ROOT"
 
 go run ./cmd/deskdb openapi -o api/openapi.json
 go run ./cmd/deskdb mcp-tools --markdown -o docs/mcp-tools.md
+go run ./scripts/pageblocks
 pnpm gen:api

@@ -170,6 +170,12 @@ type Config struct {
 	PITR PITRConfig
 	// SQLDatabaseURL is DESKDB_SQL_DATABASE_URL (M6-A15); see sql_config.go.
 	SQLDatabaseURL string
+
+	// PostgresPort is DESKDB_POSTGRES_PORT, the port other programs reach
+	// PostgreSQL at (0: not given), and PGHBAFile DESKDB_PGCONN_HBA_FILE; see
+	// pgconn_config.go.
+	PostgresPort int
+	PGHBAFile    string
 }
 
 // MaxInvitationTTL is the longest an invitation may stay valid.
@@ -332,6 +338,7 @@ func FromEnviron(environ []string) (*Config, error) {
 
 	// M5-S08 disk-full guard
 	readDiskGuardConfig(&cfg.DiskGuard, get, bad)
+	readPGConnConfig(&cfg, get, bad)
 
 	if v, ok := get("DESKDB_JOB_WORKERS"); ok {
 		n, err := strconv.Atoi(v)

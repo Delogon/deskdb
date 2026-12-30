@@ -83,11 +83,11 @@ DeskDB uses three PostgreSQL roles, so that a flaw in the server that reaches SQ
 
 | Role | Login | What it is for |
 |---|---|---|
-| `deskdb_owner` | yes | Owns the database and the `deskdb` schema. `deskdb maintain` (the restore drill, audit retention and anchor, the collation rebuild), `migrate`, `backup` and `restore` connect as it (`DESKDB_OWNER_DATABASE_URL`). May create databases, which the restore drill needs. `deskdb serve` never gets this URL: it refuses to start with it ([OPERATIONS.md](OPERATIONS.md#the-maintenance-process)). |
+| `deskdb_owner` | yes | Owns the database and the `deskdb` schema. `deskdb maintain` (the restore drill, audit retention and anchor, the collation rebuild, the PostgreSQL logins), `migrate`, `backup` and `restore` connect as it (`DESKDB_OWNER_DATABASE_URL`). May create databases, which the restore drill needs, and roles, for the [logins of people and apps](#roles-for-postgres-connections). `deskdb serve` never gets this URL: it refuses to start with it ([OPERATIONS.md](OPERATIONS.md#the-maintenance-process)). |
 | `deskdb_bases` | no | A group role that owns every base schema (`b_*`) and the tables in it. Nobody logs in as it. |
 | `deskdb_app` | yes | What `deskdb serve` connects as (`DESKDB_DATABASE_URL`). It owns nothing and is a member of `deskdb_bases`, so it creates, alters and drops base schemas and tables as before. On the `deskdb` schema it may read and write rows, not change tables, and not write the migration log. |
 
-None of the three is a superuser, has `CREATEROLE`, `REPLICATION` or `BYPASSRLS`, or is a member of `pg_read_server_files`, `pg_write_server_files` or `pg_execute_server_program`. `public` and the database allow nobody to create objects except `deskdb_owner` and `deskdb_bases`, each role's `search_path` is `deskdb, pg_catalog`, and the database sets `statement_timeout` (10 minutes), `lock_timeout` (1 minute) and `idle_in_transaction_session_timeout` (5 minutes) for every client. The privileges are set by `deskdb.sync_roles()` (migration 0047), which `deskdb migrate` and `deskdb restore` run again.
+None of the three is a superuser, has `REPLICATION` or `BYPASSRLS`, or is a member of `pg_read_server_files`, `pg_write_server_files` or `pg_execute_server_program`. Only `deskdb_owner` has `CREATEROLE`; the scorecard fails when another one of DeskDB's roles does. `public` and the database allow nobody to create objects except `deskdb_owner` and `deskdb_bases`, each role's `search_path` is `deskdb, pg_catalog`, and the database sets `statement_timeout` (10 minutes), `lock_timeout` (1 minute) and `idle_in_transaction_session_timeout` (5 minutes) for every client. The privileges are set by `deskdb.sync_roles()` (migration 0047), which `deskdb migrate` and `deskdb restore` run again.
 
 **You do not need to do this** with the all-in-one image (it creates the roles and keeps their passwords in `/data/roles.env`, mode 0600) or the compose file (an init script creates them from `DESKDB_APP_PASSWORD` and `DESKDB_OWNER_PASSWORD`). Two more cases:
 
@@ -103,7 +103,7 @@ Put `DESKDB_DATABASE_URL` in the server's configuration and `DESKDB_OWNER_DATABA
 **An external or managed PostgreSQL** (no superuser): ask your administrator, or run as a role that may create roles and databases, once:
 
 ```sql
-CREATE ROLE deskdb_owner LOGIN CREATEDB PASSWORD 'change-me-owner';
+CREATE ROLE deskdb_owner LOGIN CREATEDB CREATEROLE PASSWORD 'change-me-owner';
 CREATE ROLE deskdb_bases NOLOGIN;
 CREATE ROLE deskdb_app LOGIN PASSWORD 'change-me-app';
 GRANT deskdb_bases TO deskdb_owner, deskdb_app;
@@ -115,11 +115,46 @@ ALTER ROLE deskdb_app SET search_path = deskdb, pg_catalog;
 CREATE DATABASE deskdb OWNER deskdb_owner;
 ```
 
+`CREATEROLE` is only for [PostgreSQL connections](#roles-for-postgres-connections). Where your service does not let you give it, leave it out: everything else works.
+
 Then set `DESKDB_DATABASE_URL` to `deskdb_app` for `deskdb serve`, and `DESKDB_OWNER_DATABASE_URL` to `deskdb_owner` for `deskdb maintain` and the commands that change the schema, and run `deskdb migrate` and `deskdb restore` with the latter: these two commands need only `DESKDB_OWNER_DATABASE_URL` (when `DESKDB_DATABASE_URL` is not set they use the owner URL for both; `migrate` and `restore` never connect as the runtime role). `restore` checks before it reads the archive that its connection may create schemas, and stops naming `DESKDB_OWNER_DATABASE_URL` when it may not. With compose run them in the `deskdb-maintain` service. An existing database that another role owns is handed over by the superuser conversion above, or by `REASSIGN OWNED BY old_role TO deskdb_owner` followed by `deskdb migrate` (which moves the base schemas to `deskdb_bases`).
 
 **One role only.** DeskDB still works when only `DESKDB_DATABASE_URL` is set and the role is not a superuser: `migrate`, `backup`, `restore` and `serve` all use it, `serve` runs the owner's jobs itself (no `deskdb maintain` needed), and the scorecard row warns that one role does everything. A superuser or a role with `pg_execute_server_program` is reported as failing.
 
 Passwords of the two login roles are only used for network connections; with a Unix socket and `peer` or `scram-sha-256` authentication the role is the connecting user. Rotate a password with `ALTER ROLE deskdb_app PASSWORD '...'` and the matching URL.
+
+## Roles for Postgres connections
+
+DeskDB can hand out PostgreSQL logins of their own: read connections to a base, and owners of app databases. Each one is a PostgreSQL role that DeskDB makes, watches and drops. The setting `pgconn.enabled` ([ADMIN.md](ADMIN.md#settings)) is off by default, and until it is on no such role is made.
+
+| Role | What it is |
+|---|---|
+| `deskdb_c_<12 characters>` | A read connection. It reads the views in its own schema `c_<the same 12 characters>` and nothing else. |
+| `deskdb_a_<12 characters>` | The owner of one app database `app_<name>`. It cannot connect to DeskDB's own database. |
+
+**Who makes them.** Only `deskdb maintain`, as `deskdb_owner`, which needs `CREATEROLE` for it. PostgreSQL lets such a role manage only the roles it made itself, and it cannot give them `SUPERUSER`, `REPLICATION` or `BYPASSRLS`. `deskdb serve` only writes down what is wanted. `deskdb migrate` with a superuser connection sets this up. On an install whose `deskdb_owner` does not have the right yet, DeskDB says that connections are not available. A superuser runs this once:
+
+```sql
+ALTER ROLE deskdb_owner CREATEROLE;
+-- In DeskDB's database, if maintain writes the include file of pg_hba.conf (POSTGRES.md).
+GRANT EXECUTE ON FUNCTION pg_catalog.pg_reload_conf() TO deskdb_owner;
+-- Optional: lets DeskDB limit the temporary files of each login (64 MB).
+GRANT SET ON PARAMETER temp_file_limit TO deskdb_owner;
+-- Optional, in DeskDB's database: functions that PostgreSQL lets every role
+-- call and that write (POSTGRES.md, "What a read connection can still do").
+REVOKE EXECUTE ON FUNCTION lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea),
+  lo_put(oid, bigint, bytea), lowrite(integer, bytea) FROM PUBLIC;
+```
+
+An install with one role for everything cannot use the feature.
+
+**What changes in your database.** With the first login, DeskDB takes `CONNECT` and `TEMPORARY` on its database from `PUBLIC`, because every login would have them otherwise. DeskDB's own roles keep theirs. A role of your own that connects to this database, such as one for monitoring, then needs `GRANT CONNECT ON DATABASE deskdb TO <role>;`. The databases `postgres` and `template1` belong to the superuser and stay open to every role that `pg_hba.conf` lets in, so let the logins reach only their own database there.
+
+**Passwords.** A password is 32 random bytes, made by the server and shown once. PostgreSQL gets only its SCRAM verifier, so the password is in no log, table, job or backup. A new password ends the open sessions. A login can change its own password with `ALTER ROLE`, as every PostgreSQL role can.
+
+**The check.** When the maintenance process starts and every five minutes it compares every login with this design, from PostgreSQL's catalog: attributes, memberships, every object the role owns or has rights on in any database, and what `PUBLIC` may do. A login that has more than it should is switched off, its sessions end, and the alert `pgconn.logins` says what was found. The same happens to a role with one of the two prefixes that DeskDB does not know. A read login whose owner's account is closed is switched off too. A read login that takes PostgreSQL's advisory locks is switched off as well (`locks`), and a transaction of a read login that is open for more than five minutes is ended, because both can hold up DeskDB. A role that DeskDB may not change, because a superuser made it, is named in the alert: switch it off with `ALTER ROLE <role> NOLOGIN;`. After you took the extra right back, enable the login again; it is checked before it opens.
+
+**After a restore.** Roles belong to the PostgreSQL server and are not in a DeskDB backup. After a restore on another server DeskDB makes the missing roles again, switched off and without a password. Set a new password to use a connection again. A copy restored next to the live database on the same server leaves the live logins alone.
 
 ## Database connection security
 

@@ -130,6 +130,7 @@ export const de: Messages = {
   kindRecord: 'Datensatz',
   kindView: 'Ansichten',
   trashKindView: 'Ansicht',
+  trashKindPage: 'Seite',
   viewGrid: 'Tabelle',
   viewKanban: 'Kanban',
   viewCalendar: 'Kalender',
@@ -1499,7 +1500,8 @@ export const de: Messages = {
   fieldRequiredTag: 'Pflichtfeld',
   fieldUniqueTag: 'Eindeutig',
   fieldModalFormulaLabel: 'Formel',
-  fieldModalFormulaHint: 'Verweisen Sie über den Namen auf ein Feld, zum Beispiel {example}.',
+  fieldModalFormulaHint:
+    'Verweisen Sie über den Namen auf ein Feld, zum Beispiel {example}. Nachschlagefelder und Rollups gehen auch, aber nach einer Formel, die eines davon liest, lässt sich nicht sortieren, filtern oder gruppieren.',
   lookupLinkField: 'Verknüpfungsfeld',
   lookupChooseField: 'Feld auswählen',
   lookupTargetField: 'Zielfeld',
@@ -2123,7 +2125,7 @@ export const de: Messages = {
 
   chartNotSetUp: 'Dieses Diagramm ist noch nicht eingerichtet.',
   chartHiddenField:
-    'Dieses Diagramm verwendet ein Feld, das für Sie verborgen ist, zum Beispiel mit personenbezogenen Daten. Es wird nicht angezeigt.',
+    'Dieses Diagramm verwendet ein Feld, das es nicht zeigen kann: eines, das für Sie verborgen ist, zum Beispiel mit personenbezogenen Daten, oder eines, das aus verknüpften Datensätzen berechnet wird.',
   chartSetup: 'Diagrammeinstellungen',
   chartType: 'Diagrammtyp',
   chartTypeLine: 'Linie',
@@ -3021,4 +3023,52 @@ export const de: Messages = {
   // UX-G
   setupStepOf: 'Schritt {n} von 3',
   setupPasswordRule: 'Mindestens {n} Zeichen.',
+  // PC03
+
+  // PC04
+
+  // PC06
+
+  // PC07
+
+  // M8-P03
+  pageNotAvailable: 'Für Sie nicht verfügbar',
+  pageGone: 'Diese Seite gibt es nicht oder sie ist für Sie nicht verfügbar.',
+  pageToBase: 'Zurück zur Base',
+  pageEmpty: 'Diese Seite hat noch keine Blöcke.',
+  pageBlockBroken: 'Dieser Block konnte nicht angezeigt werden.',
+  pageBlockUnknown: 'Diese Art von Block gibt es in dieser Version nicht.',
+  pageBlockTimeout: 'Das Laden dieses Blocks hat zu lange gedauert.',
+  pageBlockRetry: 'Erneut versuchen',
+  pageDrift: 'Dieser Block braucht Aufmerksamkeit',
+  pageBlockHeading: 'Überschrift',
+  pageBlockText: 'Text',
+  pageBlockLinks: 'Links',
+  pageBlockGeneric: 'Block',
+
+  // M8-P04
+
+  // M8-P06
+
+  // M8-P07
+
+  // M8-P08
+
+  // M8-P09
+
+  // M8-N02
+
+  // M8-P11
+
+  // M8-P12
+
+  // M8-P13
+
+  // M8-P17
+
+  // M8-P18
+
+  // M8-P19
+
+  // M8-P20
 }

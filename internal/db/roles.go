@@ -52,6 +52,9 @@ type RoleStatus struct {
 	HasRoles bool
 	// InBases reports whether User may act as RoleBases.
 	InBases bool
+	// RoleMakers lists the roles that must not be able to create roles but
+	// can: RoleApp, RoleBases and RoleSQL. Only RoleOwner may (PC01).
+	RoleMakers []string
 }
 
 // InspectRole reads the attributes of the connection's role.
@@ -63,11 +66,13 @@ func InspectRole(ctx context.Context, q Querier) (RoleStatus, error) {
 		                 WHERE to_regrole(d) IS NOT NULL AND pg_has_role(current_user, d, 'USAGE')), '{}'),
 		       COALESCE((SELECT pg_has_role(current_user, n.nspowner, 'USAGE') FROM pg_namespace n WHERE n.nspname = 'deskdb'), false),
 		       to_regrole($2) IS NOT NULL AND to_regrole($3) IS NOT NULL AND to_regrole($4) IS NOT NULL,
-		       COALESCE(to_regrole($3) IS NOT NULL AND pg_has_role(current_user, $3, 'MEMBER'), false)
+		       COALESCE(to_regrole($3) IS NOT NULL AND pg_has_role(current_user, $3, 'MEMBER'), false),
+		       COALESCE((SELECT array_agg(m.rolname::text ORDER BY m.rolname) FROM pg_roles m
+		                 WHERE m.rolname IN ($3, $4, $5) AND m.rolcreaterole), '{}')
 		FROM pg_roles r WHERE r.rolname = current_user`,
-		dangerousRoles, RoleOwner, RoleBases, RoleApp).
+		dangerousRoles, RoleOwner, RoleBases, RoleApp, RoleSQL).
 		Scan(&st.User, &st.Superuser, &st.CreateRole, &st.CreateDB, &st.Replication, &st.Bypass,
-			&st.Dangerous, &st.OwnsSchema, &st.HasRoles, &st.InBases)
+			&st.Dangerous, &st.OwnsSchema, &st.HasRoles, &st.InBases, &st.RoleMakers)
 	if err != nil {
 		return st, fmt.Errorf("inspect the database role: %w", err)
 	}
@@ -142,6 +147,8 @@ func SyncRoles(ctx context.Context, q Execer) error {
 			IF to_regprocedure('deskdb.sync_roles()') IS NOT NULL THEN PERFORM deskdb.sync_roles(); END IF;
 			-- M6-A15: the grants of the SQL role (migration 0067).
 			IF to_regprocedure('deskdb.sync_sql_grants()') IS NOT NULL THEN PERFORM deskdb.sync_sql_grants(); END IF;
+			-- PC03: what the views of read connections need (migration 0101).
+			IF to_regprocedure('deskdb.sync_pg_read_grants()') IS NOT NULL THEN PERFORM deskdb.sync_pg_read_grants(); END IF;
 		END $$`); err != nil {
 		return fmt.Errorf("apply the database role grants: %w", err)
 	}
@@ -167,10 +174,14 @@ func GeneratePassword() (string, error) {
 }
 
 // EnsureRoles creates the three roles if they are missing and brings their
-// attributes to the design: no superuser, CREATEROLE, REPLICATION or
-// BYPASSRLS, no membership of the predefined roles that read or write server
+// attributes to the design: no superuser, REPLICATION or BYPASSRLS, CREATEROLE
+// for RoleOwner only, no membership of the predefined roles that read or write server
 // files or run programs, the pinned search_path. RoleOwner may create
-// databases (the restore check uses a scratch one). RoleApp and RoleOwner are
+// databases (the restore check uses a scratch one) and roles: `deskdb maintain`
+// makes the PostgreSQL logins of people and apps with it (internal/pgconn).
+// It is granted here, whether logins are used or not, because the all-in-one
+// image has no superuser later. PostgreSQL lets such a role administer only
+// the roles it made, and hand out no attribute it does not have. RoleApp and RoleOwner are
 // members of RoleBases. It is idempotent and needs a superuser, or a role with
 // CREATEROLE and the privileges it grants.
 func EnsureRoles(ctx context.Context, q interface {
@@ -201,7 +212,7 @@ func EnsureRoles(ctx context.Context, q interface {
 		return fmt.Errorf("create the database roles: %w", err)
 	}
 	for _, stmt := range []string{
-		"ALTER ROLE deskdb_owner LOGIN CREATEDB NOSUPERUSER NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT",
+		"ALTER ROLE deskdb_owner LOGIN CREATEDB CREATEROLE NOSUPERUSER NOREPLICATION NOBYPASSRLS INHERIT",
 		"ALTER ROLE deskdb_bases NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT",
 		"ALTER ROLE deskdb_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT",
 		"GRANT deskdb_bases TO deskdb_owner",
@@ -216,6 +227,21 @@ func EnsureRoles(ctx context.Context, q interface {
 		"ALTER ROLE deskdb_owner SET search_path = deskdb, pg_catalog",
 		"ALTER ROLE deskdb_bases SET search_path = deskdb, pg_catalog",
 		"ALTER ROLE deskdb_app SET search_path = deskdb, pg_catalog",
+		// PC01: a limit that a login cannot lift by itself. Only a superuser may
+		// give this right away; without it logins have no such limit.
+		`DO $$ BEGIN
+			IF (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+				GRANT SET ON PARAMETER temp_file_limit TO deskdb_owner;
+				-- PC04: maintain reloads after it has written the include file of
+				-- pg_hba.conf. The grant is per database: this one.
+				GRANT EXECUTE ON FUNCTION pg_catalog.pg_reload_conf() TO deskdb_owner;
+			END IF;
+		END $$`,
+		// PC03: PostgreSQL lets every role store large objects and write
+		// messages to the WAL, without any right in the database. DeskDB uses
+		// neither, and a login that may only read must not fill the disk with
+		// them. Only a superuser may close them, in this database.
+		closeWritersSQL,
 	} {
 		if _, err := q.Exec(ctx, stmt); err != nil {
 			return fmt.Errorf("configure the database roles (%s): %w", stmt, err)
@@ -236,6 +262,17 @@ func EnsureRoles(ctx context.Context, q interface {
 	// M6-A15: the login role of read-only SQL.
 	return EnsureSQLRole(ctx, q, pw.SQL)
 }
+
+const closeWritersSQL = `DO $$ DECLARE f text; BEGIN
+	IF (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+		FOR f IN SELECT p.oid::regprocedure::text FROM pg_proc p
+		         WHERE p.pronamespace = 'pg_catalog'::regnamespace
+		           AND p.proname IN ('lo_creat', 'lo_create', 'lo_from_bytea', 'lo_put', 'lowrite', 'pg_logical_emit_message')
+		           AND has_function_privilege('public', p.oid, 'EXECUTE') LOOP
+			EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', f);
+		END LOOP;
+	END IF;
+END $$`
 
 // adoptSQL moves an existing install to the owners of the design: the
 // database and the deskdb schema with its objects to RoleOwner, every base

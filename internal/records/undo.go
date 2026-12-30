@@ -120,14 +120,17 @@ func (s *Service) Undo(ctx context.Context, actor auth.Actor, changeID uuid.UUID
 	if err := s.undoAllowed(ctx, actor, caller, &c); err != nil {
 		return api.UndoResult{}, err
 	}
+	if c.PageID != nil {
+		return s.undoPageChange(ctx, actor, c.ID)
+	}
 	if why, err := s.tooOld(ctx, s.pool, &c); err != nil {
 		return api.UndoResult{}, err
 	} else if why != "" {
 		return api.UndoResult{}, kernel.Conflict(why)
 	}
-	ctx, uc := history.NewChange(ctx, history.KindUndo, c.TableID)
+	ctx, uc := history.NewChange(ctx, history.KindUndo, c.tableID)
 	uc.UndoOf = c.ID
-	if err := s.safeguard(ctx, actor, c.TableID, authz.ActionRecordWrite, c.RecordCount); err != nil {
+	if err := s.safeguard(ctx, actor, c.tableID, authz.ActionRecordWrite, c.RecordCount); err != nil {
 		return api.UndoResult{}, err
 	}
 
@@ -181,7 +184,7 @@ func (s *Service) startUndoJob(ctx context.Context, actor auth.Actor, c changeRo
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO deskdb.changes (id, workspace_id, base_id, table_id, actor_id, token_id, source, kind, record_count, undo_of, state)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, 'undo', 0, $8, 'running')`,
-			uc.ID, c.workspaceID, c.BaseID, c.TableID, actor.UserID, tokenID, sourceOf(ctx), c.ID); err != nil {
+			uc.ID, c.workspaceID, c.BaseID, c.tableID, actor.UserID, tokenID, sourceOf(ctx), c.ID); err != nil {
 			return fmt.Errorf("records: start undo: %w", err)
 		}
 		_, err := s.undoJob.Enqueue(ctx, tx, undoArgs{
@@ -248,7 +251,7 @@ func (s *Service) runUndoJob(ctx context.Context, a undoArgs) (err error) {
 	if err := s.undoAllowed(ctx, actor, caller, &c); err != nil {
 		return err
 	}
-	ctx, _ = history.ResumeChange(ctx, a.UndoID, history.KindUndo, c.TableID, c.ID)
+	ctx, _ = history.ResumeChange(ctx, a.UndoID, history.KindUndo, c.tableID, c.ID)
 	uc := history.CurrentChange(ctx)
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		_, err := s.undoInTx(ctx, tx, actor, caller, c.ID, uc, a.Partial)
@@ -345,21 +348,30 @@ func (s *Service) undoInTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, cal
 	if undone > 0 {
 		id := uc.ID
 		result.ChangeID = &id
-		if _, err := tx.Exec(ctx, `UPDATE deskdb.changes SET undone_by = $2 WHERE id = $1`, c.ID, uc.ID); err != nil {
-			return result, fmt.Errorf("records: undo: mark the change: %w", err)
-		}
-		// Undoing an undo applies the original change again: it can be undone
-		// once more.
-		if c.UndoOf != nil {
-			if _, err := tx.Exec(ctx, `UPDATE deskdb.changes SET undone_by = NULL WHERE id = $1 AND undone_by = $2`, *c.UndoOf, c.ID); err != nil {
-				return result, fmt.Errorf("records: undo: mark the change: %w", err)
-			}
+		if err := markUndone(ctx, tx, c, uc.ID); err != nil {
+			return result, err
 		}
 		if err := s.auditUndo(ctx, tx, actor, c, uc.ID, undone, len(result.Conflicts)); err != nil {
 			return result, err
 		}
 	}
 	return result, nil
+}
+
+// markUndone notes on a change which undo reversed it.
+func markUndone(ctx context.Context, tx pgx.Tx, c changeRow, undoID uuid.UUID) error {
+	if _, err := tx.Exec(ctx, `UPDATE deskdb.changes SET undone_by = $2 WHERE id = $1`, c.ID, undoID); err != nil {
+		return fmt.Errorf("records: undo: mark the change: %w", err)
+	}
+	// Undoing an undo applies the original change again: it can be undone
+	// once more.
+	if c.UndoOf == nil {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE deskdb.changes SET undone_by = NULL WHERE id = $1 AND undone_by = $2`, *c.UndoOf, c.ID); err != nil {
+		return fmt.Errorf("records: undo: mark the change: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) auditUndo(ctx context.Context, tx pgx.Tx, actor auth.Actor, c changeRow, undoID uuid.UUID, undone, conflicts int) error {

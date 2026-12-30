@@ -59,7 +59,7 @@ type Field struct {
 The resolver must be deterministic, must only return fields of the table that
 is being compiled, and must return `false` for a name it does not know. A field
 whose kind is not one of the five scalar kinds (attachments, collaborators,
-selects with options, lookups) is not usable in a formula; return `false` or its
+links, selects) is not usable in a formula; return `false` or its
 own kind and the compiler reports the field. Resolving both a label and an ID
 is recommended, so a stored formula can be rewritten to IDs and keeps working
 after a rename.
@@ -111,12 +111,16 @@ Field kinds map as follows, and a caller implementing the resolver decides it:
 | Field type | Formula type |
 |---|---|
 | single line text, long text, email, URL, phone number | `Text` |
-| single select, multi select | `Text` (the option names, joined) |
 | number, rating, auto number | `Number` |
 | checkbox | `Boolean` |
 | date | `Date` |
 | date and time, created time, last modified time | `DateTime` |
-| collaborator, attachment, link, lookup, rollup, formula | not usable |
+| formula | the type of its result |
+| lookup: first, last | the type of the field it reads |
+| lookup: join; rollup: concat | `Text`, when the field it reads is usable itself |
+| lookup: count; rollup: count, unique count, sum, average, min, max | `Number` |
+| rollup: all, any | `Boolean` |
+| single select, multi select, collaborator, attachment, link | not usable |
 
 A formula that is only a text literal is `Text`; a formula that is only
 `BLANK()` is offered as `Text` as well, because a blank has no type of its own
@@ -355,7 +359,7 @@ validates and stores the formula source with stable field ids. Its dependency gr
 rejects cycles and revalidates the formula when an input changes. The editor displays
 line and column diagnostics for invalid formulas.
 
-The record service embeds the compiled expression in row reads, filters, sorts, groups,
+The record service embeds the compiled expression of a plain formula in row reads, filters, sorts, groups,
 summaries, and exports. The result retains its type, including exact decimal precision.
 The grid and record drawer show a diagnostic for guarded failures such as division by
 zero. A genuine blank has no diagnostic. The record API supplies these details as
@@ -368,5 +372,37 @@ sentence becomes formula text in the editor, checked with `Compile` against the 
 may see. The model is given the function list of this reference (`formulas.Catalogue`, read from
 the allow-list) and the field names, never record values unless an admin allows samples. Saving
 stays the person's step. See [`AI.md`](AI.md).
+
+### Formulas that read lookups and rollups
+
+A formula may read the lookup and rollup fields of its own record. An order line looks up the
+price of its product, and `{Quantity} * {Unit price}` is the amount of the line. The order adds
+up the amounts in a rollup, and a formula of the order can read that rollup again.
+
+Such a formula is a **derived formula**. So is a formula that reads another derived formula. The
+server marks it with `derived: true` in the options, next to `resultType`; what a client sends
+there is ignored. `fieldtypes.IsDerived` is the one place that decides it.
+
+- **When it is calculated.** Lookups and rollups are read after the page query, from the linked
+  records. Derived formulas follow in one more query per table and page, however many formulas
+  and records there are (`internal/records/derived_formula.go`). That query joins the records'
+  own rows with the lookup and rollup values, sent as typed arrays. PostgreSQL evaluates the same
+  compiled expressions, so blanks, failures and exact decimals behave as in any formula.
+- **What it cannot do.** It has no SQL expression in the page query. It cannot be sorted,
+  filtered, grouped or summarised, except for counting records, and it cannot be the field of a
+  chart or an index. The API reports `sortable: false` and no `filterOperators`, and refuses such
+  a query with a sentence that says why. Search does not look into it.
+- **Failures.** A lookup or rollup that is blank because of a failure passes the failure on. A
+  rollup leaves failed values out, as it leaves out blanks, and reports the failure only when no
+  value is left.
+- **Permissions.** The formula takes its inputs as the requester sees them. A person who may not
+  see an input does not see the formula. A formula marked as not personal data shows its result
+  and nothing of what it reads.
+- **Views made before.** A plain formula can become a derived one while a view sorts or filters
+  by it. The view keeps its stored settings. The app, exports and agents leave those parts out,
+  and an agent is told so. A template or a copy of the base is imported without them. A public
+  shared link drops the sort, but does not open while its filter uses the field: it would
+  otherwise show more records than were meant to be public. An automation with a condition on the
+  field fails with a message.
 
 See [`DEPENDENCIES.md`](DEPENDENCIES.md) for the field lifecycle and the dependency graph.

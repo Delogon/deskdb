@@ -160,7 +160,7 @@ func TestEveryWriteIsAChangeWithAHeader(t *testing.T) {
 	if d.Change.Actor == nil || d.Change.Actor.ID != f.ada.session().User.ID || d.Change.TokenID != nil {
 		t.Fatalf("create change actor = %+v token %v", d.Change.Actor, d.Change.TokenID)
 	}
-	if d.Change.TableID != f.table.ID || d.Change.TableName != "Tasks" || d.Change.BaseID != f.base.ID {
+	if d.Change.TableID == nil || *d.Change.TableID != f.table.ID || d.Change.TableName != "Tasks" || d.Change.BaseID != f.base.ID {
 		t.Fatalf("create change names %+v", d.Change)
 	}
 	if !d.Change.CanUndo {
@@ -735,7 +735,7 @@ func TestUndoOfWhatAnAutomationWroteIsForAdmins(t *testing.T) {
 		}
 		return automated.ID != uuid.Nil
 	})
-	if automated.Actor == nil && automated.TableID != f.people.ID {
+	if automated.Actor == nil && (automated.TableID == nil || *automated.TableID != f.people.ID) {
 		t.Fatalf("automation change = %+v", automated)
 	}
 	editor.send(http.MethodPost, undoPath(automated.ID), api.UndoRequest{}).wantStatus(http.StatusForbidden)

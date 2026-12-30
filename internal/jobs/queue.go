@@ -517,6 +517,13 @@ func Permanent(err error) error {
 	return permanentError{err}
 }
 
+// IsPermanent reports whether err was wrapped with Permanent, for a handler
+// that has to clean up after its last attempt.
+func IsPermanent(err error) bool {
+	var perm permanentError
+	return errors.As(err, &perm)
+}
+
 // skipError marks a job that was deliberately not done.
 type skipError struct{ reason string }
 

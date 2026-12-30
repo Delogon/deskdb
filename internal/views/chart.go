@@ -86,8 +86,8 @@ func chartDateField(f tables.Field) bool {
 }
 
 func formulaResult(f tables.Field) string {
-	if f.Type != fieldtypes.Formula {
-		return ""
+	if f.Type != fieldtypes.Formula || f.IsDerived() {
+		return "" // a derived formula cannot be grouped or summarised
 	}
 	var o fieldtypes.FormulaOptions
 	_ = json.Unmarshal(f.Options, &o)

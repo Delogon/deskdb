@@ -80,7 +80,7 @@ func (lookupType) Revalidate(raw json.RawMessage, self FieldRef, _ uuid.UUID, fi
 	if err != nil {
 		return err
 	}
-	if cfg.TargetType != target.Type || !bytes.Equal(cfg.TargetOptions, target.Options) {
+	if !cfg.sameTarget(target) {
 		return invalid("The target field's type or options changed.")
 	}
 	return nil
@@ -103,6 +103,21 @@ func (lookupType) SortParam(json.RawMessage, json.RawMessage) (any, error) {
 }
 func (lookupType) Filter(_ *sqlbuilder.Builder, _ json.RawMessage, _ string, _ Operator, _ json.RawMessage) error {
 	return invalid("A lookup cannot be filtered.")
+}
+
+// sameTarget reports whether the target still gives the values it gave when
+// the field was saved. A formula may be rewritten as long as its result keeps
+// its type; the text stored here is then the older one, which nothing reads.
+func (cfg LookupOptions) sameTarget(target FieldRef) bool {
+	if cfg.TargetType != target.Type {
+		return false
+	}
+	if target.Type != Formula {
+		return bytes.Equal(cfg.TargetOptions, target.Options)
+	}
+	var was, is FormulaOptions
+	return json.Unmarshal(cfg.TargetOptions, &was) == nil && json.Unmarshal(target.Options, &is) == nil &&
+		was.ResultType == is.ResultType
 }
 
 // prepareLookup is shared by the lookup and future rollup types. It resolves

@@ -46,8 +46,10 @@ import (
 	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/overview"
+	"github.com/Delogon/deskdb/internal/pages"
 	"github.com/Delogon/deskdb/internal/partition"
 	"github.com/Delogon/deskdb/internal/permissions"
+	"github.com/Delogon/deskdb/internal/pgconn"
 	"github.com/Delogon/deskdb/internal/pgext"
 	"github.com/Delogon/deskdb/internal/pitr"
 	"github.com/Delogon/deskdb/internal/pqsign"
@@ -201,6 +203,28 @@ type App struct {
 	Retention   *manage.Retention
 	Summaries   *manage.Summaries
 	Convert     *convert.Service
+
+	// PC01
+
+	// PgConn makes and checks the PostgreSQL logins of people and other apps.
+	PgConn *pgconn.Service
+
+	// PC03
+
+	// PgReads makes the read connections of members to a base.
+	PgReads *pgconn.Reads
+
+	// PC04
+
+	// AppDatabases makes and drops the databases of other programs.
+	AppDatabases *pgconn.AppDatabases
+
+	// M8-P01
+
+	// Pages stores the pages of bases.
+	Pages *pages.Service
+
+	// M8-P04
 
 	pgextEnqueue func(ctx context.Context) error
 

@@ -22,6 +22,32 @@ func (a *App) wireDataShapes(opts Options, module moduleLogger) error {
 		func() error { a.wireMeaningSearch(); return nil },
 		func() error { return a.wireDetect(opts) },
 		func() error { return a.wireChanges() },
+
+		// PC01
+		func() error { return a.wirePgConn(opts, module("pgconn")) },
+
+		// PC03
+		func() error { return a.wireReadConnections() },
+
+		// PC04
+		func() error { return a.wireAppDatabases(opts) },
+
+		// PC07
+
+		// M8-P01
+		func() error { a.wirePages(opts.Pool); return nil },
+
+		// M8-P02
+
+		// M8-P04
+
+		// M8-P17
+
+		// M8-P18
+
+		// M8-P19
+
+		// M8-P20
 	} {
 		if err := step(); err != nil {
 			return err

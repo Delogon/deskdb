@@ -9,13 +9,14 @@ what a change will touch.
 
 Every computed field reads something else: a link reads the records of a table, a lookup or
 rollup reads a link field (and through it a field of another table), a formula reads fields of
-its own record. The base keeps a **dependency graph** of these reads. Its nodes are the live
+its own record, lookups and rollups included. The base keeps a **dependency graph** of these reads. Its nodes are the live
 fields and tables of one base; its edges are **stable ids**, never names:
 
 ```
 lookup "Price"  ──reads──▶  link "Items"  ──reads──▶  table "Items"
 rollup "Total"  ──reads──▶  link "Items"
 formula "Total" ──reads──▶  number "Price", number "Qty"
+formula "Gross" ──reads──▶  rollup "Total"
 ```
 
 An edge says "the field on the left cannot be computed if the thing on the right changes type
@@ -125,7 +126,9 @@ type it was not checked against. The policy is deterministic and lives in one pl
 | **trash the field** | invalidating | `409`, naming the direct dependents and counting the rest |
 | **trash a table** that live link fields of other tables point at, or whose fields they read | invalidating | `409`, naming the links and readers |
 | edit a computed field's own definition (its formula, its link field) | revalidated | its own reads must be live and must not close a cycle (`422`), **and** its readers must keep computing, which without a `Revalidator` they do not (`409`) |
-| restore a computed field | revalidated | every dependency must be live: `422` "restore X first" |
+| rewrite a formula that a lookup or rollup reads | revalidated | allowed while its result keeps its type, `409` otherwise |
+| let a plain formula read a lookup or rollup | revalidated | `409` when another plain formula reads it, see below |
+| restore a computed field | revalidated | every dependency must be live: `422` "restore X first"; a formula must still compile and keep its type |
 | restore a table whose fields read a table still in the trash | revalidated | `422` "restore X first" |
 
 An invalidating change with dependents is **refused, never cascaded**: the server does not
@@ -156,6 +159,13 @@ options-only change of a plain field or a link's rules do not. A `nil` error kee
 change supported, any error refuses it with that error's sentence. The formula type is
 expected to implement it by compiling its source again against the changed field, which is
 what makes `T({Name})` survive `text → email` and `{Price} * 2` refuse `number → text`.
+
+A formula that reads a lookup or a rollup, directly or through another formula, is a derived
+formula ([`formulas.md`](formulas.md) §10): it can be shown and rolled up, but not sorted or
+filtered. A change must not turn a formula into one behind its owner's back. So a plain formula
+that another plain formula reads cannot start to read a lookup or rollup: take it out of the other
+formula first, and put it back afterwards. The other direction is allowed. A formula that reads
+one which stopped being derived stays derived until it is saved again.
 
 ## 4. The API
 

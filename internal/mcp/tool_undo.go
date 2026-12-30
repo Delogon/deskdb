@@ -42,6 +42,7 @@ type changeLine struct {
 	ChangeID string    `json:"changeId"`
 	Base     string    `json:"base"`
 	Table    string    `json:"table,omitempty"`
+	Page     string    `json:"page,omitempty"`
 	Kind     string    `json:"kind"`
 	Records  int       `json:"records"`
 	At       time.Time `json:"at"`
@@ -156,7 +157,7 @@ func (e *Env) recentChanges(ctx context.Context, baseRef string) (Result, error)
 		}
 		for _, c := range page.Changes {
 			all = append(all, entry{id: c.ID, line: changeLine{
-				ChangeID: c.ID.String(), Base: b.Name, Table: c.TableName, Kind: c.Kind, Records: c.RecordCount,
+				ChangeID: c.ID.String(), Base: b.Name, Table: c.TableName, Page: c.PageName, Kind: c.Kind, Records: c.RecordCount,
 				At: c.CreatedAt, Undone: c.UndoneBy != nil, State: stateIfNotDone(c.State), CanUndo: c.CanUndo, WhyNot: c.WhyNot,
 			}})
 		}

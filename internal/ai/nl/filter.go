@@ -112,10 +112,7 @@ func (s *Service) filterFields(t tables.Table) []filterField {
 		if !ok {
 			continue
 		}
-		offered := typ.Operators()
-		if f.Type == fieldtypes.Formula {
-			offered = fieldtypes.FormulaOperators(f.Options)
-		}
+		offered := fieldtypes.OperatorsOf(typ, f.Options)
 		k := kindOf(f)
 		ff := filterField{kind: k, ops: map[string]bool{}}
 		for _, op := range offered {

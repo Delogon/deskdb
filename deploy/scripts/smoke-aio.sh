@@ -2,7 +2,9 @@
 # Smoke test of the all-in-one image: it starts, prints the setup token, passes /readyz, has no
 # TCP listener for PostgreSQL, runs with the pi profile settings, connects as the least-privilege
 # roles (never a superuser, no trusted socket), and stops cleanly on SIGTERM.
-# Prints the idle memory.
+# Prints the idle memory. Without --fallback it then checks the network endpoint in a second
+# container (DESKDB_POSTGRES_PORT, docs/POSTGRES.md), and that a start grants deskdb_owner again
+# what database logins need when a cluster lacks it.
 #
 # Usage: smoke-aio.sh <image> [--fallback]
 #   --fallback  forces the entrypoint's built-in fallback settings (AIO_FORCE_FALLBACK_PROFILE=1)
@@ -13,10 +15,14 @@ fallback=0
 [ "${2:-}" = "--fallback" ] && fallback=1
 name="deskdb-aio-smoke-$$"
 port="${SMOKE_PORT:-18080}"
+net="$name-endpoint"
+pgport="${SMOKE_POSTGRES_PORT:-15433}"
+tmp=$(mktemp -d)
 
 cleanup() {
-	docker rm -f "$name" >/dev/null 2>&1 || true
-	docker volume rm -f "$name-data" >/dev/null 2>&1 || true
+	docker rm -f "$name" "$net" >/dev/null 2>&1 || true
+	docker volume rm -f "$name-data" "$net-data" >/dev/null 2>&1 || true
+	rm -rf "$tmp"
 }
 trap cleanup EXIT
 
@@ -200,4 +206,78 @@ docker logs "$name" 2>&1 | grep -q 'stopping postgres' || {
 	echo "PostgreSQL was not stopped by the entrypoint" >&2
 	exit 1
 }
+if [ "$fallback" = 0 ]; then
+	echo "checking the network endpoint (DESKDB_POSTGRES_PORT)"
+	docker volume create "$net-data" >/dev/null
+	docker run -d --name "$net" \
+		--read-only --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add KILL --cap-add SETGID --cap-add SETUID --security-opt no-new-privileges:true \
+		--tmpfs /tmp:rw,noexec,nosuid,size=64m \
+		--tmpfs /run/postgresql:rw,nosuid,uid=70,gid=70,mode=0750 \
+		-v "$net-data:/data" \
+		-e DESKDB_PUBLIC_ORIGIN="http://localhost:$port" -e DESKDB_POSTGRES_PORT="$pgport" \
+		-p "127.0.0.1:$port:8080" -p "127.0.0.1:$pgport:$pgport" "$image" >/dev/null
+	wait_ready() {
+		i=0
+		until curl -fsS "http://127.0.0.1:$port/readyz" >/dev/null 2>&1; do
+			i=$((i + 1))
+			if [ "$i" -gt 90 ] || [ "$(docker inspect -f '{{.State.Running}}' "$net")" != true ]; then
+				echo "/readyz did not pass with DESKDB_POSTGRES_PORT" >&2
+				docker logs "$net" >&2
+				exit 1
+			fi
+			sleep 1
+		done
+	}
+	wait_ready
+	as_owner() { docker exec "$net" sh -c '. /data/roles.env && psql "$DESKDB_OWNER_DATABASE_URL" -v ON_ERROR_STOP=1 -tAc "$1"' sh "$1"; }
+	as_owner "CREATE ROLE deskdb_c_smokeread234 LOGIN PASSWORD 'smoke-read'" >/dev/null
+	as_owner "GRANT CONNECT ON DATABASE deskdb TO deskdb_c_smokeread234" >/dev/null
+	# As `deskdb maintain` (uid 65532) writes it.
+	docker exec -u 65532:70 "$net" sh -c 'printf "hostssl deskdb /^deskdb_c_ all scram-sha-256\n" >"$1"' sh /data/pg_hba.d/pgconn.conf
+	[ "$(as_owner 'SELECT pg_reload_conf()')" = t ] || {
+		echo "deskdb_owner cannot reload the configuration" >&2
+		exit 1
+	}
+	sleep 1
+	docker exec "$net" cat /data/pgtls/ca.crt >"$tmp/ca.crt"
+	chmod 0755 "$tmp"
+	chmod 0644 "$tmp/ca.crt"
+	outside() { # user password sslmode
+		docker run --rm --network host -v "$tmp/ca.crt:/ca.crt:ro" --entrypoint psql "$image" -Atc \
+			'SELECT version FROM pg_stat_ssl WHERE pid = pg_backend_pid()' \
+			"host=127.0.0.1 port=$pgport dbname=deskdb user=$1 password=$2 sslrootcert=/ca.crt sslmode=$3" 2>&1
+	}
+	got=$(outside deskdb_c_smokeread234 smoke-read verify-full) && [ "$got" = TLSv1.3 ] || {
+		echo "a read login cannot connect over TLS 1.3: $got" >&2
+		docker logs "$net" >&2
+		exit 1
+	}
+	app_pw=$(docker exec "$net" sh -c '. /data/roles.env && echo "$DESKDB_DATABASE_URL"' | sed 's#.*deskdb_app:\([^@]*\)@.*#\1#')
+	for attempt in "deskdb_c_smokeread234 smoke-read disable" "deskdb_app $app_pw verify-full"; do
+		# shellcheck disable=SC2086  # three words: user, password, sslmode
+		if got=$(outside $attempt); then
+			echo "PostgreSQL accepted '${attempt%% *}' (sslmode ${attempt##* }) over the network" >&2
+			exit 1
+		fi
+		case "$got" in
+		*"pg_hba.conf rejects"*) ;;
+		*) echo "${attempt%% *} was refused for another reason: $got" >&2 && exit 1 ;;
+		esac
+	done
+	echo "network endpoint: the read login connects with TLS 1.3; plain text and deskdb_app are refused"
+
+	# A cluster from before database logins: the next start grants again, in single-user mode.
+	docker stop -t 30 "$net" >/dev/null
+	echo "ALTER ROLE deskdb_owner NOCREATEROLE; REVOKE EXECUTE ON FUNCTION pg_catalog.pg_reload_conf() FROM deskdb_owner; REVOKE SET ON PARAMETER temp_file_limit FROM deskdb_owner; GRANT EXECUTE ON FUNCTION lo_create(oid) TO PUBLIC;" |
+		docker run --rm -i --user 70:70 -v "$net-data:/data" --entrypoint postgres "$image" --single -D /data/pg deskdb >/dev/null
+	docker run --rm --user 0:0 -v "$net-data:/data" --entrypoint rm "$image" /data/pgconn.grants
+	docker start "$net" >/dev/null
+	wait_ready
+	[ "$(as_owner "SELECT rolcreaterole AND has_function_privilege('pg_reload_conf()', 'execute') AND has_parameter_privilege('temp_file_limit', 'set') AND NOT has_function_privilege('lo_create(oid)', 'execute') FROM pg_roles WHERE rolname = current_user")" = t ] || {
+		echo "the start did not grant deskdb_owner again" >&2
+		docker logs "$net" >&2
+		exit 1
+	}
+	echo "a start grants deskdb_owner what database logins need"
+fi
 echo "smoke test passed"

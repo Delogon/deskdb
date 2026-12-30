@@ -12,8 +12,10 @@ import (
 	"github.com/google/uuid"
 )
 
+// formulaResultType is the result type of a formula that a statement can
+// compute, and empty for every other field, a derived formula included.
 func formulaResultType(f tables.Field) string {
-	if f.Type != fieldtypes.Formula {
+	if f.Type != fieldtypes.Formula || f.IsDerived() {
 		return ""
 	}
 	var o fieldtypes.FormulaOptions
@@ -49,6 +51,18 @@ func fieldProjection(b *sqlbuilder.Builder, t tables.Table, field tables.Field) 
 	if expr, ok := t.Access.ReducedSQL(field.ID, column(t, field.PhysicalName), b.Placeholder); ok {
 		return expr, formulas.NoFailure, nil
 	}
+	if field.IsDerived() {
+		// Whoever lets a person choose the field refuses it with a message
+		// before; the page query leaves it out (dataFields).
+		return "", "", fmt.Errorf("records: field %s is calculated from linked records and has no expression", field.ID)
+	}
+	return composeProjection(b, t, field)
+}
+
+// composeProjection is fieldProjection for any formula. The expressions of a
+// derived one name the columns of fieldtypes.LinkedColumns for every lookup
+// and rollup it reads, which the statement must provide (derived_formula.go).
+func composeProjection(b *sqlbuilder.Builder, t tables.Table, field tables.Field) (value, failure string, err error) {
 	// A formula marked "not personal data" reads a field the requester may not
 	// see and shows only its result, so it composes against every field.
 	t = t.Unrestricted()

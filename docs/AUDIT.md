@@ -480,6 +480,62 @@ fields, tables, members and counts only.
 
 | `workspace.ai_personal_update` | workspace | `enabled` (the new state), `host` (the provider's host), `local` (whether it is on a private network); `reason` is `provider_changed` when the switch went off because the instance's provider changed. An owner allowed or stopped personal data going to the AI provider. |
 
+<!-- PC01 -->
+
+### PostgreSQL logins
+
+What the maintenance process does to PostgreSQL logins by itself ([INSTALL.md](INSTALL.md#roles-for-postgres-connections)). No entry holds a password or its verifier.
+
+| Action | Object | Details |
+|---|---|---|
+| `pg_login.disable` | PostgreSQL login | `role`, `kind` (`read`, `app`), `reason` (`check_failed`, `owner_inactive`), `findings`: the check found the role with more or less than its design, or its owner's account closed, and switched it off. |
+| `pg_login.recreate` | PostgreSQL login | `role`, `kind`: the role was missing, as after a restore, and was made again, disabled and without a password. |
+
+<!-- PC03 -->
+
+Read connections to a base ([POSTGRES.md](POSTGRES.md#read-connections)). These entries are in the workspace's log. No entry holds a password. What a program reads over a connection is not recorded.
+
+| Action | Object | Details |
+|---|---|---|
+| `pg_connection.create` | read connection | `name`, `baseId`, `userId` (whose it is), `personalData` and, when it has one, `expiresAt`: a member made a read connection to a base. |
+| `pg_connection.rotate` | read connection | as above: the member set a new password. The old one stopped working. |
+| `pg_connection.revoke` | read connection | as above: the member or a workspace owner revoked it. |
+| `pg_connection.disable` | read connection | `name`, `baseId`, `userId`, `reason` (`no_access`, `two_factor`, `owner_inactive`, `expired`): DeskDB switched it off, because the member may not read the base any more or its time is over. |
+
+<!-- PC04 -->
+
+### App databases
+
+What an instance admin does to [app databases](POSTGRES.md#app-databases). The object is the app database; `name` and `database` are in the details.
+
+| Action | Object | Details |
+|---|---|---|
+| `app_database.create` | app database | `sizeLimitBytes`, `connectionLimit`. |
+| `app_database.rotate` | app database | A new password. |
+| `app_database.update` | app database | The note changed. |
+| `app_database.limit_change` | app database | The new `sizeLimitBytes` or `connectionLimit`. |
+| `app_database.disable` | app database | Switched off, to be deleted after seven days. |
+| `app_database.restore` | app database | Kept after all, or its login switched on again. |
+| `app_database.drop` | app database | The drop was asked for. No actor: the seven days were over. |
+
+<!-- M8-P01 -->
+
+### Pages
+
+Pages of a base ([PAGES.md](PAGES.md)). No entry holds the text of a block.
+
+| Action | Object | Details |
+|---|---|---|
+| `page.create` | page | `name`, `baseId`, `access`, `blocks` (how many). |
+| `page.update` | page | `name`, `baseId`, `changed` (`name`, `icon`, `document`), `version`; also for an undo. For a new order of a base's pages the object is the base, with `changed` (`order`) and `pages` (how many). |
+| `page.delete` | page | `name`, `baseId`: moved to the trash. Restoring it from there is `trash.restore`, deleting it for good `trash.purge`. |
+| `page.restore` | page | `name`, `baseId`, `restored` (the version put back), `version` (the new one). |
+| `page.access_update` | page | `name`, `baseId`, `from`, `to` (`base`, `draft`). |
+
+<!-- M8-P04 -->
+
+<!-- M8-P11 -->
+
 ### Reserved
 
 These names are reserved for M3 features built in parallel. They are in the

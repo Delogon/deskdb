@@ -88,6 +88,11 @@ export function useRealtimeState(): RealtimeState {
   return useContext(RealtimeContext).state
 }
 
+/** The live connection, for a page that follows resources of its own. */
+export function useRealtimeClient(): Realtime | null {
+  return useContext(RealtimeContext).client
+}
+
 /** Follows a workspace so base list updates arrive live. */
 export function useWorkspaceRealtime(workspaceId: string | undefined) {
   const { client } = useContext(RealtimeContext)

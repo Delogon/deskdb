@@ -66,7 +66,7 @@ func formulaFields(t tables.Table, exclude uuid.UUID) []formulaField {
 const formulaInstructions = `You write one formula for a formula field of a database app, from a description in everyday language. The formula is computed for each record from the values of that record's fields. Answer with JSON only, following the given schema.
 
 How a formula is written:
-- A field is written in curly braces with its exact name: {Price}. Use only the fields in the table block. The "returns" of a field is the type its value has in a formula.
+- A field is written in curly braces with its exact name: {Price}. Use only the fields in the table block. The "returns" of a field is the type its value has in a formula. A lookup or rollup field holds a value read from linked records and is used like any other field.
 - Numbers are written 12 or 12.5. Text is written in double quotes: "EUR". & joins text. The operators are + - * / % and the comparisons = != < <= > >=. Comparisons do not chain: write AND(a < b, b < c).
 - Call only the functions of the function list, with the argument types shown. Function names are not case-sensitive.
 - The formula is one expression of at most 4000 characters. It does not start with an equals sign.

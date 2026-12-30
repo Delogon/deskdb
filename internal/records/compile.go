@@ -64,12 +64,13 @@ func column(t tables.Table, name string) string {
 }
 
 // dataFields returns the fields that own a column and hold a value of the
-// record's own row. A system field shows a column every table already has, and
-// a link keeps its values in the links table, so neither one is selected here.
+// record's own row. A system field shows a column every table already has, a
+// link keeps its values in the links table, and a derived field is worked out
+// from the linked records later, so none of them is selected here.
 func dataFields(fields []tables.Field) []tables.Field {
 	out := make([]tables.Field, 0, len(fields))
 	for _, f := range fields {
-		if !isSystem(f.Type) && !isLink(f.Type) && f.Type != fieldtypes.Lookup && f.Type != fieldtypes.Rollup {
+		if !isSystem(f.Type) && !isLink(f.Type) && !f.IsDerived() {
 			out = append(out, f)
 		}
 	}
@@ -182,8 +183,8 @@ func (s *Service) sortKeys(t tables.Table, sorts []api.Sort) ([]sortKey, error) 
 			return nil, kernel.Invalid(fmt.Sprintf("The field \"%s\" holds personal data in a reduced form and cannot be sorted.", field.Name))
 		}
 		typ := s.mustType(field.Type)
-		if !typ.Sortable() {
-			return nil, kernel.Invalid(fmt.Sprintf("A table cannot be sorted by the field \"%s\".", field.Name))
+		if !fieldtypes.SortableWith(typ, field.Options) {
+			return nil, kernel.Invalid(fmt.Sprintf("A table cannot be sorted by the field \"%s\".%s", field.Name, whyDerived(field)))
 		}
 		key := sortKey{field: field, typ: typ, text: isText(field), onID: timeSortsOnID(t, field)}
 		switch sort.Direction {
@@ -341,8 +342,8 @@ func (s *Service) filterPredicate(b *sqlbuilder.Builder, t tables.Table, f api.F
 			return reducedPredicate(b, t, field, handling, op, f.Value)
 		}
 		typ := s.mustType(field.Type)
-		if !offers(typ, op) {
-			return "", kernel.Invalid(fmt.Sprintf("The operator %q does not apply to the field %q.", op, field.Name))
+		if !offers(typ, field, op) {
+			return "", kernel.Invalid(fmt.Sprintf("The operator %q does not apply to the field %q.%s", op, field.Name, whyDerived(field)))
 		}
 		raw, err := json.Marshal(f.Value)
 		if err != nil {
@@ -373,8 +374,10 @@ func (s *Service) filterPredicate(b *sqlbuilder.Builder, t tables.Table, f api.F
 
 // VisibleFilter returns the filter without the conditions on fields the
 // table does not have, as a saved view applies it to a member who may not see
-// every field (docs/PERMISSIONS.md). A group left without conditions goes
-// too; nil means no filter is left.
+// every field (docs/PERMISSIONS.md), and without those on fields that have
+// become calculated from linked records since the view was saved, as the app
+// drops them. A group left without conditions goes too; nil means no filter
+// is left.
 func VisibleFilter(t tables.Table, f *api.Filter) *api.Filter {
 	if f == nil {
 		return nil
@@ -397,18 +400,19 @@ func VisibleFilter(t tables.Table, f *api.Filter) *api.Filter {
 		if f.FieldID == nil {
 			return f
 		}
-		if _, ok := t.Field(*f.FieldID); !ok {
+		if field, ok := t.Field(*f.FieldID); !ok || field.IsDerived() {
 			return nil
 		}
 		return f
 	}
 }
 
-// VisibleSorts returns the sorts on fields the table has.
+// VisibleSorts returns the sorts on fields the table has and can still be
+// sorted by, like VisibleFilter.
 func VisibleSorts(t tables.Table, sorts []api.Sort) []api.Sort {
 	out := make([]api.Sort, 0, len(sorts))
 	for _, s := range sorts {
-		if _, ok := t.Field(s.FieldID); ok {
+		if field, ok := t.Field(s.FieldID); ok && !field.IsDerived() {
 			out = append(out, s)
 		}
 	}
@@ -575,6 +579,15 @@ func searchPredicate(b *sqlbuilder.Builder, t tables.Table, ids []uuid.UUID, sea
 	return sqlbuilder.Or(matches), nil
 }
 
-func offers(typ fieldtypes.Type, op fieldtypes.Operator) bool {
-	return slices.Contains(typ.Operators(), op)
+func offers(typ fieldtypes.Type, field tables.Field, op fieldtypes.Operator) bool {
+	return !field.IsDerived() && slices.Contains(typ.Operators(), op)
+}
+
+// whyDerived is the sentence that explains why a derived field cannot be used
+// in a query, to append to the refusal; it is empty for any other field.
+func whyDerived(field tables.Field) string {
+	if !field.IsDerived() {
+		return ""
+	}
+	return " Its value is calculated from linked records, so it can be shown but not sorted, filtered, grouped or summarised."
 }

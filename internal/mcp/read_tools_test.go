@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/Delogon/deskdb/internal/toolschema"
 )
 
 // M6-A06: the read tools of contracts section 4.
@@ -33,8 +35,8 @@ func TestReadToolsAreRegisteredAsReadOnly(t *testing.T) {
 
 func TestReadToolSchemasAreStable(t *testing.T) {
 	for _, tool := range Registry() {
-		a, _ := json.Marshal(inputSchema(tool.Input))
-		b, _ := json.Marshal(inputSchema(tool.Input))
+		a, _ := json.Marshal(toolschema.Of(tool.Input))
+		b, _ := json.Marshal(toolschema.Of(tool.Input))
 		if string(a) != string(b) {
 			t.Errorf("%s: the schema differs between two builds", tool.Name)
 		}

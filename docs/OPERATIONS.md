@@ -20,6 +20,8 @@ and checked as `deskdb_app` (see [BACKUP.md](BACKUP.md#the-weekly-restore-drill)
 | Audit retention (`audit.prune`) | `deskdb.audit_prune` is the owner's ([`AUDIT.md`](AUDIT.md)) |
 | Daily audit anchor and the signatures of anchors and pruning markers (`audit.anchor`) | `deskdb.audit_set_signature` is the owner's |
 | Collation rebuild (`admin.reindex_collation`) | `REINDEX` needs the table owner |
+| PostgreSQL logins: making, changing and dropping them (`pgconn.apply`) and the check every five minutes (`pgconn.check`). The server asks for the work: when rights or tables change, and once a minute for what expired or was missed (`pgconn.read_sweep`) | `CREATE ROLE`; see [INSTALL.md](INSTALL.md#roles-for-postgres-connections) |
+| App databases: dropping the due ones, their size limits, and the include file of `pg_hba.conf` (`pgconn.appdb`) | `CREATE` and `ALTER DATABASE`; see [POSTGRES.md](POSTGRES.md#app-databases) |
 | Creating the instance's signing key, once | the runtime role only reads `deskdb.signing_keys` |
 
 Both processes share the job table. The server enqueues these jobs (on their schedules, or when an
@@ -516,7 +518,7 @@ space below the line means "low".
 
 | Line | Defaults | What happens below it |
 |---|---|---|
-| Warning | 10% or 2 GiB (`DESKDB_DISK_WARN_PERCENT`, `DESKDB_DISK_WARN_BYTES`) | The alert `disk.warning` (banner, mail and the other channels, see Alerts). |
+| Warning | 10% or 2 GiB (`DESKDB_DISK_WARN_PERCENT`, `DESKDB_DISK_WARN_BYTES`) | The alert `disk.warning` (banner, mail and the other channels, see Alerts). [App databases](POSTGRES.md#app-databases) become read-only. |
 | Critical | 5% or 500 MiB (`DESKDB_DISK_CRITICAL_PERCENT`, `DESKDB_DISK_CRITICAL_BYTES`) | Read-only mode and the alert `disk.critical`. |
 
 Examples with the defaults: on a 2 TB disk the warning is at 2 GiB free and the critical line at

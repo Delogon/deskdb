@@ -104,6 +104,22 @@ From this release `deskdb serve` does not hold the owner role's URL and **refuse
 - **Own setups** (another supervisor, Kubernetes): run `deskdb maintain` next to the server, with `DESKDB_OWNER_DATABASE_URL`, the runtime role's `DESKDB_DATABASE_URL` (the restore drill restores archives as that role) and the server's other settings (the secret key, `DESKDB_AUDIT_RETENTION`, `DESKDB_BACKUP_*`, `DESKDB_DATA_DIR` when backups are stored there), and remove the owner URL from the server. Without a maintenance process nothing breaks at once: the jobs wait, and the scorecard row "The database role has least privilege" warns and an alert goes out after 10 minutes.
 - **A single-role setup** (no `DESKDB_OWNER_DATABASE_URL`, the server's role owns the tables) changes nothing: the server runs these jobs itself.
 
+## PostgreSQL logins
+
+DeskDB can hand out PostgreSQL logins ([INSTALL.md](INSTALL.md#roles-for-postgres-connections)). The feature is off, and nothing changes until an admin turns it on. It needs `deskdb_owner` to have `CREATEROLE`, which a new install and a conversion by `deskdb migrate` with a superuser URL give it. On any other existing install a superuser gives it once, if you want the feature:
+
+- **Compose.** Take the new compose files and `deploy/postgres-init`, then run:
+
+  ```sh
+  docker compose -f deploy/compose.yml up -d postgres
+  docker compose -f deploy/compose.yml exec postgres sh /docker-entrypoint-initdb.d/40-deskdb-pgconn.sh
+  ```
+
+- **All-in-one image.** Nothing to do.
+- **Other setups.** See [POSTGRES.md](POSTGRES.md#binary-systemd-and-external-postgresql).
+
+Over the network port, DeskDB's own roles and the superuser are now accepted only from the containers' networks (compose) or the socket (all-in-one). The port is for database logins. Anything else that reached PostgreSQL as one of these roles from another network is refused ([POSTGRES.md](POSTGRES.md#what-is-accepted-over-the-port)).
+
 ## Transport security (M5)
 
 What an M4 install sees (see [INSTALL.md](INSTALL.md#database-connection-security)):

@@ -1,7 +1,6 @@
 package fieldtypes
 
 import (
-	"bytes"
 	"encoding/json"
 	"github.com/google/uuid"
 )
@@ -61,6 +60,11 @@ func resultType(typ ID, options json.RawMessage) ID {
 		}
 		typ, options = cfg.TargetType, cfg.TargetOptions
 	}
+	if typ == Formula {
+		// A formula is aggregated as what it computes.
+		result, _ := formulaResult(options)
+		return result.ID()
+	}
 	return typ
 }
 
@@ -105,7 +109,7 @@ func (rollupType) Revalidate(raw json.RawMessage, self FieldRef, _ uuid.UUID, fi
 	if err != nil {
 		return err
 	}
-	if cfg.TargetType != target.Type || !bytes.Equal(cfg.TargetOptions, target.Options) {
+	if !cfg.sameTarget(target) {
 		return invalid("The target field's type or options changed.")
 	}
 	return nil

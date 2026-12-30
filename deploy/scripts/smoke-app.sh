@@ -11,6 +11,9 @@
 # pg_stat_ssl (ssl, TLS version, cipher) for the app's sessions and for a running pg_dump, and the
 # negotiated group of the server with `openssl s_client` where the PostgreSQL image has the openssl
 # command. The group of a session is not in pg_stat_ssl (see docs/OPERATIONS.md).
+# Last, the network endpoint (docs/POSTGRES.md): compose.yml with compose.postgres-port.yml, a read
+# login connecting over TLS 1.3 from outside the compose network, and the rejection of plain text
+# and of DeskDB's own roles from there.
 # Usage: smoke-app.sh <image>
 set -eu
 image="${1:?usage: smoke-app.sh <image>}"
@@ -30,8 +33,18 @@ deploy_dir="$(cd "$(dirname "$0")/.." && pwd)"
 init_dir="$deploy_dir/postgres-init"
 hba_file="$deploy_dir/postgres-conf/pg_hba.conf"
 tlsvol="$net-tls"
+endpoint="$net-endpoint" # the compose project of the network endpoint check
+pgport="${SMOKE_POSTGRES_PORT:-15432}"
+
+# compose.yml with the port overlay, as an operator runs it.
+endpoint_compose() {
+	DESKDB_IMAGE="$image" DESKDB_PUBLIC_ORIGIN="http://localhost:$port" DESKDB_POSTGRES_PORT="$pgport" \
+		POSTGRES_PASSWORD=smoke DESKDB_APP_PASSWORD=smoke-app DESKDB_OWNER_PASSWORD=smoke-owner \
+		docker compose -p "$endpoint" -f "$deploy_dir/compose.yml" -f "$deploy_dir/compose.postgres-port.yml" "$@"
+}
 
 cleanup() {
+	endpoint_compose down -v --remove-orphans >/dev/null 2>&1 || true
 	docker rm -f "$app" "$maint" "$pg" >/dev/null 2>&1 || true
 	docker rm -f "$net-dump" >/dev/null 2>&1 || true
 	docker volume rm -f "$vol" "$tlsvol" >/dev/null 2>&1 || true
@@ -235,4 +248,59 @@ code=$(docker inspect -f '{{.State.ExitCode}}' "$maint")
 	echo "unclean shutdown of deskdb maintain (exit code $code)" >&2
 	exit 1
 }
+echo "checking the network endpoint (compose.postgres-port.yml)"
+endpoint_compose run --rm -T deskdb-maintain migrate --yes || {
+	echo "migrating with the port overlay failed" >&2
+	endpoint_compose logs postgres >&2
+	exit 1
+}
+# A read login, made as `deskdb maintain` makes one: by deskdb_owner, which then writes the include
+# file (from the maintenance container) and reloads PostgreSQL.
+as_owner() {
+	endpoint_compose exec -T postgres psql -v ON_ERROR_STOP=1 -Atc "$1" \
+		"host=127.0.0.1 dbname=deskdb user=deskdb_owner password=smoke-owner sslmode=require"
+}
+as_owner "CREATE ROLE deskdb_c_smokeread234 LOGIN PASSWORD 'smoke-read'" >/dev/null
+as_owner "GRANT CONNECT ON DATABASE deskdb TO deskdb_c_smokeread234" >/dev/null
+endpoint_compose run --rm -T --no-deps --entrypoint sh deskdb-maintain \
+	-c 'printf "hostssl deskdb /^deskdb_c_ all scram-sha-256\n" >/pghba/pgconn.conf'
+[ "$(as_owner 'SELECT pg_reload_conf()')" = t ] || {
+	echo "deskdb_owner cannot reload the configuration" >&2
+	exit 1
+}
+sleep 1
+
+# The host's network is outside the compose networks: what arrives there comes through the port.
+outside() { # user password extra-connection-options
+	docker run --rm --network host -v "${endpoint}_pg_tls:/pgtls:ro" --entrypoint psql "$pgimage" -Atc \
+		'SELECT version FROM pg_stat_ssl WHERE pid = pg_backend_pid()' \
+		"host=127.0.0.1 port=$pgport dbname=deskdb user=$1 password=$2 sslrootcert=/pgtls/ca.crt $3" 2>&1
+}
+got=$(outside deskdb_c_smokeread234 smoke-read sslmode=verify-full) && [ "$got" = TLSv1.3 ] || {
+	echo "a read login cannot connect over TLS 1.3 from outside: $got" >&2
+	endpoint_compose logs postgres >&2
+	exit 1
+}
+refused() { # what, then the arguments of outside
+	what="$1"
+	shift
+	if got=$(outside "$@"); then
+		echo "PostgreSQL accepted $what from outside" >&2
+		exit 1
+	fi
+	case "$got" in
+	*"pg_hba.conf rejects"*) ;;
+	*) echo "$what was refused for another reason: $got" >&2 && exit 1 ;;
+	esac
+}
+refused "a connection without TLS" deskdb_c_smokeread234 smoke-read sslmode=disable
+refused "deskdb_app" deskdb_app smoke-app sslmode=verify-full
+refused "deskdb_owner" deskdb_owner smoke-owner sslmode=verify-full
+refused "the superuser" deskdb smoke sslmode=verify-full
+if outside deskdb_c_smokeread234 smoke-read "sslmode=require ssl_max_protocol_version=TLSv1.2" >/dev/null; then
+	echo "PostgreSQL accepted TLS 1.2 from outside" >&2
+	exit 1
+fi
+echo "network endpoint: the read login connects with TLS 1.3; plain text, TLS 1.2 and DeskDB's roles are refused"
+
 echo "app image smoke test passed"

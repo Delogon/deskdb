@@ -8,4 +8,10 @@ spool=/wal-spool
 mkdir -p "$spool"
 chown 70:65532 "$spool"
 chmod 2770 "$spool"
+# The include file of pg_hba.conf (docs/POSTGRES.md): deskdb-maintain (65532) writes it into this
+# volume, PostgreSQL only reads it.
+hba=/etc/deskdb/pg_hba.d
+mkdir -p "$hba"
+chown 65532:65532 "$hba"
+chmod 0755 "$hba"
 exec docker-entrypoint.sh "$@"

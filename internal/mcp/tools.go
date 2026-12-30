@@ -20,5 +20,6 @@ func Registry() []Tool {
 		createTableTool(),
 		changeFieldsTool(),
 		traverseTool(),
+		// M8-P10: five page tools
 	}
 }

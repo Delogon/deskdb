@@ -19,6 +19,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/toolschema"
 )
 
 // Path is where the endpoint is mounted.
@@ -117,7 +118,7 @@ func (s *Server) build() {
 		s.byName = make(map[string]*Tool, len(s.tools))
 		for i := range s.tools {
 			t := &s.tools[i]
-			s.schemas[t.Name] = inputSchema(t.Input)
+			s.schemas[t.Name] = toolschema.Of(t.Input)
 			s.byName[t.Name] = t
 		}
 	})

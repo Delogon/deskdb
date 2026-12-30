@@ -342,6 +342,61 @@ const (
 	WorkspaceAIPersonalUpdate Action = "workspace.ai_personal_update"
 )
 
+// PC01
+
+// What the maintenance process does to PostgreSQL logins by itself. What a
+// person asks for is recorded by the feature they use.
+const (
+	// PgLoginDisable: the check switched a login off.
+	PgLoginDisable Action = "pg_login.disable"
+	// PgLoginRecreate: the role was missing, as after a restore, and was made
+	// again, disabled and without a password.
+	PgLoginRecreate Action = "pg_login.recreate"
+)
+
+// PC03
+
+const (
+	// PgConnectionCreate, PgConnectionRotate and PgConnectionRevoke: a member
+	// made a read connection to a base, set a new password, or it was revoked.
+	PgConnectionCreate Action = "pg_connection.create"
+	PgConnectionRotate Action = "pg_connection.rotate"
+	PgConnectionRevoke Action = "pg_connection.revoke"
+	// PgConnectionDisable: DeskDB switched one off, because the member lost
+	// access or its time was over.
+	PgConnectionDisable Action = "pg_connection.disable"
+)
+
+// PC04
+
+// What an admin does to app databases.
+const (
+	AppDatabaseCreate      Action = "app_database.create"
+	AppDatabaseRotate      Action = "app_database.rotate"
+	AppDatabaseUpdate      Action = "app_database.update"
+	AppDatabaseLimitChange Action = "app_database.limit_change"
+	AppDatabaseDisable     Action = "app_database.disable"
+	AppDatabaseRestore     Action = "app_database.restore"
+	// AppDatabaseDrop has no actor when the seven days are over.
+	AppDatabaseDrop Action = "app_database.drop"
+)
+
+// M8-P01
+
+// Pages of a base. Details name the page and what changed, never the text of
+// its blocks.
+const (
+	PageCreate       Action = "page.create"
+	PageUpdate       Action = "page.update"
+	PageDelete       Action = "page.delete"
+	PageRestore      Action = "page.restore"
+	PageAccessUpdate Action = "page.access_update"
+)
+
+// M8-P04
+
+// M8-P11
+
 // Reserved for M3 features built in parallel. They are catalogued now so each
 // feature records under an agreed name; see docs/AUDIT.md.
 const (
@@ -562,6 +617,39 @@ var definitions = []Definition{
 	{PersonalHandlingSet, ScopeWorkspace, false},
 
 	{WorkspaceAIPersonalUpdate, ScopeWorkspace, false},
+
+	// PC01
+
+	{PgLoginDisable, ScopeInstance, false},
+	{PgLoginRecreate, ScopeInstance, false},
+
+	// PC03
+
+	{PgConnectionCreate, ScopeWorkspace, false},
+	{PgConnectionRotate, ScopeWorkspace, false},
+	{PgConnectionRevoke, ScopeWorkspace, false},
+	{PgConnectionDisable, ScopeWorkspace, false},
+
+	// PC04
+	{AppDatabaseCreate, ScopeInstance, false},
+	{AppDatabaseRotate, ScopeInstance, false},
+	{AppDatabaseUpdate, ScopeInstance, false},
+	{AppDatabaseLimitChange, ScopeInstance, false},
+	{AppDatabaseDisable, ScopeInstance, false},
+	{AppDatabaseRestore, ScopeInstance, false},
+	{AppDatabaseDrop, ScopeInstance, false},
+
+	// M8-P01
+
+	{PageCreate, ScopeWorkspace, false},
+	{PageUpdate, ScopeWorkspace, false},
+	{PageDelete, ScopeWorkspace, false},
+	{PageRestore, ScopeWorkspace, false},
+	{PageAccessUpdate, ScopeWorkspace, false},
+
+	// M8-P04
+
+	// M8-P11
 }
 
 var catalogue = func() map[Action]Definition {

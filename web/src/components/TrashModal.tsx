@@ -20,6 +20,8 @@ export function trashKindLabel(kind: string, t: Messages): string {
       return t.kindRecord
     case 'view':
       return t.trashKindView
+    case 'page':
+      return t.trashKindPage
     default:
       return kind
   }

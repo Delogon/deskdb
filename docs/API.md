@@ -59,9 +59,9 @@ A token reads and, only when you tick more, changes. The capability groups:
 | ----------- | -------------------------------------------------------------------------------------------- |
 | `read`      | Reading and exporting. Always present.                                                       |
 | `records`   | Creating and changing records, comments, imports and your own personal views.                |
-| `schema`    | Creating and changing tables, fields and shared views.                                       |
+| `schema`    | Creating and changing tables, fields, shared views and pages, and trashing pages.            |
 | `delete`    | Deleting records, tables, fields and bases (to the trash) and restoring from the trash.      |
-| `manage`    | Everything else your role allows: members, sharing, webhooks, automations, the audit log, snapshots, purging the trash, the workspace name. Not with `baseIds`. |
+| `manage`    | Everything else your role allows: members, sharing, who sees a page, webhooks, automations, the audit log, snapshots, purging the trash, the workspace name. Not with `baseIds`. |
 | `personal`  | Not an action group: lets personal data come back in clear. Off unless you tick it, and only if you may see personal data yourself. |
 
 What a token may do is what **all three** allow: your **current** role in the
@@ -128,6 +128,7 @@ The same endpoints manage tokens from a signed-in session:
 | Tables     | `GET /bases/{id}/tables`, `GET /tables/{id}` (with its fields and views)                                   |
 | Fields     | `GET /tables/{id}/fields`, `GET /fields/{id}`; `POST /tables/{id}/schema-changes` renames the table, changes fields (not their type) and adds fields in one transaction, all or nothing, and names every name clash before writing (`schema`) |
 | Views      | `GET /tables/{id}/views` (shared views, then your personal ones), `GET /views/{id}`                        |
+| Pages      | `GET`/`POST /bases/{id}/pages`, `PUT /bases/{id}/pages/order`, `GET`/`PATCH`/`DELETE /pages/{id}`, `GET /pages/{id}/versions`, `GET /pages/{id}/versions/{version}`, `POST /pages/{id}/versions/{version}/restore`, and `GET /page-blocks` for the kinds of block ([PAGES.md](PAGES.md)) |
 | Records    | `POST /tables/{id}/records/query`, `GET /tables/{id}/records/{recordId}`, bulk create, update and delete; `POST /tables/{id}/records/aggregate` counts and totals in groups, a date field by `bucket` (`minute` to `year`) in a `timeZone`, with `fill`, at most 2,000 groups ([charts](guide/charts.md)) |
 | Webhooks   | `GET`/`POST /bases/{id}/webhooks`, `GET`/`PATCH`/`DELETE /webhooks/{id}`, `…/rotate-secret`, `…/deliveries`, `…/deliveries/{deliveryId}/redeliver` (see [WEBHOOKS.md](WEBHOOKS.md)) |
 | Automations | `GET`/`POST /bases/{id}/automations`, `GET`/`PATCH`/`DELETE /automations/{id}`, `GET /automations/{id}/runs`, `POST /automations/{id}/test`, `POST /automations/{id}/webhook/rotate`, and the public `POST /hooks/{token}` of a webhook trigger ([AUTOMATIONS.md](AUTOMATIONS.md)) |
@@ -209,6 +210,10 @@ Every request that writes records is one **change**: it has an id (a UUID) that 
 in the `DeskDB-Change` header, and that the history entries of all its records share. A bulk
 create, update or delete, an import and an undo are each one change. Writes that other code makes
 through the same paths (an automation, a form) are changes too.
+
+A change to a [page](PAGES.md) is one as well: creating, changing, trashing and restoring it. Such a
+change has a `pageId` and a `pageName` and no `tableId`, no records and no diffs. Its undo either
+happens or answers 409, because the page was changed again since.
 
 | Request                          | What it does                                                          |
 | -------------------------------- | --------------------------------------------------------------------- |
@@ -335,6 +340,12 @@ events of that subscription from 1:
   gone by the time it is read.
 - `schema.changed` (fields were added, changed or removed) and
   `views.changed` carry no payload: fetch the table's fields or views again.
+- `page.changed` comes to a subscription of a **base** when a page is created,
+  changed, trashed or restored, or when who sees it changes. Its payload is
+  `{"pageId":"…"}`: fetch the page again, and the list of pages. Without a
+  `pageId` the order changed, or a snapshot replaced all pages. A change to a
+  draft comes only to its creator, on the subscription of the user, with the
+  `baseId` as well.
 
 Events are never skipped on a live connection: a client that does not keep
 up is disconnected instead. A gap in `seq` therefore cannot happen; treat one

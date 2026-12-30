@@ -59,7 +59,7 @@ Because the files are read after the snapshot ends, a file can be gone by then (
 
 pg_dump dumps every object of the schemas it dumps, so nothing in a base schema is left out, whatever made it (a view or a comment someone added by hand comes back too). A database with a schema DeskDB did not create, or with tables in `public`, is still refused for a whole-instance backup: the target of a restore must be a database of DeskDB's own.
 
-Outside DeskDB's own schemas, DeskDB creates nothing: no roles, no extensions, no event triggers. The dump of a whole instance holds the extensions and event triggers of the source (`CREATE EXTENSION IF NOT EXISTS`); the manifest lists them in `notes` and a restore prints them as warnings, because the target server must offer the extensions and restoring event triggers needs a superuser. Table ownership and grants are not restored (`pg_restore --no-owner --no-privileges`): restored objects belong to the restoring role.
+Outside DeskDB's own schemas, DeskDB creates nothing but the roles of [PostgreSQL logins](INSTALL.md#roles-for-postgres-connections), which are not in a backup (after a restore they are made again, without a password), and the schemas of their views (`c_*`), which are left out and built again. It makes no extensions and no event triggers. The dump of a whole instance holds the extensions and event triggers of the source (`CREATE EXTENSION IF NOT EXISTS`); the manifest lists them in `notes` and a restore prints them as warnings, because the target server must offer the extensions and restoring event triggers needs a superuser. Table ownership and grants are not restored (`pg_restore --no-owner --no-privileges`): restored objects belong to the restoring role.
 
 ## Restore
 
@@ -342,6 +342,7 @@ Restoring a base archive works on a running instance, in **one transaction** of 
 - A dump restores to the moment of an archive. To reach a moment in between, use [point-in-time recovery](#point-in-time-recovery) (compose and all-in-one out of the box; a self-managed external PostgreSQL with `DESKDB_PITR_SPOOL` too, see [PITR.md](PITR.md#external-postgresql); not a managed database service).
 - Archives are signed (hybrid Ed25519 and ML-DSA-65, see [Signed archives](#signed-archives)) when the instance has a signing key; one written before signing existed, or before `deskdb maintain` made the key, is not, and `restore` warns about it. Checksums alone find damage, not tampering. Whether an archive came from your instance is proved only by comparing its signing key with the kit, which `restore --kit` and `backup verify --kit` do.
 - Attachment objects in S3 are not in the archive.
+- [App databases](POSTGRES.md#app-databases) are not in the archive.
 - Restore needs the archive as a seekable file. A base restore reads it once per section of the dump.
 - Backup, restore and snapshots need `pg_dump` and `pg_restore` of the server's major version or newer ([INSTALL.md](INSTALL.md)). An archive written by a newer pg_dump may need an equally new pg_restore.
 - The restore target is an empty database; merging into a live instance exists only for base archives.

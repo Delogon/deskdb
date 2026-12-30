@@ -64,14 +64,26 @@ export function valueTypeOf(field: TypedField | undefined): string | undefined {
   return typeof result === 'string' ? FORMULA_RESULT_TYPES[result] : undefined
 }
 
+/**
+ * A value that comes from linked records: a lookup, a rollup, or a formula
+ * that reads one. The server can show it but not sort, filter, group or
+ * summarise by it.
+ */
+export const isDerived = (field: TypedField): boolean =>
+  field.type === 'lookup' ||
+  field.type === 'rollup' ||
+  (field.type === 'formula' && fieldOptions(field)?.derived === true)
+
 const NUMERIC = ['number', 'rating', 'autoNumber']
 const TEMPORAL = ['date', 'dateTime', 'createdTime', 'lastModifiedTime']
 
-export const isNumeric = (field: TypedField): boolean => NUMERIC.includes(valueTypeOf(field) ?? '')
+/** Holds numbers the server can add up. */
+export const isNumeric = (field: TypedField): boolean =>
+  !isDerived(field) && NUMERIC.includes(valueTypeOf(field) ?? '')
 
-/** A date or a time. */
+/** A date or a time the server can group by. */
 export const isTemporal = (field: TypedField): boolean =>
-  TEMPORAL.includes(valueTypeOf(field) ?? '')
+  !isDerived(field) && TEMPORAL.includes(valueTypeOf(field) ?? '')
 
 /** Holds days only, with no time of day. */
 export const isDayOnly = (field: TypedField): boolean => valueTypeOf(field) === 'date'
@@ -94,7 +106,7 @@ export const canSplitBy = (field: { type: string }): boolean =>
 
 /** A field whose group totals the grid asks the server for. */
 export const hasGroupTotal = (field: TypedField): boolean =>
-  ['number', 'checkbox'].includes(valueTypeOf(field) ?? '')
+  !isDerived(field) && ['number', 'checkbox'].includes(valueTypeOf(field) ?? '')
 
 /** Types whose values the server computes, so a person cannot type them. */
 const COMPUTED_TYPES = new Set([
@@ -112,6 +124,7 @@ export const isComputedType = (type: string): boolean => COMPUTED_TYPES.has(type
 
 /** The summary operators a column footer offers for the field. */
 export function summaryOperatorsFor(field: TypedField): string[] {
+  if (isDerived(field)) return ['count']
   const type = valueTypeOf(field)
   const count = ['count', 'empty', 'filled', 'unique']
   if (NUMERIC.includes(type ?? '')) return [...count, 'sum', 'average', 'min', 'max']

@@ -9,14 +9,17 @@ import (
 // Change is the summary of one change set: everything one request, one import,
 // one automation run or one undo wrote to records (M6-A02).
 type Change struct {
-	ID          uuid.UUID `json:"id"`
-	BaseID      uuid.UUID `json:"baseId"`
-	TableID     uuid.UUID `json:"tableId" doc:"The table the request named. A link write touches other tables as well; the entries show them."`
-	TableName   string    `json:"tableName,omitempty" doc:"Empty when the caller may not see the table."`
-	Kind        string    `json:"kind" enum:"create,update,delete,restore,import,undo"`
-	Source      string    `json:"source" enum:"web,api,import,automation,form,mcp"`
-	RecordCount int       `json:"recordCount" doc:"How many history entries the change wrote, one per record and table."`
-	CreatedAt   time.Time `json:"createdAt"`
+	ID     uuid.UUID `json:"id"`
+	BaseID uuid.UUID `json:"baseId"`
+	// TableID or PageID says what the change is about.
+	TableID     *uuid.UUID `json:"tableId,omitempty" doc:"The table the request named, for a change to records. A link write touches other tables as well; the entries show them."`
+	TableName   string     `json:"tableName,omitempty" doc:"Empty when the caller may not see the table."`
+	PageID      *uuid.UUID `json:"pageId,omitempty" doc:"The page, for a change to a page."`
+	PageName    string     `json:"pageName,omitempty" doc:"Empty when the caller may not see the page, or when it is gone."`
+	Kind        string     `json:"kind" enum:"create,update,delete,restore,import,undo"`
+	Source      string     `json:"source" enum:"web,api,import,automation,form,mcp"`
+	RecordCount int        `json:"recordCount" doc:"How many history entries the change wrote, one per record and table."`
+	CreatedAt   time.Time  `json:"createdAt"`
 	// Actor is the person, or the owner of the token. Absent for an automation,
 	// a public form and a person that no longer exists.
 	Actor *RecordHistoryActor `json:"actor,omitempty"`

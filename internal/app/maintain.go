@@ -18,6 +18,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup/backupops"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/jobs"
+	"github.com/Delogon/deskdb/internal/pgconn"
 	"github.com/Delogon/deskdb/internal/pgext"
 )
 
@@ -43,8 +44,8 @@ const maintainWorkers = 2
 // MaintenanceKinds are the job kinds that need the owner role: the collation
 // reindex (REINDEX needs the table owner), the restore drill (CREATE
 // DATABASE), audit retention and the anchor with its signatures (functions
-// only the owner may call, migration 0054), and the heartbeat that tells the
-// scorecard that a process runs them.
+// only the owner may call, migration 0054), the PostgreSQL logins (CREATE
+// ROLE), and the heartbeat that tells the scorecard that a process runs them.
 func MaintenanceKinds() []string {
 	return []string{
 		admin.KindReindexCollation,
@@ -56,6 +57,16 @@ func MaintenanceKinds() []string {
 		partitionMaintainKind,
 
 		pgext.KindEnsure,
+
+		// PC01
+		pgconn.KindApply, pgconn.KindCheck,
+
+		// PC02
+
+		// PC04
+		pgconn.KindAppDB,
+
+		// PC05
 	}
 }
 
@@ -99,6 +110,8 @@ func (a *App) StartMaintenance(parent context.Context) error {
 		cancel()
 		return err
 	}
+	a.startPgConn(ctx)
+	a.startAppDatabases(ctx, a.log)
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()

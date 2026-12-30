@@ -140,6 +140,7 @@ type Service struct {
 	authz       *authz.Service
 	types       *fieldtypes.Registry
 	views       Views
+	pages       Pages
 	attachments AttachmentCopier
 	records     RecordStore
 	background  backgroundConversion
@@ -334,8 +335,18 @@ func (s *Service) LoadWithSchemaLock(ctx context.Context, tx pgx.Tx, tableID uui
 // callers that serve a request must check membership of the tables'
 // WorkspaceID themselves.
 func (s *Service) LockTablesWithFields(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) ([]Table, error) {
-	rows, err := tx.Query(ctx, `SELECT `+tableColumns+liveTable+`
-		AND t.base_id = $1 ORDER BY t.ordinal, t.created_at, t.id FOR SHARE OF t`, baseID)
+	return tablesWithFields(ctx, tx, baseID, " FOR SHARE OF t")
+}
+
+// TablesWithFields is LockTablesWithFields without the lock, for a reader that
+// can live with a schema change a moment later.
+func (s *Service) TablesWithFields(ctx context.Context, q db.Querier, baseID uuid.UUID) ([]Table, error) {
+	return tablesWithFields(ctx, q, baseID, "")
+}
+
+func tablesWithFields(ctx context.Context, q db.Querier, baseID uuid.UUID, lock string) ([]Table, error) {
+	rows, err := q.Query(ctx, `SELECT `+tableColumns+liveTable+`
+		AND t.base_id = $1 ORDER BY t.ordinal, t.created_at, t.id`+lock, baseID)
 	if err != nil {
 		return nil, fmt.Errorf("tables: list base: %w", err)
 	}
@@ -347,7 +358,7 @@ func (s *Service) LockTablesWithFields(ctx context.Context, tx pgx.Tx, baseID uu
 	for i, t := range out {
 		ids[i] = t.ID
 	}
-	fields, err := loadFieldsOf(ctx, tx, ids)
+	fields, err := loadFieldsOf(ctx, q, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -409,8 +420,10 @@ func (s *Service) fieldsToAPIFor(a *Access, fields []Field) []api.Field {
 			// name the personal fields.
 			kept := map[string]any{}
 			if m, ok := options.(map[string]any); ok {
-				if rt, ok := m["resultType"]; ok {
-					kept["resultType"] = rt
+				for _, key := range []string{"resultType", "derived"} {
+					if v, ok := m[key]; ok {
+						kept[key] = v
+					}
 				}
 			}
 			options, link, lookup = kept, nil, nil
@@ -425,11 +438,7 @@ func (s *Service) fieldsToAPIFor(a *Access, fields []Field) []api.Field {
 		}
 		typ := s.mustType(f.Type)
 		var operators []string
-		available := typ.Operators()
-		if f.Type == fieldtypes.Formula {
-			available = fieldtypes.FormulaOperators(f.Options)
-		}
-		sortable := typ.Sortable()
+		available, sortable := fieldtypes.OperatorsOf(typ, f.Options), fieldtypes.SortableWith(typ, f.Options)
 		if handling := a.Handling(f.ID); handling != "" {
 			// A reduced form allows little (M6-A20): see access_reduce.go.
 			available, sortable = reducedOperators(handling), false
@@ -482,6 +491,11 @@ func linkOptions(f Field) *api.LinkFieldOptions {
 // link keeps its values in the links table, so neither one has a column of its
 // own to read or write.
 func (f Field) HasColumn() bool { return f.PhysicalName != "" }
+
+// IsDerived reports a field whose value comes from linked records: a lookup, a
+// rollup, or a formula that reads one. It has no SQL expression over the
+// record's own row, so it cannot be sorted, filtered, grouped or summarised.
+func (f Field) IsDerived() bool { return fieldtypes.IsDerived(f.Type, f.Options) }
 
 // IsReadOnly reports a field whose values come from the database or the
 // server, never from a client. An attachment is read-only to a record write

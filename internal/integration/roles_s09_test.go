@@ -30,12 +30,13 @@ func TestTheRuntimeRoleCannotReachTheHostOrChangeTheSchema(t *testing.T) {
 	if st.User != db.RoleApp || st.Superuser || st.CreateRole || st.Replication || st.Bypass || len(st.Dangerous) > 0 || st.OwnsSchema || !st.InBases {
 		t.Fatalf("the runtime role = %+v", st)
 	}
-	// None of the three roles is more than the design says.
+	// None of the three roles is more than the design says. Only deskdb_owner
+	// may create roles (PC01).
 	var bad int
 	if err := pool.QueryRow(ctx, `
 		SELECT count(*) FROM pg_roles r
 		WHERE r.rolname IN ('deskdb_owner', 'deskdb_bases', 'deskdb_app')
-		  AND (r.rolsuper OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls
+		  AND (r.rolsuper OR (r.rolcreaterole AND r.rolname <> 'deskdb_owner') OR r.rolreplication OR r.rolbypassrls
 		       OR pg_has_role(r.rolname, 'pg_read_server_files', 'USAGE')
 		       OR pg_has_role(r.rolname, 'pg_write_server_files', 'USAGE')
 		       OR pg_has_role(r.rolname, 'pg_execute_server_program', 'USAGE'))`).Scan(&bad); err != nil || bad != 0 {

@@ -1,0 +1,32 @@
+package app
+
+import (
+	"context"
+	"log/slog"
+
+	"github.com/Delogon/deskdb/internal/diskguard"
+	"github.com/Delogon/deskdb/internal/pgconn"
+)
+
+// wireAppDatabases builds the app databases (PC04). It runs after wirePgConn.
+func (a *App) wireAppDatabases(opts Options) error {
+	var err error
+	a.AppDatabases, err = pgconn.NewAppDatabases(a.PgConn, a.Jobs, opts.Cfg.PGHBAFile)
+	return err
+}
+
+// noteDisk hands the disk guard's findings to the app databases, which stop
+// taking writes before DeskDB does.
+func (a *App) noteDisk(ctx context.Context, st diskguard.Status) {
+	if a.AppDatabases != nil && st.Enabled {
+		a.AppDatabases.NoteDisk(ctx, st.ReadOnly || st.Level != diskguard.LevelOK.String())
+	}
+}
+
+// startAppDatabases looks after the app databases once when the maintenance
+// process starts; the schedule does it from then on.
+func (a *App) startAppDatabases(ctx context.Context, log *slog.Logger) {
+	if err := a.AppDatabases.Start(ctx); err != nil && ctx.Err() == nil {
+		log.Warn("could not queue the check of the app databases", "err", err)
+	}
+}

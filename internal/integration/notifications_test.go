@@ -351,7 +351,9 @@ func TestNotificationEmailIsBatchedIntoADigest(t *testing.T) {
 		t.Fatalf("a digest of one is about %q", second.Subject)
 	}
 
-	// The link in it turns mention e-mail off without signing in.
+	// The link in it turns mention e-mail off without signing in, once the
+	// transaction that sent the mail is through.
+	waitForDigests(t, f.s)
 	match := unsubscribeLink.FindStringSubmatch(second.Text)
 	if match == nil {
 		t.Fatalf("no unsubscribe link in:\n%s", second.Text)

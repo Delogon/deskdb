@@ -12,11 +12,8 @@ import { AppShell } from '../components/AppShell'
 import { AttachmentCover } from '../components/AttachmentField'
 import { BulkJobStatus } from '../components/BulkJobStatus'
 import type { PaletteCommand } from '../components/CommandPalette'
-import { ImportExportModal } from '../components/ImportExportModal'
-import { KeyboardHelpModal } from '../components/KeyboardHelpModal'
 import { RowBulkActions } from '../components/RowBulkActions'
 import { SelectAllMatching } from '../components/SelectAllMatching'
-import { TableCreateDialog } from '../components/TableCreateDialog'
 import { useToast } from '../components/Toast'
 import { useA11y } from '../lib/a11y'
 import { describe as describeError, missing } from '../lib/api/errors'
@@ -39,10 +36,11 @@ import {
 } from '../lib/api/queries'
 import { type AttachmentCellPath, uploadFile } from '../lib/attachments'
 import { dateValue, shiftEventDate } from '../lib/calendar'
-import { hasGroupTotal } from '../lib/fieldTypes'
+import { hasGroupTotal, isDerived } from '../lib/fieldTypes'
 import { useGridLabels } from '../lib/gridLabels'
 import { groupRows } from '../lib/groupedRows'
 import { fill, useI18n } from '../lib/i18n'
+import { lazyDialog } from '../lib/lazyDialog'
 import { linkOptionsOf } from '../lib/links'
 import { usePermissionsIn } from '../lib/permissions'
 import { showMasks } from '../lib/personalMask'
@@ -79,6 +77,17 @@ import { kanbanCounts, useViewModel } from './base/useViewModel'
 import { ViewBody } from './base/ViewBody'
 import { ViewToolbar } from './base/ViewToolbar'
 import type { ViewContext } from './base/viewContext'
+
+// Loaded when first opened, which keeps them out of the first load of a table.
+const ImportExportModal = lazyDialog(() =>
+  import('../components/ImportExportModal').then((m) => m.ImportExportModal),
+)
+const KeyboardHelpModal = lazyDialog(() =>
+  import('../components/KeyboardHelpModal').then((m) => m.KeyboardHelpModal),
+)
+const TableCreateDialog = lazyDialog(() =>
+  import('../components/TableCreateDialog').then((m) => m.TableCreateDialog),
+)
 
 /**
  * A base's table and the view open on it. The page reads the queries and the
@@ -135,12 +144,7 @@ export function BasePage({
   })
   const tableQuery = useTable(activeTableId)
   const tableFields = tableQuery.data?.fields
-  useBaseRealtime(
-    baseId,
-    tableFields?.some((field) => field.type === 'lookup' || field.type === 'rollup')
-      ? activeTableId
-      : undefined,
-  )
+  useBaseRealtime(baseId, tableFields?.some(isDerived) ? activeTableId : undefined)
   // The tables the link fields point at are followed too, so a renamed
   // record shows up in the cells that link to it.
   const linkedTableIds = useMemo(

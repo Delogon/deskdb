@@ -17,6 +17,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/Delogon/deskdb/internal/toolschema"
 )
 
 // ProtocolVersion is the one revision of the protocol the server speaks.
@@ -131,7 +133,7 @@ func argumentMessage(err error, in any) string {
 	if msg := shapeRefusal(err); msg != "" { // M7-D18: what is not done through MCP, and who does it
 		return msg
 	}
-	names := propertyNames(in)
+	names := toolschema.PropertyNames(in)
 	hint := ""
 	if len(names) > 0 {
 		hint = " Arguments of this tool: " + strings.Join(names, ", ") + "."

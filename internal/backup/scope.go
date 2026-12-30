@@ -52,6 +52,14 @@ var baseFilters = map[string]string{
 
 	// The summary row of each change to the base's records (kept by a restore over the base, left out of a fork, like the history it summarises).
 	"changes": "base_id = '%B%'",
+
+	// M8-P01
+
+	// A fork gives every id in a page's document its new value, as in a view's configuration.
+	"pages":         "base_id = '%B%'",
+	"page_versions": "page_id IN (SELECT id FROM deskdb.pages WHERE base_id = '%B%')",
+
+	// M8-P11
 }
 
 // baseNeverLoad are the deskdb tables of baseFilters whose rows a base restore
@@ -126,6 +134,24 @@ var instanceOnly = map[string]bool{
 
 	// The SQL setting of a base is a security decision of the instance's owners, and a lease belongs to a live connection.
 	"sql_bases": true, "sql_leases": true,
+
+	// PC01
+
+	// Logins belong to the instance; their roles are not in a backup, so a restore makes them again without a password.
+	"pg_logins": true, "pgconn_state": true,
+
+	// PC03
+
+	// Read connections belong to the logins above; their marks are work in progress.
+	"pg_read_connections": true, "pg_read_changes": true,
+
+	// PC04
+	// Which app databases there are, next to their logins. Their content is not in a DeskDB backup.
+	"app_databases": true,
+
+	// PC05
+
+	// M8-P19
 }
 
 func baseSelect(table string, columns []string, base uuid.UUID) string {

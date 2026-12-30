@@ -127,6 +127,7 @@ export const en = {
   kindRecord: 'Record',
   kindView: 'Views',
   trashKindView: 'View',
+  trashKindPage: 'Page',
   viewGrid: 'Grid',
   viewKanban: 'Kanban',
   viewCalendar: 'Calendar',
@@ -1477,7 +1478,8 @@ export const en = {
   fieldRequiredTag: 'Required',
   fieldUniqueTag: 'Unique',
   fieldModalFormulaLabel: 'Formula',
-  fieldModalFormulaHint: 'Reference a field by name, for example {example}.',
+  fieldModalFormulaHint:
+    'Reference a field by name, for example {example}. Lookups and rollups work too, but a formula that reads one cannot be sorted, filtered or grouped.',
   lookupLinkField: 'Link field',
   lookupChooseField: 'Choose a field',
   lookupTargetField: 'Target field',
@@ -2086,7 +2088,7 @@ export const en = {
 
   chartNotSetUp: 'This chart is not set up yet.',
   chartHiddenField:
-    'This chart uses a field that is hidden from you, for example one with personal data. It is not shown.',
+    'This chart uses a field that it cannot show: one that is hidden from you, for example with personal data, or one that is calculated from linked records.',
   chartSetup: 'Chart settings',
   chartType: 'Chart type',
   chartTypeLine: 'Line',
@@ -2948,6 +2950,54 @@ export const en = {
   // UX-G
   setupStepOf: 'Step {n} of 3',
   setupPasswordRule: 'Use at least {n} characters.',
+  // PC03
+
+  // PC04
+
+  // PC06
+
+  // PC07
+
+  // M8-P03
+  pageNotAvailable: 'Not available to you',
+  pageGone: 'This page does not exist or is not available to you.',
+  pageToBase: 'Back to the base',
+  pageEmpty: 'This page has no blocks yet.',
+  pageBlockBroken: 'This block could not be shown.',
+  pageBlockUnknown: 'This kind of block is not available in this version.',
+  pageBlockTimeout: 'This block took too long to load.',
+  pageBlockRetry: 'Try again',
+  pageDrift: 'This block needs attention',
+  pageBlockHeading: 'Heading',
+  pageBlockText: 'Text',
+  pageBlockLinks: 'Links',
+  pageBlockGeneric: 'Block',
+
+  // M8-P04
+
+  // M8-P06
+
+  // M8-P07
+
+  // M8-P08
+
+  // M8-P09
+
+  // M8-N02
+
+  // M8-P11
+
+  // M8-P12
+
+  // M8-P13
+
+  // M8-P17
+
+  // M8-P18
+
+  // M8-P19
+
+  // M8-P20
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

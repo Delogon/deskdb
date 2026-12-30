@@ -16,6 +16,8 @@ import {
   type Formatting,
   isDateField,
   isDayField,
+  isNumberField,
+  isXField,
   MAX_SERIES,
   metricLabel,
   PRESETS,
@@ -89,8 +91,12 @@ export function ChartView({
   const visibleConfig =
     config !== undefined &&
     x !== undefined &&
+    isXField(x) &&
     metrics.length > 0 &&
-    metrics.every((m, i) => m.operator === 'count' || metricFields[i] !== undefined)
+    metrics.every((m, i) => {
+      const field = metricFields[i]
+      return m.operator === 'count' || (field !== undefined && isNumberField(field))
+    })
   const timeZone = config?.x?.timeZone || workspaceTimeZone || browserTimeZone()
   const fmt: Formatting = {
     locale,
