@@ -1,7 +1,8 @@
 // Choosing what a property names, by name instead of by id.
+
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button, Select, TextInput } from '../../../components/ui'
 import { useAutomations } from '../../../lib/api/automations'
 import type { Field } from '../../../lib/api/generated'
@@ -11,10 +12,12 @@ import { fill, useI18n } from '../../../lib/i18n'
 import { usePageText } from '../../../locales/pages'
 import { useBasePages } from './api'
 import { useBlockKit, useEditorKit } from './context'
+import { keepInList } from './focus'
 import { wantsRecord } from './hints'
 import { Row } from './Row'
+import { SoftButton } from './SoftButton'
 import type { Scope } from './schema'
-import { freeName, namePattern } from './variables'
+import { freeName, isBuiltin, namePattern } from './variables'
 
 type Wiring = { id?: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean }
 
@@ -142,25 +145,41 @@ export function ListButtons({
   const text = usePageText()
   return (
     <span className="flex shrink-0">
-      <Button
+      <SoftButton
         variant="icon"
         aria-label={fill(text.editorItemUp, { name })}
-        disabled={index === 0}
-        onClick={() => onMove(index - 1)}
+        data-list="up"
+        off={index === 0}
+        onClick={(event) => {
+          keepInList(event.currentTarget, 'up', index - 1)
+          onMove(index - 1)
+        }}
       >
         <ArrowUp size={14} aria-hidden="true" />
-      </Button>
-      <Button
+      </SoftButton>
+      <SoftButton
         variant="icon"
         aria-label={fill(text.editorItemDown, { name })}
-        disabled={index === count - 1}
-        onClick={() => onMove(index + 1)}
+        data-list="down"
+        off={index === count - 1}
+        onClick={(event) => {
+          keepInList(event.currentTarget, 'down', index + 1)
+          onMove(index + 1)
+        }}
       >
         <ArrowDown size={14} aria-hidden="true" />
-      </Button>
-      <Button variant="icon" aria-label={fill(text.editorItemRemove, { name })} onClick={onRemove}>
+      </SoftButton>
+      <SoftButton
+        variant="icon"
+        aria-label={fill(text.editorItemRemove, { name })}
+        data-list="remove"
+        onClick={(event) => {
+          keepInList(event.currentTarget, 'remove')
+          onRemove()
+        }}
+      >
         <X size={14} aria-hidden="true" />
-      </Button>
+      </SoftButton>
     </span>
   )
 }
@@ -187,7 +206,7 @@ export function FieldsPicker({
   const text = usePageText()
   const left = fields.filter((field) => !value.includes(field.id))
   return (
-    <div className="space-y-1.5">
+    <div data-focus-scope className="space-y-1.5">
       {value.length > 0 ? (
         <ul className="divide-y divide-[var(--db-border-subtle)] rounded-md border border-[var(--db-border)]">
           {value.map((id, index) => {
@@ -209,6 +228,7 @@ export function FieldsPicker({
       ) : null}
       {left.length > 0 ? (
         <Select
+          data-list-add
           aria-label={`${label}: ${text.editorAddField}`}
           value=""
           onChange={(event) => {
@@ -328,6 +348,19 @@ export function useVariableName() {
     )
 }
 
+/** Why a variable cannot have this name, or undefined. */
+export function useNameProblem() {
+  const text = usePageText()
+  const { variables } = useEditorKit()
+  return (name: string, own?: string) => {
+    if (name === own) return undefined
+    if (!namePattern.test(name)) return text.editorVariableNameBad
+    return isBuiltin(name) || variables.some((other) => other.name === name)
+      ? fill(text.editorVariableNameTaken, { name })
+      : undefined
+  }
+}
+
 /** Declares a variable and hands back its name. */
 export function NewVariable({
   types,
@@ -340,17 +373,21 @@ export function NewVariable({
 }) {
   const { t } = useI18n()
   const text = usePageText()
-  const { variables } = useEditorKit()
   const nameFor = useVariableName()
   const [draft, setDraft] = useState<PageVariable>({ name: '', type: types[0] ?? 'text' })
   const [name, setName] = useState<string>()
   const table = useTable(draft.type === 'select' ? draft.tableId : undefined)
   const field = table.data?.fields?.find((candidate) => candidate.id === draft.fieldId)
   const suggested = nameFor(draft, field)
+  const refused = useNameProblem()(name?.trim() || suggested)
   return (
     <div className="space-y-3 rounded-md border border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-3">
       <VariableKind value={draft} types={types} onChange={setDraft} />
-      <Row label={text.editorVariableName} help={text.editorVariableNameHelp}>
+      <Row
+        label={text.editorVariableName}
+        help={text.editorVariableNameHelp}
+        problems={refused ? [{ code: 'invalid', path: 'name', message: refused }] : []}
+      >
         <TextInput
           value={name ?? suggested}
           maxLength={32}
@@ -359,8 +396,8 @@ export function NewVariable({
       </Row>
       <div className="flex gap-2">
         <Button
-          disabled={!variableReady(draft)}
-          onClick={() => onCreate({ ...draft, name: nameToUse(name, suggested, variables) })}
+          disabled={!variableReady(draft) || Boolean(refused)}
+          onClick={() => onCreate({ ...draft, name: name?.trim() || suggested })}
         >
           {text.editorCreateVariable}
         </Button>
@@ -372,18 +409,6 @@ export function NewVariable({
       </div>
     </div>
   )
-}
-
-/** The typed name when it is one and is free, or one made from it. */
-function nameToUse(
-  typed: string | undefined,
-  suggested: string,
-  taken: readonly PageVariable[],
-): string {
-  const name = typed?.trim()
-  if (!name) return suggested
-  const free = !taken.some((variable) => variable.name === name)
-  return free && namePattern.test(name) ? name : freeName(name, taken)
 }
 
 /** One of the page's variables, or a new one. */
@@ -409,6 +434,9 @@ export function VariablePicker({
   const { blockId } = useBlockKit()
   const nameFor = useVariableName()
   const [creating, setCreating] = useState(false)
+  const self = useRef<HTMLDivElement>(null)
+  /** What was pressed goes: the choice above it has the focus then. */
+  const back = () => self.current?.querySelector('select')?.focus()
   const record = wantsRecord(path)
   const choices = variables.filter(fits).map(({ name }) => ({ id: name, name }))
   const chosen = variables.find((variable) => variable.name === value)
@@ -426,7 +454,7 @@ export function VariablePicker({
     addVariable(variable)
   }
   return (
-    <div className="space-y-2">
+    <div ref={self} className="space-y-2">
       <Select
         {...wiring}
         value={value ?? ''}
@@ -451,8 +479,12 @@ export function VariablePicker({
       {creating ? (
         <NewVariable
           types={types}
-          onCancel={() => setCreating(false)}
+          onCancel={() => {
+            back()
+            setCreating(false)
+          }}
           onCreate={(variable) => {
+            back()
             onChange(variable.name)
             addVariable(variable)
             setCreating(false)
@@ -465,7 +497,10 @@ export function VariablePicker({
           <Button
             variant="quiet"
             className="!text-xs"
-            onClick={() => addFilterFor(chosen.name, blockId)}
+            onClick={() => {
+              back()
+              addFilterFor(chosen.name, blockId)
+            }}
           >
             {text.editorAddFilterFor}
           </Button>

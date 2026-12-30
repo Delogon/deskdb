@@ -164,5 +164,53 @@ test('a page is built from nothing in the editor', async ({ page }) => {
   await expect(page).not.toHaveURL(/edit=1/)
   await expect(page.locator('[data-block]')).toHaveCount(5)
   await expect(page.getByRole('region', { name: 'Totals' }).getByText('42')).toBeVisible()
+
+  // 640 by 450 is 1280 by 900 at 200% zoom; 375 is a phone.
+  for (const [width, height] of [
+    [640, 450],
+    [375, 740],
+  ] as const) {
+    await test.step(`the editor at ${width} by ${height}`, async () => {
+      await page.setViewportSize({ width, height })
+      await page.goto(`${address}?edit=1`)
+      const toolbar = page.getByRole('toolbar', { name: 'Page editor' })
+      await expect(handle('Chart')).toBeVisible()
+      // One row of controls, and most of the rest is the page.
+      expect((await toolbar.boundingBox())?.height).toBeLessThan(70)
+      const canvas = page.getByRole('region', { name: 'Page', exact: true })
+      expect((await canvas.boundingBox())?.height).toBeGreaterThan(120)
+      await expect(page.getByRole('complementary', { name: 'Properties' })).toHaveCount(0)
+
+      await handle('Chart').focus()
+      await page.keyboard.press('Enter')
+      // The properties are a sheet over the whole window.
+      expect((await dialog.boundingBox())?.height).toBeGreaterThan(height - 2)
+      await expect(dialog.getByLabel('Width')).toBeVisible()
+      await expectAccessible(page, `the properties at ${width}`)
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+      await expect(handle('Chart')).toBeFocused()
+
+      // Moving a block with the keyboard does not open the sheet.
+      await page.keyboard.press('ArrowUp')
+      await expect(dialog).toBeHidden()
+
+      await toolbar.getByRole('button', { name: 'More actions' }).click()
+      await page.getByRole('menuitem', { name: 'Undo' }).click()
+      await toolbar.getByRole('button', { name: 'More actions' }).click()
+      await page.getByRole('menuitem', { name: 'Version history' }).click()
+      await dialog.getByRole('button', { name: /^Version 1/ }).click()
+      // The sheet gets out of the way of the version that it shows.
+      await expect(dialog).toBeHidden()
+      await expect(page.getByRole('button', { name: 'Restore this version' })).toBeFocused()
+      await page.getByRole('button', { name: 'Back to editing' }).click()
+      await expect(toolbar.getByRole('button', { name: 'More actions' })).toBeFocused()
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      )
+      expect(overflow).toBeLessThanOrEqual(0)
+      await expectAccessible(page, `the editor at ${width}`)
+    })
+  }
   expect(errors).toEqual([])
 })

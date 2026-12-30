@@ -67,7 +67,11 @@ export function Group({
 }) {
   const id = useId()
   return (
-    <fieldset aria-describedby={problems.length > 0 ? id : undefined} className="min-w-0 space-y-2">
+    <fieldset
+      data-focus-scope
+      aria-describedby={problems.length > 0 ? id : undefined}
+      className="min-w-0 space-y-2"
+    >
       <legend className="mb-1 text-sm font-medium">{label}</legend>
       {help ? <p className="text-xs text-[var(--db-text-muted)]">{help}</p> : null}
       {children}

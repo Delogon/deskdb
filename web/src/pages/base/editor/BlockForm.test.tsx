@@ -57,8 +57,12 @@ async function open(first: PageBlock) {
     },
   }
 }
-const pick = async (label: string | RegExp, value: string) =>
-  fireEvent.change(await panel().findByLabelText(label), { target: { value } })
+const pick = async (label: string | RegExp, value: string) => {
+  const control = await panel().findByLabelText(label)
+  fireEvent.change(control, { target: { value } })
+  // A number is applied when its field is left.
+  if ((control as HTMLInputElement).type === 'number') fireEvent.blur(control)
+}
 
 beforeEach(() => {
   localStorage.setItem('deskdb_locale', 'en')

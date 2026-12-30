@@ -20,7 +20,7 @@ import {
   Sigma,
   SquareDashed,
 } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Modal } from '../../../components/Modal'
 import { Button, focusRing, TextInput } from '../../../components/ui'
 import { describe as describeError } from '../../../lib/api/errors'
@@ -34,6 +34,7 @@ import { useEditorKit } from './context'
 import { needsRecord, needsTable, startProps } from './defaults'
 import { NewVariable, TablePicker, useVariableName } from './pickers'
 import { Row } from './Row'
+import { SoftButton } from './SoftButton'
 import type { PropSchema, Props } from './schema'
 import { RecordValue } from './values'
 import { filterTypes } from './variables'
@@ -96,6 +97,22 @@ export function AddBlockDialog({
   const [chosen, setChosen] = useState<BlockInfo>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const body = useRef<HTMLDivElement>(null)
+  const step = useRef<HTMLDivElement>(null)
+  const previous = useRef<string>(undefined)
+
+  // The button that was pressed goes with its step: the focus follows.
+  useEffect(() => {
+    const before = previous.current
+    previous.current = chosen?.name
+    if (chosen) {
+      step.current
+        ?.querySelector<HTMLElement>('select, input, button:not([aria-disabled="true"])')
+        ?.focus()
+    } else if (before && open) {
+      body.current?.querySelector<HTMLElement>(`[data-kind="${before}"]`)?.focus()
+    }
+  }, [chosen, open])
 
   const close = () => {
     setSearch('')
@@ -182,7 +199,7 @@ export function AddBlockDialog({
         </p>
       ) : null}
       {!chosen ? (
-        <div className="space-y-3">
+        <div ref={body} className="space-y-3">
           <TextInput
             type="search"
             aria-label={text.editorSearchBlocks}
@@ -197,8 +214,9 @@ export function AddBlockDialog({
                 <li key={info.name}>
                   <button
                     type="button"
-                    disabled={busy}
-                    onClick={() => choose(info)}
+                    data-kind={info.name}
+                    aria-disabled={busy || undefined}
+                    onClick={() => !busy && choose(info)}
                     className={`flex h-full w-full items-start gap-3 rounded-lg border border-[var(--db-border)] p-3 text-left hover:bg-[var(--db-surface-hover)] ${focusRing}`}
                   >
                     <Icon
@@ -228,35 +246,43 @@ export function AddBlockDialog({
           <Button variant="quiet" onClick={() => setChosen(undefined)}>
             {text.editorOtherBlock}
           </Button>
-          {chosen.name === 'filter' ? (
-            <ForFilter
-              onUse={(uses) => void add(chosen, undefined, { uses })}
-              onCreate={(variable) => void add(chosen, undefined, { variable })}
-            />
-          ) : needsRecord(chosen.schema as PropSchema) ? (
-            <ForRecord busy={busy} onAdd={(tableId, more) => void add(chosen, tableId, more)} />
-          ) : (
-            <div>
-              <p className="mb-2 text-sm font-medium">{text.editorWhichTable}</p>
-              <ul className="grid gap-1.5 sm:grid-cols-2">
-                {tables.map((table) => (
-                  <li key={table.id}>
-                    <Button
-                      variant="quiet"
-                      disabled={busy}
-                      className="w-full !justify-start !py-2"
-                      onClick={() => void add(chosen, table.id)}
-                    >
-                      <span className="truncate">{table.name}</span>
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-              {tables.length === 0 ? (
-                <p className="text-sm text-[var(--db-text-muted)]">{text.editorNoTables}</p>
-              ) : null}
-            </div>
-          )}
+          {/* Its name says what is added, as the focus moves into it. */}
+          {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for the controls of a form */}
+          <div
+            ref={step}
+            role="group"
+            aria-label={fill(text.editorAddThis, { block: blockName(text, chosen.name) })}
+          >
+            {chosen.name === 'filter' ? (
+              <ForFilter
+                onUse={(uses) => void add(chosen, undefined, { uses })}
+                onCreate={(variable) => void add(chosen, undefined, { variable })}
+              />
+            ) : needsRecord(chosen.schema as PropSchema) ? (
+              <ForRecord busy={busy} onAdd={(tableId, more) => void add(chosen, tableId, more)} />
+            ) : (
+              <div>
+                <p className="mb-2 text-sm font-medium">{text.editorWhichTable}</p>
+                <ul className="grid gap-1.5 sm:grid-cols-2">
+                  {tables.map((table) => (
+                    <li key={table.id}>
+                      <SoftButton
+                        variant="quiet"
+                        off={busy}
+                        className="w-full !justify-start !py-2"
+                        onClick={() => void add(chosen, table.id)}
+                      >
+                        <span className="truncate">{table.name}</span>
+                      </SoftButton>
+                    </li>
+                  ))}
+                </ul>
+                {tables.length === 0 ? (
+                  <p className="text-sm text-[var(--db-text-muted)]">{text.editorNoTables}</p>
+                ) : null}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </Modal>
@@ -379,9 +405,9 @@ function ForRecord({
           {choice('later', text.editorRecordLater, text.editorRecordLaterHelp)}
         </fieldset>
       ) : null}
-      <Button disabled={busy || !tableId || (how === 'fixed' && !recordId)} onClick={submit}>
+      <SoftButton off={busy} disabled={!tableId || (how === 'fixed' && !recordId)} onClick={submit}>
         {text.editorAdd}
-      </Button>
+      </SoftButton>
     </div>
   )
 }

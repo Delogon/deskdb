@@ -1,6 +1,6 @@
 // Values as a block or a variable holds them: fixed, or the value of a variable.
 import { getSelectOptions } from '@deskdb/grid'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   type DraftValue,
   FormField as FieldInput,
@@ -35,15 +35,20 @@ export function RecordValue({
   onChange: (value: string[]) => void
 }) {
   const table = useTable(tableId)
+  const self = useRef<HTMLDivElement>(null)
   if (!table.data) return null
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div ref={self} className="flex flex-wrap items-center gap-2">
       {value.map((id) => (
         <RecordChip
           key={id}
           table={table.data}
           recordId={id}
-          onRemove={() => onChange(value.filter((item) => item !== id))}
+          onRemove={() => {
+            // The chip goes; the search field takes the focus.
+            self.current?.querySelector('input')?.focus()
+            onChange(value.filter((item) => item !== id))
+          }}
         />
       ))}
       <RecordFinder
