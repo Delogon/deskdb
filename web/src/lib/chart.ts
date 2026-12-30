@@ -1,3 +1,4 @@
+import { numberToText } from './api/exact'
 import type { AggregateGroupAnswer, Filter } from './api/generated'
 import { canSplitBy, isDayOnly, isNumeric, isTemporal } from './fieldTypes'
 
@@ -6,6 +7,8 @@ import { canSplitBy, isDayOnly, isNumeric, isTemporal } from './fieldTypes'
 // summary and the CSV. It has no React in it, so it is tested alone.
 
 export type ChartType = 'line' | 'area' | 'bar' | 'stackedBar'
+/** What can be drawn: the types of a chart view, and the pie of a page's chart block. */
+export type FigureType = ChartType | 'pie'
 export type Bucket = 'minute' | 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year'
 export type Operator = 'count' | 'sum' | 'average' | 'min' | 'max'
 export type RangePreset = 'day' | 'week' | 'month' | 'year' | 'all' | 'custom'
@@ -145,6 +148,9 @@ export interface Formatting {
   other: string
   quarter: string
   weekOf: string
+  /** For a checkbox axis. */
+  yes?: string
+  no?: string
 }
 
 function optionName(field: AxisField, id: unknown): string | undefined {
@@ -195,6 +201,7 @@ export function formatValue(
     }
   }
   if (field.type === 'singleSelect') return optionName(field, value) ?? String(value)
+  if (typeof value === 'boolean') return (value ? f.yes : f.no) ?? String(value)
   return String(value)
 }
 
@@ -216,13 +223,17 @@ export interface ChartData {
 
 function numeric(v: unknown): number | null {
   if (v === null || v === undefined) return null
-  const n = typeof v === 'number' ? v : Number(v)
+  // A number with more digits than a float holds, such as many an average,
+  // arrives as its text behind a mark (api/exact.ts).
+  const n = typeof v === 'number' ? v : Number(typeof v === 'string' ? numberToText(v) : v)
   return Number.isFinite(n) ? n : null
 }
 
 interface Cell {
   count: number
   metrics: Array<number | null>
+  /** A group too small to show a number about reduced personal data. */
+  hidden?: boolean
 }
 
 /** Combines the same number of several groups into one, as the server does for the table of a shared chart. */
@@ -285,7 +296,7 @@ export function buildChart(
       order.push(name)
     }
     const metrics = (g.metrics ?? []).map(numeric)
-    cells.get(name)?.set(key, { count: g.count, metrics })
+    cells.get(name)?.set(key, { count: g.count, metrics, hidden: g.countHidden })
     totals.set(name, (totals.get(name) ?? 0) + g.count)
   }
   // The group without a date comes last from the server; keep it last.
@@ -300,12 +311,14 @@ export function buildChart(
     settings.y.forEach((m, i) => {
       const values = points.map((p) => {
         const parts: Cell[] = []
+        let hidden = false
         const sources = name === fmt.other && folded ? rest : [name]
         for (const s of sources) {
           const c = cells.get(s)?.get(p.key)
-          if (c) parts.push(c)
+          if (c?.hidden) hidden = true
+          else if (c) parts.push(c)
         }
-        if (parts.length === 0) return m.operator === 'count' ? 0 : null
+        if (parts.length === 0) return m.operator === 'count' && !hidden ? 0 : null
         return merge(m.operator, i, parts)
       })
       const label = metricLabel(m, metricFields[i])

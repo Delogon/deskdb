@@ -1,10 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'
 import type { Filter } from '../lib/api/generated'
 import { aggregateOptions } from '../lib/api/viewData'
 import {
-  AUTO_POINTS,
   type AxisField,
   autoBucket,
   type Bucket,
@@ -12,13 +11,11 @@ import {
   type ChartRange,
   type ChartSettings,
   chartTable,
-  extremes,
   type Formatting,
   isDateField,
   isDayField,
   isNumberField,
   isXField,
-  MAX_SERIES,
   metricLabel,
   PRESETS,
   rangeWindow,
@@ -26,8 +23,8 @@ import {
   withRange,
 } from '../lib/chart'
 import { saveText } from '../lib/download'
-import { fill, plural, useI18n } from '../lib/i18n'
-import { type Focus, Legend, Patterns, Plot } from './chart/ChartPlot'
+import { fill, useI18n } from '../lib/i18n'
+import { ChartFigure } from './chart/ChartFigure'
 import { bucketName, ChartSettingsForm, presetName, typeName } from './chart/ChartSettingsForm'
 import { browserTimeZone, control } from './chart/shared'
 import type { ViewKindProps } from './viewKindProps'
@@ -59,7 +56,6 @@ export function ChartView({
   workspaceTimeZone,
 }: ChartViewProps) {
   const { t, locale } = useI18n()
-  const id = useId()
   const axis: AxisField[] = useMemo(
     () => fields.map((f) => ({ id: f.id, name: f.name, type: f.type, options: f.options })),
     [fields],
@@ -73,7 +69,6 @@ export function ChartView({
   const config = previewing ? draft : savedConfig
   const [asTable, setAsTable] = useState(false)
   const [range, setRange] = useState<ChartRange | undefined>(savedConfig?.range)
-  const [focus, setFocus] = useState<Focus | undefined>()
   const savedRange = useRef(savedConfig?.range)
   useEffect(() => {
     // A settings change saved by the editor replaces the viewer's range.
@@ -157,11 +152,6 @@ export function ChartView({
     answer.data && x && config
       ? buildChart(answer.data.groups ?? [], config, x, split, metricFields, bucket, fmt)
       : undefined
-  const numberFormat = useMemo(
-    () => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }),
-    [locale],
-  )
-
   const form = settingUp ? (
     <section aria-label={name} className="p-4 pb-0">
       <ChartSettingsForm
@@ -199,81 +189,7 @@ export function ChartView({
 
   const typeLabel = typeName(t, config.type)
   const table = data ? chartTable(data, x.name) : undefined
-  const ex = data ? extremes(data) : undefined
   const numbers = metrics.map((m, i) => metricLabel(m, metricFields[i])).join(', ')
-  const summary =
-    data && data.points.length > 0
-      ? [
-          fill(t.chartSummary, {
-            type: typeLabel,
-            numbers,
-            axis: x.name,
-            count: data.points.length,
-            first: data.points[0]?.label ?? '',
-            last: data.points[data.points.length - 1]?.label ?? '',
-          }),
-          ex?.highest
-            ? fill(t.chartSummaryHighest, {
-                value: numberFormat.format(ex.highest.value),
-                series: ex.highest.series,
-                point: ex.highest.point,
-              })
-            : '',
-          ex?.lowest
-            ? fill(t.chartSummaryLowest, {
-                value: numberFormat.format(ex.lowest.value),
-                series: ex.lowest.series,
-                point: ex.lowest.point,
-              })
-            : '',
-          data.folded ? fill(t.chartSummaryOther, { max: MAX_SERIES }) : '',
-        ]
-          .filter(Boolean)
-          .join(' ')
-      : ''
-  const active = focus && data ? data.series[focus.series] : undefined
-  const readout =
-    focus && data && active
-      ? fill(t.chartPointReadout, {
-          series: active.name,
-          point: data.points[focus.point]?.label ?? '',
-          value: numberFormat.format(active.values[focus.point] ?? 0),
-        })
-      : ''
-
-  const onKey = (event: React.KeyboardEvent) => {
-    if (!data || data.points.length === 0) return
-    const cur = focus ?? { series: 0, point: 0 }
-    const last = data.points.length - 1
-    let next: Focus | undefined
-    switch (event.key) {
-      case 'ArrowRight':
-        next = { ...cur, point: Math.min(last, focus ? cur.point + 1 : 0) }
-        break
-      case 'ArrowLeft':
-        next = { ...cur, point: Math.max(0, focus ? cur.point - 1 : 0) }
-        break
-      case 'ArrowDown':
-        next = { ...cur, series: Math.min(data.series.length - 1, focus ? cur.series + 1 : 0) }
-        break
-      case 'ArrowUp':
-        next = { ...cur, series: Math.max(0, focus ? cur.series - 1 : 0) }
-        break
-      case 'Home':
-        next = { ...cur, point: 0 }
-        break
-      case 'End':
-        next = { ...cur, point: last }
-        break
-      case 'Escape':
-        setFocus(undefined)
-        return
-      default:
-        return
-    }
-    event.preventDefault()
-    setFocus(next)
-  }
 
   const chart = (
     <section aria-label={settingUp ? t.chartPreview : name} className="flex flex-col gap-3 p-4">
@@ -361,87 +277,15 @@ export function ChartView({
           {t.chartNoData}
         </p>
       ) : (
-        <>
-          <p data-testid="chart-summary" className="text-sm">
-            {summary}
-          </p>
-          {asTable && table ? (
-            <div className="max-h-[28rem] overflow-auto">
-              <table className="min-w-full border-collapse text-sm">
-                <caption className="sr-only">{name}</caption>
-                <thead>
-                  <tr>
-                    {table.headers.map((h) => (
-                      <th
-                        key={h.key}
-                        scope="col"
-                        className="border border-[var(--db-border)] bg-[var(--db-surface-muted)] px-2 py-1 text-left"
-                      >
-                        {h.label}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {table.rows.map((row) => (
-                    <tr key={row.key}>
-                      {row.cells.map((cell) => (
-                        <td
-                          key={cell.key}
-                          className="border border-[var(--db-border)] px-2 py-1 tabular-nums"
-                        >
-                          {cell.text}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <>
-              {/* The legend swatches use the same patterns as the plot. */}
-              <svg width="0" height="0" aria-hidden="true" focusable="false" className="absolute">
-                <Patterns id="legend" series={data.series} />
-              </svg>
-              {/* The chart is one tab stop that the arrow keys move through; the table is the alternative. */}
-              <div
-                role="application"
-                // biome-ignore lint/a11y/noNoninteractiveTabindex: one tab stop for the whole chart
-                tabIndex={0}
-                aria-roledescription={t.chartRoleDescription}
-                aria-label={summary || name}
-                aria-describedby={`${id}-hint`}
-                className="rounded-md focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
-                onKeyDown={onKey}
-                onBlur={() => setFocus(undefined)}
-              >
-                <Plot
-                  data={data}
-                  type={config.type}
-                  id={id.replaceAll(':', '')}
-                  focus={focus}
-                  onFocus={setFocus}
-                  numberFormat={numberFormat}
-                />
-              </div>
-              <p id={`${id}-hint`} className="text-xs text-[var(--db-text-muted)]">
-                {t.chartKeyboardHint}
-              </p>
-              <p role="status" aria-live="polite" className="min-h-5 text-sm font-medium">
-                {readout}
-              </p>
-              <Legend data={data} type={config.type} />
-              <p className="text-xs text-[var(--db-text-muted)]">
-                {plural(locale, data.points.length, {
-                  one: t.chartPointsOne,
-                  other: fill(t.chartPointsMany, { count: data.points.length }),
-                })}
-                {data.points.length >= AUTO_POINTS ? ` ${t.chartManyPoints}` : ''}
-              </p>
-            </>
-          )}
-        </>
+        <ChartFigure
+          data={data}
+          type={config.type}
+          typeLabel={typeLabel}
+          numbers={numbers}
+          name={name}
+          xName={x.name}
+          asTable={asTable}
+        />
       )}
     </section>
   )

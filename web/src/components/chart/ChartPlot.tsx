@@ -105,6 +105,7 @@ export function Plot({
   focus,
   onFocus,
   numberFormat,
+  size,
 }: {
   data: ChartData
   type: ChartType
@@ -112,11 +113,14 @@ export function Plot({
   focus: Focus | undefined
   onFocus: (focus: Focus | undefined) => void
   numberFormat: Intl.NumberFormat
+  /** The drawing's own size, so that its text stays readable in a narrow place. */
+  size?: { width: number; height: number }
 }) {
+  const { width, height } = size ?? { width: WIDTH, height: HEIGHT }
   const stacked = type === 'stackedBar'
   const bars = type === 'bar' || stacked
   const n = data.points.length
-  const inner = { w: WIDTH - MARGIN.left - MARGIN.right, h: HEIGHT - MARGIN.top - MARGIN.bottom }
+  const inner = { w: width - MARGIN.left - MARGIN.right, h: height - MARGIN.top - MARGIN.bottom }
 
   // Stacked bars add the series up, positives and negatives apart.
   const stacks = useMemo(
@@ -163,12 +167,12 @@ export function Plot({
     MARGIN.top + inner.h - ((v - scale.min) / (scale.max - scale.min || 1)) * inner.h
   const band = inner.w / Math.max(n, 1)
   const cx = (i: number) => MARGIN.left + band * (i + 0.5)
-  const step = Math.max(1, Math.ceil(n / 8))
+  const step = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(inner.w / 90))))
   const barWidth = stacked ? band * 0.7 : (band * 0.8) / Math.max(data.series.length, 1)
 
   return (
     <svg
-      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+      viewBox={`0 0 ${width} ${height}`}
       className="h-auto w-full"
       aria-hidden="true"
       focusable="false"
@@ -178,7 +182,7 @@ export function Plot({
         <g key={tick}>
           <line
             x1={MARGIN.left}
-            x2={WIDTH - MARGIN.right}
+            x2={width - MARGIN.right}
             y1={y(tick)}
             y2={y(tick)}
             stroke="var(--db-border)"
@@ -200,7 +204,7 @@ export function Plot({
           <text
             key={p.key}
             x={cx(i)}
-            y={HEIGHT - MARGIN.bottom + 16}
+            y={height - MARGIN.bottom + 16}
             textAnchor="middle"
             fontSize="11"
             fill="var(--db-text-muted)"
@@ -309,7 +313,7 @@ export function Plot({
   )
 }
 
-export function Legend({ data, type }: { data: ChartData; type: ChartType }) {
+export function Legend({ data, type, id }: { data: ChartData; type: ChartType; id: string }) {
   const bars = type === 'bar' || type === 'stackedBar'
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
@@ -317,7 +321,7 @@ export function Legend({ data, type }: { data: ChartData; type: ChartType }) {
         <li key={s.key} className="inline-flex items-center gap-1.5">
           <svg width="22" height="12" aria-hidden="true" focusable="false">
             {bars ? (
-              <rect width="22" height="12" fill={`url(#legend-p${i})`} stroke={seriesColor(i)} />
+              <rect width="22" height="12" fill={`url(#${id}-p${i})`} stroke={seriesColor(i)} />
             ) : (
               <>
                 <line

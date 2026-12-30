@@ -21,6 +21,21 @@ export const en = {
   // M8-P06
 
   // M8-P07
+  pageChartPie: 'Pie',
+  pageChartTruncated: 'Only the largest groups are shown.',
+  pageChartHidden: 'Groups too small to show are left out.',
+  pageChartYes: 'Yes',
+  pageChartNo: 'No',
+  pageMetricOver: 'over {value}',
+  pageMetricAbout: 'about {value}',
+  pageMetricHidden: 'Too few records to show',
+  pageMetricNoValue: 'No value',
+  pageMetricPreviousDay: 'previous day',
+  pageMetricPreviousWeek: 'previous week',
+  pageMetricPreviousMonth: 'previous month',
+  pageMetricPreviousQuarter: 'previous quarter',
+  pageMetricPreviousYear: 'previous year',
+  pageMetricComparison: 'Comparison',
 
   // M8-P08
 

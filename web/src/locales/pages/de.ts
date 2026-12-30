@@ -19,6 +19,21 @@ export const de: PageMessages = {
   // M8-P06
 
   // M8-P07
+  pageChartPie: 'Kreis',
+  pageChartTruncated: 'Nur die größten Gruppen werden gezeigt.',
+  pageChartHidden: 'Zu kleine Gruppen werden weggelassen.',
+  pageChartYes: 'Ja',
+  pageChartNo: 'Nein',
+  pageMetricOver: 'über {value}',
+  pageMetricAbout: 'ungefähr {value}',
+  pageMetricHidden: 'Zu wenige Datensätze, um sie zu zeigen',
+  pageMetricNoValue: 'Kein Wert',
+  pageMetricPreviousDay: 'Vortag',
+  pageMetricPreviousWeek: 'Vorwoche',
+  pageMetricPreviousMonth: 'Vormonat',
+  pageMetricPreviousQuarter: 'Vorquartal',
+  pageMetricPreviousYear: 'Vorjahr',
+  pageMetricComparison: 'Vergleich',
 
   // M8-P08
 
