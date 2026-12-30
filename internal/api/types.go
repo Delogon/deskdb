@@ -280,6 +280,28 @@ type FieldConversionPreview struct {
 	// Its token covers the field and its readers, not every value, and the
 	// swap checks the required and unique rules again.
 	Background bool `json:"background"`
+	// Link is set for a conversion into a link field.
+	Link *FieldConversionLink `json:"link,omitempty"`
+}
+
+// FieldConversionLink says how the values of a field match the records of the
+// table it is to link to.
+type FieldConversionLink struct {
+	TargetTableID   uuid.UUID `json:"targetTableId"`
+	TargetTableName string    `json:"targetTableName"`
+	KeyFieldID      uuid.UUID `json:"keyFieldId"`
+	KeyFieldName    string    `json:"keyFieldName"`
+	// MatchedValues and UnmatchedValues count distinct values.
+	MatchedValues   int `json:"matchedValues"`
+	UnmatchedValues int `json:"unmatchedValues"`
+	// Unmatched lists up to 50 of the values without exactly one record. It
+	// is empty when either side holds personal data.
+	Unmatched []string `json:"unmatched" nullable:"false"`
+	Personal  bool     `json:"personal"`
+	// NewRecords is how many records would be created for values that no
+	// record has. Values that several records share are never created.
+	NewRecords          int    `json:"newRecords"`
+	CreateBlockedReason string `json:"createBlockedReason,omitempty"`
 }
 
 type FieldConversionSample struct {
@@ -668,6 +690,27 @@ type ImportSuggestions struct {
 	TimeSeries *ImportTimeSeriesSuggestion `json:"timeSeries,omitempty"`
 	// Hierarchy is set when a column refers to another column of the file.
 	Hierarchy *ImportHierarchySuggestion `json:"hierarchy,omitempty"`
+	// References are the columns that name records of another table of the
+	// base.
+	References []ImportReferenceSuggestion `json:"references,omitempty"`
+}
+
+// ImportReferenceSuggestion says that a column of the file names records of
+// another table.
+type ImportReferenceSuggestion struct {
+	Column          int       `json:"column"`
+	TargetTableID   uuid.UUID `json:"targetTableId"`
+	TargetTableName string    `json:"targetTableName"`
+	KeyFieldName    string    `json:"keyFieldName"`
+	// Distinct counts the column's different values, Matched those that name
+	// exactly one record. Percent is Matched of Distinct.
+	Distinct int  `json:"distinct"`
+	Matched  int  `json:"matched"`
+	Percent  int  `json:"percent"`
+	List     bool `json:"list"`
+	// Examples are up to five values of the file with no record. None when
+	// the column or the key field holds personal data.
+	Examples []string `json:"examples" nullable:"false"`
 }
 
 // ImportTimeSeriesSuggestion proposes importing the file into a new

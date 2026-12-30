@@ -5905,6 +5905,59 @@
         ],
         "type": "object"
       },
+      "FieldConversionLink": {
+        "additionalProperties": false,
+        "properties": {
+          "createBlockedReason": {
+            "type": "string"
+          },
+          "keyFieldId": {
+            "type": "string"
+          },
+          "keyFieldName": {
+            "type": "string"
+          },
+          "matchedValues": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "newRecords": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "personal": {
+            "type": "boolean"
+          },
+          "targetTableId": {
+            "type": "string"
+          },
+          "targetTableName": {
+            "type": "string"
+          },
+          "unmatched": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unmatchedValues": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "targetTableId",
+          "targetTableName",
+          "keyFieldId",
+          "keyFieldName",
+          "matchedValues",
+          "unmatchedValues",
+          "unmatched",
+          "personal",
+          "newRecords"
+        ],
+        "type": "object"
+      },
       "FieldConversionPreview": {
         "additionalProperties": false,
         "properties": {
@@ -5927,6 +5980,9 @@
           },
           "impact": {
             "$ref": "#/components/schemas/Impact"
+          },
+          "link": {
+            "$ref": "#/components/schemas/FieldConversionLink"
           },
           "lossyRows": {
             "format": "int64",
@@ -6937,6 +6993,57 @@
         ],
         "type": "object"
       },
+      "ImportReferenceSuggestion": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "distinct": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "examples": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "keyFieldName": {
+            "type": "string"
+          },
+          "list": {
+            "type": "boolean"
+          },
+          "matched": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "percent": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "targetTableId": {
+            "type": "string"
+          },
+          "targetTableName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "column",
+          "targetTableId",
+          "targetTableName",
+          "keyFieldName",
+          "distinct",
+          "matched",
+          "percent",
+          "list",
+          "examples"
+        ],
+        "type": "object"
+      },
       "ImportResult": {
         "additionalProperties": false,
         "properties": {
@@ -7031,6 +7138,15 @@
         "properties": {
           "hierarchy": {
             "$ref": "#/components/schemas/ImportHierarchySuggestion"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/ImportReferenceSuggestion"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "timeSeries": {
             "$ref": "#/components/schemas/ImportTimeSeriesSuggestion"

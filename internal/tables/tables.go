@@ -144,6 +144,8 @@ type Service struct {
 	attachments AttachmentCopier
 	records     RecordStore
 	background  backgroundConversion
+	// relationCreator adds missing records for a conversion into a link (M8-P17).
+	relationCreator RecordCreator
 	// pseudonyms holds the instance key that pseudonym codes derive from
 	// (M6-A20). Nil without a secret key: a pseudonym field stays hidden.
 	pseudonyms *secrets.Keyring

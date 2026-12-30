@@ -72,6 +72,7 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/naming"
@@ -300,7 +301,11 @@ func (s *Service) expandConversion(ctx context.Context, tx pgx.Tx, actor auth.Ac
 		id, field.ID, t.ID, t.WorkspaceID, string(plan.to.ID()), plan.options, nullable(planDefault), newColumn, actor.UserID); err != nil {
 		return api.Field{}, fmt.Errorf("tables: start field conversion: %w", err)
 	}
-	for _, stmt := range []string{add, trigger} {
+	stmts := []string{add, trigger}
+	if plan.to.Virtual() { // M8-P17: a link has no column
+		stmts = stmts[1:]
+	}
+	for _, stmt := range stmts {
 		if _, err := tx.Exec(ctx, stmt); err != nil {
 			return api.Field{}, fmt.Errorf("tables: expand field conversion: %w", err)
 		}
@@ -419,6 +424,11 @@ func (s *Service) abandonTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, state,
 		"DELETE FROM deskdb.field_conversion_dirty WHERE conversion_id = '" + conv.ID.String() + "'",
 	} {
 		if _, err := tx.Exec(ctx, stmt); err != nil {
+			return conversionRow{}, fmt.Errorf("tables: end field conversion: %w", err)
+		}
+	}
+	if conv.TargetType == string(fieldtypes.Link) { // M8-P17
+		if _, err := tx.Exec(ctx, `DELETE FROM deskdb.links WHERE field_id = $1`, conv.FieldID); err != nil {
 			return conversionRow{}, fmt.Errorf("tables: end field conversion: %w", err)
 		}
 	}

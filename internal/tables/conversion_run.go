@@ -2,6 +2,7 @@ package tables
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -12,7 +13,6 @@ import (
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/outbox"
-	"github.com/Delogon/deskdb/internal/trash"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -25,6 +25,8 @@ type run struct {
 	plan  conversion
 	// lastAnnounce throttles progress events.
 	lastAnnounce time.Time
+	// relation is set for a conversion into a link (M8-P17).
+	relation *relationResolver
 }
 
 func (s *Service) prepareRun(ctx context.Context, id uuid.UUID) (*run, error) {
@@ -48,6 +50,17 @@ func (s *Service) prepareRun(ctx context.Context, id uuid.UUID) (*run, error) {
 	field, ok := t.Field(conv.FieldID)
 	if !ok {
 		return nil, conversionRefused{"The field was removed during the conversion."}
+	}
+	if fieldtypes.ID(conv.TargetType) == fieldtypes.Link { // M8-P17
+		relation, err := s.relationResolverFor(ctx, s.pool, t, field, conv.TargetOptions)
+		if kernel.AsNotFound(err) {
+			return nil, conversionRefused{"The linked table or its key field was removed during the conversion."}
+		}
+		if err != nil {
+			return nil, err
+		}
+		plan := conversion{field: field, from: s.mustType(field.Type), to: s.mustType(fieldtypes.Link), options: conv.TargetOptions}
+		return &run{conv: conv, table: t, field: field, plan: plan, relation: relation}, nil
 	}
 	plan, err := s.newConversion(field, fieldtypes.ID(conv.TargetType), conv.TargetOptions)
 	if err != nil {
@@ -133,6 +146,20 @@ type convertedValue struct {
 	param any
 }
 
+// relationParam is the records a value names (M8-P17).
+func (r *run) relationParam(stored any) (any, error) {
+	before, err := r.plan.from.Decode(r.field.Options, stored)
+	if err != nil || fieldtypes.IsNull(before) {
+		return []string(nil), err
+	}
+	var text string
+	if json.Unmarshal(before, &text) != nil {
+		text = string(before)
+	}
+	ids, _ := r.relation.resolve(text)
+	return ids, nil
+}
+
 // convertRows converts the rows of a query that selects id and the old column.
 func (r *run) convertRows(rows pgx.Rows) ([]convertedValue, error) {
 	defer rows.Close()
@@ -142,6 +169,14 @@ func (r *run) convertRows(rows pgx.Rows) ([]convertedValue, error) {
 		var stored any
 		if err := rows.Scan(&id, &stored); err != nil {
 			return nil, fmt.Errorf("tables: scan record for conversion: %w", err)
+		}
+		if r.relation != nil { // M8-P17
+			param, err := r.relationParam(stored)
+			if err != nil {
+				return nil, fmt.Errorf("tables: decode value for conversion: %w", err)
+			}
+			out = append(out, convertedValue{id, param})
+			continue
 		}
 		before, err := r.plan.from.Decode(r.field.Options, stored)
 		if err != nil {
@@ -168,6 +203,14 @@ func (r *run) convertRows(rows pgx.Rows) ([]convertedValue, error) {
 func (r *run) write(ctx context.Context, tx pgx.Tx, values []convertedValue) error {
 	if len(values) == 0 {
 		return nil
+	}
+	if r.relation != nil { // M8-P17
+		links := make([]relationValue, len(values))
+		for i, v := range values {
+			ids, _ := v.param.([]string)
+			links[i] = relationValue{v.id, ids}
+		}
+		return relationWriteLinks(ctx, tx, r.field.ID, links)
 	}
 	prefix := "UPDATE " + sqlbuilder.New().QualIdent(r.table.SchemaName, r.table.PhysicalName).Text() +
 		" SET " + sqlbuilder.New().Ident(r.conv.NewColumn).Text() + " = "
@@ -283,6 +326,11 @@ func (r *run) resync(ctx context.Context, tx pgx.Tx, conv conversionRow) (int, e
 	for i, id := range found {
 		ids[i] = id.String()
 	}
+	if r.relation != nil { // M8-P17: new values, and records added to the target
+		if err := r.relation.load(ctx, tx); err != nil {
+			return 0, err
+		}
+	}
 	// A record deleted since has no row and nothing to convert; one that is
 	// written again after this read has a new entry.
 	rows, err := tx.Query(ctx, r.selectOld()+" WHERE id = ANY($1::uuid[]) ORDER BY id", pgx.QueryExecModeDescribeExec, ids)
@@ -360,7 +408,7 @@ func (s *Service) swapConversion(ctx context.Context, r *run) error {
 		}
 		table := sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName).Text()
 		newColumn := sqlbuilder.New().Ident(conv.NewColumn).Text()
-		if field.Required {
+		if field.Required && !plan.to.Virtual() {
 			var empty bool
 			err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM "+table+" WHERE "+newColumn+" IS NULL)").Scan(&empty)
 			if err != nil {
@@ -389,37 +437,27 @@ func (s *Service) swapConversion(ctx context.Context, r *run) error {
 			return err
 		}
 
-		if _, err := tx.Exec(ctx, `
-			UPDATE deskdb.fields SET type = $2, options = $3, default_value = $4, physical_name = $5 WHERE id = $1`,
-			field.ID, string(plan.to.ID()), plan.options, nullable(conv.TargetDefault), conv.NewColumn); err != nil {
-			return fmt.Errorf("tables: swap: %w", err)
-		}
-		// The old column stays, as a field in the trash: restoring it brings the
-		// old values back as a field of their own until the trash is purged.
-		keep := kernel.NewID()
-		keepName := field.Name
-		if r := []rune(keepName); len(r) > 100 {
-			keepName = string(r[:100])
-		}
-		keepName += " (before conversion)"
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO deskdb.fields
-				(id, table_id, physical_name, name, description, type, options, ordinal, is_primary, is_required, is_unique,
-				 default_value, deleted_at, deleted_by, personal_data, personal_handling, not_personal)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, FALSE, FALSE, $9, now(), $10, $11, $12, $13)`,
-			keep, t.ID, field.PhysicalName, keepName, field.Description, string(field.Type), field.Options,
-			field.Ordinal, nullable(field.DefaultValue), conv.StartedBy,
-			field.PersonalData, field.PersonalHandling, field.NotPersonal); err != nil {
-			return fmt.Errorf("tables: keep the old column: %w", err)
-		}
 		starter := auth.Actor{}
 		if conv.StartedBy != nil {
 			starter.UserID = *conv.StartedBy
 		}
-		if err := trash.Add(ctx, tx, t.WorkspaceID, starter, trash.Entry{
-			Kind: trash.KindField, ObjectID: keep, ParentID: &t.ID, Label: keepName,
-		}); err != nil {
+		options, newColumnName := plan.options, conv.NewColumn
+		if r.relation != nil { // M8-P17
+			if options, err = s.relationLinkOptions(plan.options); err != nil {
+				return err
+			}
+			plan.options, newColumnName = options, ""
+		}
+		// The old column stays, as a field in the trash.
+		if err := s.relationMoveColumn(ctx, tx, t, field, plan.to.ID(), options, conv.TargetDefault, newColumnName, starter); err != nil {
 			return err
+		}
+		if r.relation != nil { // records deleted during the conversion
+			linked := field
+			linked.Type, linked.Options = fieldtypes.Link, options
+			if err := clearOrphanedLinks(ctx, tx, t, linked); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM deskdb.field_conversion_dirty WHERE conversion_id = $1`, conv.ID); err != nil {
 			return fmt.Errorf("tables: swap: %w", err)
