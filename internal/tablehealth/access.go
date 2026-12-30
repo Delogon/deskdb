@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -84,6 +85,10 @@ func (s *Service) BaseHealth(ctx context.Context, actor auth.Actor, baseID uuid.
 	if err != nil {
 		return BaseHealth{}, err
 	}
+	s.remember(visible)
+	if err := s.forRole(ctx, baseID, m, visible); err != nil {
+		return BaseHealth{}, err
+	}
 	out := BaseHealth{Tables: make([]TableHealth, 0, len(visible)), Jobs: []jobs.HeavyStatus{}, LargeRows: s.largeRows(ctx)}
 	for _, e := range visible {
 		out.Tables = append(out.Tables, view(e, access, dis[e.Table.ID], heavy))
@@ -154,6 +159,23 @@ func (s *Service) viewOf(ctx context.Context, e entry, access *tables.Access) (T
 	return view(e, access, dis[e.Table.ID], heavy), nil
 }
 
+// narrowToRole applies forRole with the actor's role in the table's base.
+func (s *Service) narrowToRole(ctx context.Context, actor auth.Actor, e *entry) error {
+	if !slices.ContainsFunc(e.findings, func(f Finding) bool { return f.Needs != "" || IsSuggestion(f.Kind) }) {
+		return nil
+	}
+	m, err := s.o.Authz.MembershipIn(ctx, actor.UserID, e.Table.WorkspaceID, e.Table.BaseID)
+	if err != nil {
+		return err
+	}
+	es := []entry{*e}
+	if err := s.forRole(ctx, e.Table.BaseID, m, es); err != nil {
+		return err
+	}
+	*e = es[0]
+	return nil
+}
+
 // TableHealth returns the health of one table (capability group read).
 func (s *Service) TableHealth(ctx context.Context, actor auth.Actor, baseID, tableID uuid.UUID) (TableHealth, error) {
 	t, err := s.tableFor(ctx, actor, baseID, tableID, authz.ActionRead)
@@ -162,6 +184,10 @@ func (s *Service) TableHealth(ctx context.Context, actor auth.Actor, baseID, tab
 	}
 	e, err := s.one(ctx, tableID)
 	if err != nil {
+		return TableHealth{}, err
+	}
+	s.remember([]entry{e})
+	if err := s.narrowToRole(ctx, actor, &e); err != nil {
 		return TableHealth{}, err
 	}
 	return s.viewOf(ctx, e, t.Access)
@@ -197,6 +223,9 @@ func (s *Service) Apply(ctx context.Context, actor auth.Actor, baseID, tableID u
 	if err != nil {
 		return TableHealth{}, err
 	}
+	if err := s.narrowToRole(ctx, actor, &e); err != nil {
+		return TableHealth{}, err
+	}
 	f, ok := findingOf(e, kind, fieldIDs)
 	if !ok || !seeable(f, t.Access) {
 		return TableHealth{}, kernel.NotFound("finding")
@@ -222,6 +251,9 @@ func (s *Service) Apply(ctx context.Context, actor auth.Actor, baseID, tableID u
 	if err != nil {
 		return TableHealth{}, err
 	}
+	if err := s.narrowToRole(ctx, actor, &after); err != nil {
+		return TableHealth{}, err
+	}
 	return s.viewOf(ctx, after, t.Access)
 }
 
@@ -234,6 +266,9 @@ func (s *Service) Dismiss(ctx context.Context, actor auth.Actor, baseID, tableID
 	}
 	e, err := s.one(ctx, tableID)
 	if err != nil {
+		return TableHealth{}, err
+	}
+	if err := s.narrowToRole(ctx, actor, &e); err != nil {
 		return TableHealth{}, err
 	}
 	var found *Finding

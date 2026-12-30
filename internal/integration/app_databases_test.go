@@ -220,6 +220,10 @@ func TestAppDatabaseIsItsOwnersAlone(t *testing.T) {
 	}
 	var list api.AppDatabaseList
 	r := d.c.ok(http.MethodGet, url("admin", "app-databases"), nil, &list)
+	// Switching the logins off shuts out both databases.
+	if list.Endpoint.Logins < 2 {
+		t.Errorf("logins: %d", list.Endpoint.Logins)
+	}
 	if strings.Contains(string(r.body), made.Password) || !list.Available || list.Max != 5 || len(list.Extensions) == 0 {
 		t.Errorf("the list: %s", r.body)
 	}
@@ -443,6 +447,24 @@ func TestAppDatabaseDeletion(t *testing.T) {
 	d.mustWork(y.ID)
 	if d.exists(y.Database) || d.roleExists(y.Role) || len(b.done) != 2 {
 		t.Fatalf("left behind, backups %v", b.done)
+	}
+
+	// A drop whose last backup fails can give it up, and that is recorded.
+	z := d.create(api.AppDatabaseCreate{}).Database
+	b.broken = errors.New("no room for the backup")
+	d.post(z, "drop", api.AppDatabaseDrop{ConfirmDatabase: z.Database})
+	if err := d.work(z.ID); err == nil || !d.exists(z.Database) {
+		t.Fatalf("dropped without a backup: %v", err)
+	}
+	d.post(z, "drop", api.AppDatabaseDrop{ConfirmDatabase: z.Database, SkipBackup: true})
+	d.mustWork(z.ID)
+	if d.exists(z.Database) || len(b.done) != 2 {
+		t.Fatalf("left behind, backups %v", b.done)
+	}
+	if err := d.pool.QueryRow(ctx, `SELECT count(*) FROM deskdb.audit_events
+		WHERE action = $1 AND object_id = $2 AND details->>'finalBackup' = 'false'`,
+		string(audit.AppDatabaseDrop), z.ID.String()).Scan(&n); err != nil || n != 1 {
+		t.Errorf("%d events for the given up backup, %v", n, err)
 	}
 	for _, action := range []audit.Action{audit.AppDatabaseDisable, audit.AppDatabaseRestore, audit.AppDatabaseDrop} {
 		if err := d.pool.QueryRow(ctx, `SELECT count(*) FROM deskdb.audit_events WHERE action = $1`, string(action)).Scan(&n); err != nil || n == 0 {

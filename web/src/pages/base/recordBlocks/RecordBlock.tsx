@@ -44,6 +44,12 @@ export default function RecordBlock({ props, result, refresh }: BlockComponentPr
       (editable || (field.id !== primary?.id && field.id !== image)) &&
       !(props.hideEmpty && isEmptyValue(row?.values[field.id])),
   )
+  // A block that shows one thing does not name it twice: the name of the record
+  // alone needs no heading above it, and one long text needs no label below the
+  // heading.
+  const only = fields.length === 1 ? fields[0] : undefined
+  const headed = !(only && only.id === primary?.id)
+  const unlabelled = !editable && only?.type === 'longText'
   const side = props.layout === 'side' && image !== undefined
   const columns = props.columns === 2 ? 'sm:grid-cols-2' : ''
 
@@ -132,9 +138,11 @@ export default function RecordBlock({ props, result, refresh }: BlockComponentPr
           ) : null}
           <div className="min-w-0 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
-              <h3 className="min-w-0 break-words text-xl font-semibold">
-                {title || t.viewUntitled}
-              </h3>
+              {headed ? (
+                <h3 className="min-w-0 break-words text-xl font-semibold">
+                  {title || t.viewUntitled}
+                </h3>
+              ) : null}
               {props.title ? null : openButton}
             </div>
             {editable ? (
@@ -152,7 +160,8 @@ export default function RecordBlock({ props, result, refresh }: BlockComponentPr
                     {/* An attachment names itself. */}
                     <dt
                       className={
-                        field.type === 'attachment' && !isEmptyValue(row.values[field.id])
+                        unlabelled ||
+                        (field.type === 'attachment' && !isEmptyValue(row.values[field.id]))
                           ? 'sr-only'
                           : 'text-xs font-medium text-[var(--db-text-muted)]'
                       }

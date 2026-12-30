@@ -1,6 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { ChevronDown, Eye, Plus, Shield, Table2 } from 'lucide-react'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { PersonalHiddenNotice } from '../../components/PersonalHiddenNotice'
 import { PgAccessButton } from '../../components/pgaccess/PgAccessButton'
 import { ShellMenu } from '../../components/ShellMenu'
@@ -21,6 +21,10 @@ const PermissionsModal = lazyDialog(() =>
 const PersonalDataModal = lazyDialog(() =>
   import('../../components/PersonalDataModal').then((m) => m.PersonalDataModal),
 )
+
+// Loaded on demand: the first load of a base has a budget.
+const SuggestionsBadge = lazy(() => import('../../components/SuggestionsBadge'))
+const PagesMenu = lazy(() => import('./PagesSidebar').then((m) => ({ default: m.PagesMenu })))
 
 const iconButton =
   'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
@@ -95,16 +99,17 @@ export function TableTabBar({
   const [permissionsOpen, setPermissionsOpen] = useState(false)
   const [personalOpen, setPersonalOpen] = useState(false)
   const canManageMembers = permissions.can('members.manage')
-  const isDesktop = useMediaQuery('(min-width: 768px)')
+  // Below this the buttons of the right side leave no room for a row of tabs.
+  const tabsFit = useMediaQuery('(min-width: 1024px)')
   const navigate = useNavigate()
   // Presence includes this account when it has the table open in another tab or device.
   const others = presence
   const activeTable = (tables ?? []).find((tbl) => tbl.id === activeTableId)
   return (
-    <div className="flex min-h-10 shrink-0 flex-wrap items-stretch justify-between gap-x-3 border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3 md:h-10 md:flex-nowrap">
+    <div className="flex min-h-10 shrink-0 flex-wrap items-stretch justify-between gap-x-3 border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3 lg:h-10 lg:flex-nowrap">
       <nav
         aria-label={t.tables}
-        className="flex min-w-0 items-stretch gap-0.5 max-md:flex-1 md:overflow-x-auto"
+        className="flex min-w-0 items-stretch gap-0.5 max-md:flex-1 md:max-lg:shrink-0 lg:overflow-x-auto"
       >
         {base ? (
           <Link
@@ -126,7 +131,7 @@ export function TableTabBar({
           </Link>
         ) : null}
 
-        {!isDesktop && (tables ?? []).length > 0 ? (
+        {!tabsFit && (tables ?? []).length > 0 ? (
           <div className="flex shrink-0 items-center">
             <ShellMenu
               align="start"
@@ -140,7 +145,7 @@ export function TableTabBar({
               triggerProps={{
                 'aria-label': `${t.tablePicker}${activeTable ? `: ${activeTable.name}` : ''}`,
                 className:
-                  'inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]',
+                  'inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-medium md:min-h-8 text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]',
               }}
               sections={[
                 {
@@ -164,7 +169,7 @@ export function TableTabBar({
           </div>
         ) : null}
 
-        {(isDesktop ? (tables ?? []) : []).map((tbl) => {
+        {(tabsFit ? (tables ?? []) : []).map((tbl) => {
           const active = tbl.id === activeTableId
           return (
             <Link
@@ -198,7 +203,13 @@ export function TableTabBar({
         </div>
       </nav>
 
-      <div className="flex min-w-0 flex-wrap items-center gap-2 max-md:w-full max-md:pb-1 md:shrink-0 md:flex-nowrap">
+      <div className="flex shrink-0 items-center md:mr-auto">
+        <Suspense>
+          <PagesMenu baseId={baseId} canWrite={permissions.can('page.write')} />
+        </Suspense>
+      </div>
+
+      <div className="flex min-w-0 flex-wrap items-center gap-2 max-md:w-full max-md:pb-1 md:max-lg:ml-auto md:max-lg:min-h-10 lg:shrink-0 lg:flex-nowrap">
         {permissions.readOnly ? (
           <span
             title={t.readOnlyHint}
@@ -245,6 +256,11 @@ export function TableTabBar({
         ) : null}
         {permissions.can('pgconn.own') ? (
           <PgAccessButton baseId={baseId} baseName={base?.name ?? ''} />
+        ) : null}
+        {canEditSchema || permissions.can('automations.manage') ? (
+          <Suspense>
+            <SuggestionsBadge baseId={baseId} />
+          </Suspense>
         ) : null}
         <PersonalHiddenNotice count={table?.hiddenPersonalFields} />
         {activeTableId && table && canEditSchema ? (

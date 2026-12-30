@@ -7,6 +7,7 @@ import { AttachmentCover } from '../../../components/AttachmentField'
 import { KanbanView } from '../../../components/KanbanView'
 import { GalleryView, ListView } from '../../../components/RecordCollectionViews'
 import { describe as describeError } from '../../../lib/api/errors'
+import type { Filter } from '../../../lib/api/generated'
 import { calendarDays, weekStartsOn } from '../../../lib/calendar'
 import { canStackKanban, isCalendarField } from '../../../lib/fieldTypes'
 import { useGridLabels } from '../../../lib/gridLabels'
@@ -16,8 +17,8 @@ import { usePageText } from '../../../locales/pages'
 import type { BlockComponentProps } from '../blocks/types'
 import { useCellRegistry } from '../useCellRegistry'
 import { BlockFrame, Empty, LoadMore } from './BlockFrame'
-import { bindFilter } from './bindFilter'
 import { emptyText } from './emptyText'
+import { wrapCards, wrapRows } from './narrow'
 import { RecordPeek, useBlockWrites } from './RecordPeek'
 import { pick, recordsResult, useBlockRecords, useBlockTable } from './records'
 
@@ -88,11 +89,12 @@ export default function ViewBlock({
     onOpen: setOpen,
   }
   // The views that read their own data get the view's filter and the block's.
-  const narrowed = bindFilter(props.filter, variables)
-  const filter =
+  // The server puts the values in: it knows the fields and the time zone.
+  const both = (narrowed: Filter | undefined) =>
     config.filter && narrowed
       ? { operator: 'and', args: [config.filter, narrowed] }
       : (config.filter ?? narrowed)
+  const filter = both(data.filter)
 
   const records = () => {
     const attachment = (id: string | undefined) =>
@@ -113,7 +115,8 @@ export default function ViewBlock({
           {emptyText(
             text,
             table.table?.name ?? '',
-            (filter ?? undefined) as Parameters<typeof emptyText>[2],
+            // With the variables still in it, so that it can name their values.
+            both(props.filter as Filter | undefined) as Parameters<typeof emptyText>[2],
             variables,
             table.columns,
             table.users,
@@ -198,6 +201,7 @@ export default function ViewBlock({
     return (
       <Grid
         ariaLabel={name}
+        tabLeaves
         columns={columns}
         rows={rows}
         users={table.users}
@@ -262,13 +266,17 @@ export default function ViewBlock({
   }
 
   return (
-    <BlockFrame title={name} dropped={data.dropped} fill>
+    <BlockFrame title={name} dropped={data.dropped} filterIncomplete={data.filterIncomplete} fill>
       {table.error ? (
         <Empty>{describeError(table.error)}</Empty>
       ) : !table.table ? (
         <Empty>{t.loading}</Empty>
       ) : (
-        <div className="min-h-0 flex-1 overflow-auto">
+        <div
+          className={`min-h-0 flex-1 overflow-auto ${
+            data.kind === 'gallery' ? wrapCards : data.kind === 'list' ? wrapRows : ''
+          }`}
+        >
           <Suspense fallback={<Empty>{t.loading}</Empty>}>{content()}</Suspense>
         </div>
       )}

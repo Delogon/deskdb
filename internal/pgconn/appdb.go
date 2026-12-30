@@ -205,15 +205,8 @@ func (a *AppDatabases) Deprovision(ctx context.Context, owner *pgxpool.Pool, l L
 	} else if waits {
 		return errAwaitsBackup
 	}
-	// A backup that is at work in it ends: nobody else may end its session.
-	if err := a.s.Manager.withConn(ctx, func(conn *pgx.Conn) error { return a.s.Manager.endTempSessions(ctx, conn, l.Database) }); err != nil {
-		return err
-	}
 	return AsLogin(ctx, owner, l, func(ctx context.Context, conn *pgx.Conn) error {
-		if _, err := conn.Exec(ctx, "DROP DATABASE "+sqlbuilder.Ident(l.Database)+" WITH (FORCE)"); err != nil {
-			return fmt.Errorf("pgconn: drop the database: %w", err)
-		}
-		return nil
+		return a.s.Manager.dropDatabase(ctx, conn, l.Database)
 	})
 }
 

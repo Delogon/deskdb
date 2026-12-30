@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -35,24 +35,18 @@ type Stored struct {
 	Icon        string
 	Position    int
 	Access      string
-	Version     int
-	Document    Document
-	CreatedBy   *uuid.UUID
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-}
-
-// visibleTo reports whether somebody who may read the base sees the page.
-func (p *Stored) visibleTo(actor auth.Actor) bool {
-	return p.Access == AccessBase || p.isCreator(actor)
-}
-
-func (p *Stored) isCreator(actor auth.Actor) bool {
-	return p.CreatedBy != nil && *p.CreatedBy == actor.UserID
+	// Roles are those a page of access roles is shown to.
+	Roles     []authz.Role
+	Version   int
+	Document  Document
+	CreatedBy *uuid.UUID
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 const pageColumns = `p.id, p.base_id, b.workspace_id, p.name, p.icon, p.position, p.access, p.version,
-	p.created_by, p.created_at, p.updated_at, p.document`
+	p.created_by, p.created_at, p.updated_at, p.document,
+	ARRAY(SELECT a.role FROM deskdb.page_access a WHERE a.page_id = p.id)`
 
 const livePages = ` FROM deskdb.pages p JOIN deskdb.bases b ON b.id = p.base_id
 	WHERE p.deleted_at IS NULL AND b.deleted_at IS NULL`
@@ -60,8 +54,9 @@ const livePages = ` FROM deskdb.pages p JOIN deskdb.bases b ON b.id = p.base_id
 func scanPage(r pgx.Row) (Stored, error) {
 	var p Stored
 	var raw []byte
+	var roles []authz.Role
 	err := r.Scan(&p.ID, &p.BaseID, &p.WorkspaceID, &p.Name, &p.Icon, &p.Position, &p.Access, &p.Version,
-		&p.CreatedBy, &p.CreatedAt, &p.UpdatedAt, &raw)
+		&p.CreatedBy, &p.CreatedAt, &p.UpdatedAt, &raw, &roles)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Stored{}, kernel.NotFound("page")
 	}
@@ -71,6 +66,7 @@ func scanPage(r pgx.Row) (Stored, error) {
 	if p.Document, err = decodeDocument(raw); err != nil {
 		return Stored{}, fmt.Errorf("pages: read page %s: %w", p.ID, err)
 	}
+	p.Roles = pageRoles(roles)
 	p.CreatedAt, p.UpdatedAt = p.CreatedAt.UTC(), p.UpdatedAt.UTC()
 	return p, nil
 }
@@ -121,7 +117,7 @@ func insertPage(ctx context.Context, tx pgx.Tx, p *Stored) error {
 		return fmt.Errorf("pages: create: %w", err)
 	}
 	p.CreatedAt, p.UpdatedAt = p.CreatedAt.UTC(), p.UpdatedAt.UTC()
-	return nil
+	return writeRoles(ctx, tx, p)
 }
 
 // updatePage stores the name, icon, access, document and version of p.
@@ -138,7 +134,7 @@ func updatePage(ctx context.Context, tx pgx.Tx, p *Stored) error {
 		return fmt.Errorf("pages: update: %w", err)
 	}
 	p.UpdatedAt = p.UpdatedAt.UTC()
-	return nil
+	return writeRoles(ctx, tx, p)
 }
 
 // addVersion keeps what the page is now as its newest version, and drops the

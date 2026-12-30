@@ -670,6 +670,96 @@ func TestAnAppCannotGetAnotherLoginDisabled(t *testing.T) {
 	f.closed(attacker.Role)
 	f.want(victim.ID, pgconn.StateActive, "")
 	f.want(reader.ID, pgconn.StateActive, "")
+
+	// Nor may it keep the others from being removed, also when it closes its
+	// database or has another login of its own pass the grant on.
+	f.exec(f.owner, `UPDATE deskdb.pg_logins SET state = 'pending', disabled_at = NULL, disabled_reason = '' WHERE id = $1`, attacker.ID)
+	f.exec(f.owner, `ALTER ROLE `+attacker.Role+` LOGIN`)
+	friend, _ := f.newApp()
+	c = f.mustConnect(attacker, attacker.Database)
+	for _, sql := range []string{
+		`GRANT CONNECT ON DATABASE ` + attacker.Database + ` TO ` + friend.Role,
+		`CREATE TABLE passed_on (a int)`,
+		`GRANT SELECT ON passed_on TO ` + friend.Role + ` WITH GRANT OPTION`,
+		`CREATE POLICY p ON bait TO ` + victim.Role + ` USING (true)`,
+		`GRANT CREATE ON SCHEMA public TO ` + victim.Role,
+	} {
+		f.exec(c, sql)
+	}
+	f.exec(f.mustConnect(friend, attacker.Database), `GRANT SELECT ON passed_on TO `+victim.Role)
+	f.exec(f.mustConnect(victim, attacker.Database), `CREATE TABLE left_there AS SELECT 1 AS n`)
+	for _, sql := range []string{
+		`ALTER DATABASE ` + attacker.Database + ` SET role = ` + attacker.Role,
+		`ALTER DATABASE ` + attacker.Database + ` SET local_preload_libraries = 'no_such_library'`,
+		`ALTER DATABASE ` + attacker.Database + ` CONNECTION LIMIT 0`,
+	} {
+		f.exec(c, sql)
+	}
+	for _, l := range []pgconn.Login{victim, reader} {
+		if err := f.tx(func(tx pgx.Tx) error { return f.server.PgConn.Logins.Drop(ctx, tx, l.ID) }); err != nil {
+			t.Fatal(err)
+		}
+		f.apply(l.ID)
+		if f.roleExists(l.Role) {
+			t.Errorf("%s is still there", l.Role)
+		}
+	}
+	// What the victim made there belongs to the owner of the database now.
+	var n int
+	if err := c.QueryRow(ctx, `SELECT n FROM left_there`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("%d %v", n, err)
+	}
+	f.want(friend.ID, pgconn.StateActive, "")
+	var helpers int
+	if err := f.admin.QueryRow(ctx, `SELECT count(*) FROM pg_auth_members m JOIN pg_roles u ON u.oid = m.member
+		WHERE m.roleid = to_regrole($1) AND u.rolname ~ '^deskdb_t_'`, attacker.Role).Scan(&helpers); err != nil || helpers != 0 {
+		t.Errorf("%d temporary logins are left, %v", helpers, err)
+	}
+}
+
+// A process that stops between the new password and the end of the old
+// sessions leaves them to the check, and to the next run of the job.
+func TestSessionsOfAnOldPasswordEndAfterACrash(t *testing.T) {
+	f := startLogins(t)
+	ctx := context.Background()
+	l, _ := f.newRead()
+	finish := map[string]func(){
+		"check": func() { f.check() },
+		"job":   func() { f.apply(l.ID) },
+	}
+	for name, run := range finish {
+		c := f.mustConnect(l, "")
+		var second string
+		if err := f.tx(func(tx pgx.Tx) (err error) { second, err = f.server.PgConn.Logins.Rotate(ctx, tx, l.ID); return err }); err != nil {
+			t.Fatal(err)
+		}
+		keepPassword(l.Role, second)
+		// Ending sessions needs a membership for a moment. The lock keeps the
+		// job there until its time is over.
+		tx, err := f.admin.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.exec(tx, `LOCK TABLE pg_auth_members IN SHARE MODE`)
+		short, cancel := context.WithTimeout(ctx, 3*time.Second)
+		err = f.manager.PgConn.Manager.Apply(short, l.ID)
+		cancel()
+		if rerr := tx.Rollback(ctx); rerr != nil {
+			t.Fatal(rerr)
+		}
+		if err == nil || !f.passwordIs(l.Role, second) || c.Ping(ctx) != nil {
+			t.Fatalf("%s: the job did not stop between the two: %v", name, err)
+		}
+		run()
+		if c.Ping(ctx) == nil {
+			t.Errorf("%s: a session with the old password goes on", name)
+		}
+		c = f.mustConnect(l, "")
+		run()
+		if err := c.Ping(ctx); err != nil {
+			t.Errorf("%s: a session with the new password was ended: %v", name, err)
+		}
+	}
 }
 
 func TestARoleWithoutARowIsClosed(t *testing.T) {

@@ -93,6 +93,10 @@ type baseDescription struct {
 	// types.
 	FilterOperators map[string][]string `json:"filterOperators,omitempty"`
 	Tables          []tableDescription  `json:"tables"`
+	// Suggestions are the open suggestions the token's owner can act on
+	// (M8-P20), at most maxSuggestions; MoreSuggestions counts the rest.
+	Suggestions     []suggestionLine `json:"suggestions,omitempty"`
+	MoreSuggestions int              `json:"moreSuggestions,omitempty"`
 }
 
 func describeBaseTool() Tool {
@@ -105,7 +109,7 @@ func describeBaseTool() Tool {
 			"the saved filters of views, or the filter operators that work for each field type. Pass 'tables' to look at " +
 			"a few tables of a large base. For each table it says how the records are stored (standard, time_series or summary), " +
 			"for a large table its size and which kind of count to expect, for a time series its time field and series fields, " +
-			"which link fields are hierarchies (a tree: use deskdb_traverse), for a summary table how far it is computed (currentUpTo and its state), which fields deskdb_search finds by meaning (searchableByMeaning), and how many table health findings there are. " +
+			"which link fields are hierarchies (a tree: use deskdb_traverse), for a summary table how far it is computed (currentUpTo and its state), which fields deskdb_search finds by meaning (searchableByMeaning), and how many table health findings there are. Under suggestions it lists changes DeskDB proposes, to offer to the user. " +
 			"To see the data itself use deskdb_query_records, not this tool.",
 		Group: GroupRead,
 		Hints: Hints{ReadOnly: true, Idempotent: true},
@@ -158,7 +162,8 @@ func describeBase(ctx context.Context, env *Env, in describeBaseInput) (Result, 
 		out.ID = base.ID.String()
 	}
 	loaded := map[uuid.UUID]tables.Table{}
-	health := env.healthLines(ctx, base.ID) // M7-D18
+	tableHealth := env.healthOf(ctx, base.ID) // M7-D18
+	health := healthLines(tableHealth)
 	meaning := env.meaningFields(ctx, base.ID)
 	var tally personalTally
 	var shapeNotes []string
@@ -214,13 +219,21 @@ func describeBase(ctx context.Context, env *Env, in describeBaseInput) (Result, 
 			}
 		}
 	}
+	shown := make(map[uuid.UUID]bool, len(wanted))
+	for _, s := range wanted {
+		shown[s.ID] = true
+	}
+	out.Suggestions, out.MoreSuggestions = suggestionLines(tableHealth, shown) // M8-P20
 	res := Object(out)
 	if !full {
 		res.hint = "Use detail 'full' for field ids, select options, formulas, view filters and the filter operators of each field type."
 	}
 	res.hint = withNote(res.hint, tally.note())
 	res.hint = withNote(res.hint, strings.Join(shapeNotes, " ")) // M7-D18
-	res = sqlDescribe(ctx, env, base, res)                       // M6-A15
+	if len(out.Suggestions) > 0 {
+		res.hint = withNote(res.hint, suggestionsNote)
+	}
+	res = sqlDescribe(ctx, env, base, res) // M6-A15
 	return res, nil
 }
 

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/pages"
 )
 
@@ -28,7 +29,7 @@ type MetricProps struct {
 // MetricCompare is what a metric is compared with: the period before, or the
 // records of another filter. Give period and dateFieldId, or filter.
 type MetricCompare struct {
-	Period      string      `json:"period,omitempty" enum:"day,week,month,quarter,year" desc:"The number is that of the current period, up to now, and is compared with the whole period before. Days are those of the workspace's time zone."`
+	Period      string      `json:"period,omitempty" enum:"day,week,month,quarter,year" desc:"The number is that of the current period up to now, without records dated later, and is compared with the whole period before. Days are those of the workspace's time zone."`
 	DateFieldID *uuid.UUID  `json:"dateFieldId,omitempty" ref:"field" of:"tableId" desc:"The date field that puts a record into a period."`
 	Filter      *api.Filter `json:"filter,omitempty" of:"tableId" desc:"The records of the second number. It does not add to the block's own filter."`
 	Label       string      `json:"label,omitempty" desc:"What the second number is, at most 100 characters."`
@@ -115,7 +116,11 @@ func checkMetric(c *pages.Check, p MetricProps) {
 			_ = json.Unmarshal(f.Options, &o)
 		}
 		if o.Currency == "" {
-			c.Add("currency", pages.CodeInvalid, "format currency needs a currency, such as EUR.")
+			code := pages.CodeInvalid
+			if p.Aggregate.FieldID != nil {
+				code = pages.CodeFieldType // the field had one when the page was saved
+			}
+			c.Add("currency", code, "format currency needs a currency, such as EUR.")
 		}
 	}
 	if p.Compare == nil {
@@ -127,6 +132,9 @@ func checkMetric(c *pages.Check, p MetricProps) {
 	}
 	switch {
 	case cmp.Period == "" && cmp.DateFieldID == nil && cmp.Filter != nil:
+	case cmp.Period == "" && cmp.DateFieldID == nil:
+		// A template leaves this of a comparison with the records of a person.
+		c.Add("compare", pages.CodeFilter, "compare needs period and dateFieldId, or a filter.")
 	case cmp.Period == "" || cmp.DateFieldID == nil || cmp.Filter != nil:
 		c.Add("compare", pages.CodeInvalid, "compare needs period and dateFieldId, or a filter.")
 	case !slices.Contains(metricPeriods, cmp.Period):
@@ -171,9 +179,11 @@ func metricData(ctx context.Context, r pages.DataRequest, p MetricProps) (any, e
 		out.Format.Currency = ""
 	}
 
-	filter, before := p.Filter, (*api.Filter)(nil)
-	switch cmp := p.Compare; {
+	filter, before, cmp := p.Filter, (*api.Filter)(nil), p.Compare
+	switch {
 	case cmp == nil:
+	case cmp.Period == "" && cmp.Filter == nil:
+		cmp = nil // nothing is left to compare with
 	case cmp.Period == "":
 		before = cmp.Filter
 	case cmp.DateFieldID != nil:
@@ -189,12 +199,16 @@ func metricData(ctx context.Context, r pages.DataRequest, p MetricProps) (any, e
 		if err != nil {
 			return nil, err
 		}
+		if t.DateGranularity(*cmp.DateFieldID) == "moment" {
+			// Today goes on: what is planned for tonight has not happened.
+			now = allOf(now, &api.Filter{Operator: string(fieldtypes.OpLte), FieldID: cmp.DateFieldID, Value: builtin(r, pages.VarNow)})
+		}
 		filter, before, out.Period = allOf(p.Filter, now), allOf(p.Filter, then), cmp.Period
 	}
 	if out.MetricNumber, err = number(ctx, t, p.Aggregate, filter); err != nil {
 		return nil, err
 	}
-	if p.Compare != nil {
+	if cmp != nil {
 		previous, err := number(ctx, t, p.Aggregate, before)
 		if err != nil {
 			return nil, err
@@ -204,8 +218,8 @@ func metricData(ctx context.Context, r pages.DataRequest, p MetricProps) (any, e
 	return out, nil
 }
 
-// periods are the first and last day of the calendar period that today is in,
-// and of the one before.
+// periods are the days from the start of the calendar period that today is in
+// up to today, and the first and last day of the period before.
 func periods(today, period string) (current, previous [2]string, err error) {
 	day, err := time.Parse(time.DateOnly, today)
 	if err != nil {
@@ -227,10 +241,10 @@ func periods(today, period string) (current, previous [2]string, err error) {
 	default:
 		start, months = date(y, 1, 1), 12
 	}
-	span := func(from time.Time) [2]string {
-		return [2]string{from.Format(time.DateOnly), from.AddDate(0, months, days-1).Format(time.DateOnly)}
+	span := func(from, to time.Time) [2]string {
+		return [2]string{from.Format(time.DateOnly), to.Format(time.DateOnly)}
 	}
-	return span(start), span(start.AddDate(0, -months, -days)), nil
+	return span(start, day), span(start.AddDate(0, -months, -days), start.AddDate(0, 0, -1)), nil
 }
 
 // number computes one number over the matching records. A count goes by the

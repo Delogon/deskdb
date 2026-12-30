@@ -3,8 +3,10 @@ package pages
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -173,5 +175,51 @@ func TestATemplateNamesNobody(t *testing.T) {
 	text := string(raw(doc))
 	if strings.Contains(text, "someone") || !strings.Contains(text, "kept") || !strings.Contains(text, "isEmpty") {
 		t.Fatalf("exported %s", text)
+	}
+}
+
+// The label of a button or a number may name what it is about, so it goes when
+// a part of the block is hidden, and stays when nothing is.
+func TestNarrowingTakesTellingLabels(t *testing.T) {
+	seen, hidden := uuid.New(), uuid.New()
+	ids := hiddenIDs{fields: map[uuid.UUID]bool{hidden: true}}
+	button := func(field uuid.UUID) json.RawMessage {
+		return raw(map[string]any{"label": "Raise the salary", "confirm": "Raise the salary?",
+			"action": map[string]any{"type": "update_record", "values": []any{map[string]any{"fieldId": field, "value": 1}}}})
+	}
+	metric := func(field uuid.UUID) json.RawMessage {
+		return raw(map[string]any{"label": "The salary", "aggregate": map[string]any{"fn": "sum", "fieldId": field},
+			"compare": map[string]any{"filter": map[string]any{"operator": "gt", "fieldId": seen, "value": 1}, "label": "A salary"}})
+	}
+	chart := func(field uuid.UUID) json.RawMessage {
+		return raw(map[string]any{"title": "By salary", "groupBy": field})
+	}
+	for kind, props := range map[string]func(uuid.UUID) json.RawMessage{"button": button, "metric": metric, "chart": chart} {
+		if got := string(narrowProps(kind, props(hidden), ids)); strings.Contains(strings.ToLower(got), "salary") {
+			t.Errorf("%s: %s", kind, got)
+		}
+		if got := string(narrowProps(kind, props(seen), ids)); !strings.Contains(got, "salary") {
+			t.Errorf("%s lost its text: %s", kind, got)
+		}
+	}
+	if got := string(narrowProps("list", raw(map[string]any{"title": "People", "fieldIds": []uuid.UUID{hidden}}), ids)); !strings.Contains(got, "People") {
+		t.Errorf("a list lost its title: %s", got)
+	}
+}
+
+// Too many blocks are refused before anything is done with them.
+func TestNormalizeLeavesTooManyBlocksAlone(t *testing.T) {
+	doc := Document{Version: DocumentVersion, Blocks: make([]Block, 200_000)}
+	started := time.Now()
+	got := normalize(doc)
+	if got.Blocks[0].ID != "" || time.Since(started) > time.Second {
+		t.Fatalf("worked on %d blocks for %s", len(doc.Blocks), time.Since(started))
+	}
+	if problems := Validate(got, &Schema{}); !slices.ContainsFunc(problems, func(p Problem) bool { return p.Code == CodeTooManyBlocks }) {
+		t.Fatalf("problems %+v", problems)
+	}
+	doc.Blocks = append(make([]Block, 2), Block{ID: "b999999999"})
+	if got := ids(normalize(doc)); got != "b1000000000 b1000000001 b999999999" {
+		t.Fatalf("ids %s", got)
 	}
 }

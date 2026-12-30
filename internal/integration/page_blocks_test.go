@@ -71,7 +71,7 @@ func TestFormAndFilterBlocksAreChecked(t *testing.T) {
 		{FieldID: other.ID, Default: uuid.NewString()},
 	}}
 	got = problems(form(bad), filter(1, "least"), filter(2, "me"))
-	want := []string{pages.CodeFieldRequired, pages.CodeInvalid, pages.CodeVarType}
+	want := []string{pages.CodeBadValue, pages.CodeFieldRequired, pages.CodeInvalid, pages.CodeVarType}
 	if !slices.Equal(problemCodes(got), want) {
 		t.Errorf("problems %v, want %v: %+v", problemCodes(got), want, got)
 	}

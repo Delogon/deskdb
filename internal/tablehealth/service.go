@@ -65,6 +65,8 @@ type Service struct {
 	rows map[uuid.UUID]rowsCache
 	// classes is the last size class of each table (see ClassAfter).
 	classes map[uuid.UUID]SizeClass
+	// seen are the suggestions requests have found (see remember).
+	seen map[uuid.UUID]seenSuggestions
 }
 
 type rowsCache struct {
@@ -85,7 +87,7 @@ func New(o Options) (*Service, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	s := &Service{o: o, log: o.Log, rows: map[uuid.UUID]rowsCache{}, classes: map[uuid.UUID]SizeClass{}}
+	s := &Service{o: o, log: o.Log, rows: map[uuid.UUID]rowsCache{}, classes: map[uuid.UUID]SizeClass{}, seen: map[uuid.UUID]seenSuggestions{}}
 	if s.log == nil {
 		s.log = slog.Default()
 	}
@@ -189,6 +191,8 @@ type entry struct {
 	// findings are what the sources found, unfiltered and sorted by
 	// severity (highest first).
 	findings []Finding
+	// partial: not every source had the time to look.
+	partial bool
 }
 
 // Facts are numbers the built-in sources use beyond the Snapshot (the
@@ -309,6 +313,7 @@ func (s *Service) entries(ctx context.Context, base, table *uuid.UUID, ts []tabl
 	}
 	for i := range out {
 		out[i].findings = s.find(fctx, &out[i])
+		out[i].partial = fctx.Err() != nil
 	}
 	return out, nil
 }

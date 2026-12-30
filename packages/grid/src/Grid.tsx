@@ -103,6 +103,7 @@ function VirtualGrid({
   addRowShortcut,
   initialRect,
   onShowKeyboardHelp,
+  tabLeaves = false,
 }: GridProps) {
   const labels = useMemo(() => ({ ...defaultGridLabels, ...labelOverrides }), [labelOverrides])
   const a11yLabels = labels.a11y
@@ -351,6 +352,7 @@ function VirtualGrid({
     onAddRow,
     onShowKeyboardHelp,
     onColumnReorder,
+    tabLeaves,
   })
 
   const toggleRowSelection = useRowSelection(rows, selectedRowIds, onSelectionChange)
@@ -407,6 +409,7 @@ function VirtualGrid({
     onExpandRecord,
     onSelectionChange,
     toggleRowSelection,
+    tabLeaves,
   }
   return (
     <div
@@ -488,6 +491,7 @@ function VirtualGrid({
               startResize={startResize}
               autoFitColumn={autoFitColumn}
               handleResizeKeyDown={handleResizeKeyDown}
+              tabLeaves={tabLeaves}
             />
 
             <GridBody
@@ -567,6 +571,7 @@ function VirtualGrid({
         selectedCount={selectedCount}
         loadingMore={loadingMore}
         columnCount={columns.length}
+        columnCountLabel={labels.fieldCount}
       />
     </div>
   )

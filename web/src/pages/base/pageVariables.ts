@@ -10,7 +10,11 @@ const prefix = 'v.'
 /** The part of a page's address that belongs to it. */
 export function validatePageSearch(search: Record<string, unknown>): PageSearch {
   return Object.fromEntries(
-    Object.entries(search).filter(([key]) => /^v\.[A-Za-z][A-Za-z0-9_]{0,31}$/.test(key)),
+    Object.entries(search).filter(
+      // edit=1 opens the editor.
+      ([key, value]) =>
+        (key === 'edit' && value === 1) || /^v\.[A-Za-z][A-Za-z0-9_]{0,31}$/.test(key),
+    ),
   )
 }
 
@@ -62,6 +66,25 @@ export function readVariables(
     if (value !== undefined) values[variable.name] = value
   }
   return values
+}
+
+/** A value of a variable as a key: what a person has picked in a visit. */
+export const pickKey = (scope: string, name: string, value: unknown) =>
+  JSON.stringify([scope, name, value ?? null])
+
+/**
+ * The variables that the address sets and the person did not: anybody can
+ * write an address, so a button asks before it uses one of these.
+ */
+export function unpickedVariables(
+  scope: string,
+  search: PageSearch,
+  values: Record<string, unknown>,
+  picked: ReadonlySet<string>,
+): string[] {
+  return Object.keys(values).filter(
+    (name) => prefix + name in search && !picked.has(pickKey(scope, name, values[name])),
+  )
 }
 
 /** The address after a variable was set, or unset with undefined. */

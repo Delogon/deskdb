@@ -176,6 +176,7 @@ internal/
   workspaces/  bases/   organisation
   tables/               tables, fields, schema changes
   records/              query engine
+  pages/                pages: the document, its checks and versions, the data of blocks; blocks/ one kind of block each, templates/ the built-in pages (docs/PAGES.md)
   views/  formulas/  shares/
   outbox/  realtime/    change events and WebSocket hub
   jobs/  storage/  mail/  audit/  admin/
@@ -198,7 +199,7 @@ packages/grid/          our grid
 deploy/                 Dockerfile, compose files, systemd unit
 ```
 
-Extension points are registries: field types, view types, storage backends, sign-in providers, automation triggers and actions, import sources. Optional modules such as S3 storage or OpenID Connect are inert until configured.
+Extension points are registries: field types, view types, storage backends, sign-in providers, automation triggers and actions, page blocks, import sources. Optional modules such as S3 storage or OpenID Connect are inert until configured.
 
 ### 5.2 How a base is stored
 
@@ -223,7 +224,7 @@ A type change that can rewrite values safely is instant. One that cannot runs in
 
 ### 5.5 Change events
 
-Every write also inserts an event into an outbox table, in the same transaction. A trigger notifies the relay, which is delivered only when the transaction commits, so an event is never announced before it exists or for a change that was rolled back. The relay reads the outbox and feeds the WebSocket hub, and later automations, webhooks and record history. An event is removed only after it was handed on, so a crash costs a repeat, never a loss, and handlers treat a repeat as harmless.
+Every write also inserts an event into an outbox table, in the same transaction. A trigger notifies the relay, which is delivered only when the transaction commits, so an event is never announced before it exists or for a change that was rolled back. The relay also looks at the outbox every five seconds, so an event without a notification is only late. The relay reads the outbox and feeds the WebSocket hub, and later automations, webhooks and record history. An event is removed only after it was handed on, so a crash costs a repeat, never a loss, and handlers treat a repeat as harmless.
 
 The hub is in memory. Postgres is the source of truth, so nothing is lost across a restart; a client that reconnects fetches fresh data first, because what was sent while it was away is gone. If PostgreSQL drops its connection, the relay starts again with increasing pauses instead of waiting for the app to restart.
 
@@ -309,6 +310,21 @@ A table is a *large table* once its estimated records pass `storage.large_rows`.
 3. Leaves out what the actor may not read in full: a field hidden from the role, and personal data the actor sees reduced or not at all, never takes part in a ranking, a bucket or a vector the actor receives.
 
 A write path does the same on the other side: it goes through `tables.authorize` with a write action, which also refuses a table with a write block (`tables.Service.CheckWritable`, migration 0088), or it calls `CheckWritable` itself.
+
+### 5.11 PostgreSQL roles
+
+| Role | Login | What it may do |
+|---|---|---|
+| `deskdb_owner` | yes | Owns DeskDB's database and the `deskdb` schema. May create databases and roles. Used by `deskdb maintain` and the commands that change the schema, never by `deskdb serve`. |
+| `deskdb_bases` | no | Owns every base schema. DDL on base tables runs as this role. |
+| `deskdb_app` | yes | The server. Reads and writes rows; member of `deskdb_bases`. |
+| `deskdb_sql` | yes | Read-only SQL for agents: the SQL views and nothing else ([SQL.md](SQL.md)). |
+| `deskdb_replication` | yes | `pg_basebackup` of point-in-time recovery ([PITR.md](PITR.md)). |
+| `deskdb_c_…` | yes | One read connection: the views of its own schema. |
+| `deskdb_a_…` | yes | Owns one app database. No access to DeskDB's database. |
+| `deskdb_t_…` | yes | One backup, restore or drill of one app database. Dropped afterwards. |
+
+The first three are described in [INSTALL.md](INSTALL.md#database-roles), the last three in [Roles for Postgres connections](INSTALL.md#roles-for-postgres-connections).
 
 ## 6. Security baseline
 

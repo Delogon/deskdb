@@ -21,6 +21,7 @@ interface GridKeyboardOptions {
   onAddRow?: () => void
   onShowKeyboardHelp?: () => void
   onColumnReorder?: (columnIds: string[]) => void
+  tabLeaves?: boolean
 }
 
 /** Arrow, tab, page and editing keys of a focused cell, and the keyboard column move. */
@@ -43,6 +44,7 @@ export function useGridKeyboard({
   onAddRow,
   onShowKeyboardHelp,
   onColumnReorder,
+  tabLeaves,
 }: GridKeyboardOptions) {
   const { setSelection: setGridSelection } = gridRange
 
@@ -125,6 +127,8 @@ export function useGridKeyboard({
           focusCell(rowIndex, colIndex - 1, extend)
           return
         case 'Tab':
+          // Left to the browser: nothing else in such a grid is a tab stop.
+          if (tabLeaves) return
           if (e.shiftKey && (colIndex > 0 || rowIndex > 0)) {
             e.preventDefault()
             if (colIndex > 0) focusCell(rowIndex, colIndex - 1)
@@ -166,8 +170,10 @@ export function useGridKeyboard({
           e.preventDefault()
           startEditing(rowIndex, colIndex)
           return
-        case ' ':
-          if (onExpandRecord && selectedRowIds?.has(row.id)) {
+        case ' ': {
+          // With the expand button out of the tab order, Space is its key.
+          const ticks = col.type === 'checkbox' && !col.readOnly && Boolean(onCommitCell)
+          if (onExpandRecord && (selectedRowIds?.has(row.id) || (tabLeaves && !ticks))) {
             e.preventDefault()
             onExpandRecord(row.id)
           } else if (col.type === 'checkbox') {
@@ -175,6 +181,7 @@ export function useGridKeyboard({
             startEditing(rowIndex, colIndex)
           }
           return
+        }
         case 'Escape':
           setGridSelection({ anchor: current, end: current })
           return
@@ -233,6 +240,7 @@ export function useGridKeyboard({
       moveColumn,
       announce,
       a11yLabels,
+      tabLeaves,
     ],
   )
 

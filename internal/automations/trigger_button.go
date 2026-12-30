@@ -54,15 +54,14 @@ func (buttonTrigger) Validate(ctx context.Context, env *Env, def *api.Automation
 	if def.PageID == nil || env.running {
 		return nil
 	}
-	var found bool
-	err := env.s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deskdb.pages
-		WHERE id = $1 AND base_id = $2 AND deleted_at IS NULL AND (access <> 'draft' OR created_by = $3))`,
-		*def.PageID, env.BaseID, env.Actor.UserID).Scan(&found)
+	// The same rule as for opening it: a page the person does not see cannot
+	// be named.
+	p, _, err := env.s.pages.Open(ctx, env.s.pool, env.Actor, *def.PageID)
+	if kernel.AsNotFound(err) || (err == nil && p.BaseID != env.BaseID) {
+		return kernel.Invalid("The page the button trigger names is not in this base.")
+	}
 	if err != nil {
 		return fmt.Errorf("automations: find the button's page: %w", err)
-	}
-	if !found {
-		return kernel.Invalid("The page the button trigger names is not in this base.")
 	}
 	return nil
 }
@@ -215,14 +214,18 @@ func (s *Service) Press(ctx context.Context, actor auth.Actor, pageID uuid.UUID,
 		if err := s.enqueue(ctx, tx, nil, uuid.Nil, []pending{run}); err != nil {
 			return err
 		}
+		details := map[string]any{
+			"baseId": p.BaseID.String(), "blockId": blockID, "action": props.Action.Type,
+			"automationId": a.ID.String(), "runId": run.id.String(),
+		}
+		if p.Access != pages.AccessDraft { // a draft is its creator's alone
+			details["name"] = p.Name
+		}
 		return audit.Record(ctx, tx, audit.Entry{
 			WorkspaceID: &p.WorkspaceID, ActorID: &actor.UserID, Action: audit.PageButtonPress,
 			ObjectType: "page", ObjectID: p.ID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-			Details: map[string]any{
-				"name": p.Name, "baseId": p.BaseID.String(), "blockId": blockID, "action": props.Action.Type,
-				"automationId": a.ID.String(), "runId": run.id.String(),
-			},
+			Details: details,
 		})
 	})
 	if err != nil {

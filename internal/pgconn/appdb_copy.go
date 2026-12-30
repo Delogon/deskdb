@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -251,16 +252,32 @@ func (m *Manager) createDumpLogin(ctx context.Context, l Login, name, ver string
 	} else if r == nil || r.foreign != "" || have != l.Role {
 		return jobs.Permanent(fmt.Errorf("%s is not on the server, or not of this DeskDB", l.Database))
 	}
-	return m.createTemp(ctx, name, ver, l.Role)
+	// Its owner may have closed it.
+	if err := m.openLocked(ctx, l.Database, l.Role); err != nil {
+		return err
+	}
+	return m.createTemp(ctx, name, ver, tempLife, l.Role)
 }
 
-// createTemp makes a temporary login that may do what the role app may, or
-// nothing when app is empty.
-func (m *Manager) createTemp(ctx context.Context, name, ver, app string) error {
+// tempSettings are the settings of a temporary login. They win over those that
+// the owner of an app database gave the database, which could keep the login
+// out (a library that is not there) or end its work.
+var tempSettings = [][2]string{
+	{"default_transaction_read_only", "off"},
+	{"idle_in_transaction_session_timeout", "0"},
+	{"idle_session_timeout", "0"},
+	{"lock_timeout", "0"},
+	{"role", "none"},
+	{"statement_timeout", "0"},
+	{"tcp_user_timeout", "0"},
+}
+
+// createTemp makes a temporary login that may do what the given roles may.
+func (m *Manager) createTemp(ctx context.Context, name, ver string, life time.Duration, of ...string) error {
 	return pgx.BeginFunc(ctx, m.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, fmt.Sprintf(`CREATE ROLE %s LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
 			CONNECTION LIMIT 5 PASSWORD %s VALID UNTIL %s`, sqlbuilder.Ident(name), sqlbuilder.Literal(ver),
-			sqlbuilder.Literal(time.Now().Add(tempLife).UTC().Format(time.RFC3339)))); err != nil {
+			sqlbuilder.Literal(time.Now().Add(life).UTC().Format(time.RFC3339)))); err != nil {
 			return fmt.Errorf("pgconn: make a temporary login: %w", err)
 		}
 		if _, err := tx.Exec(ctx, "COMMENT ON ROLE "+sqlbuilder.Ident(name)+" IS "+
@@ -270,10 +287,29 @@ func (m *Manager) createTemp(ctx context.Context, name, ver, app string) error {
 		if err := closeDatabase(ctx, tx); err != nil {
 			return err
 		}
-		if app == "" {
-			return nil
+		settings := tempSettings
+		var version int
+		if err := tx.QueryRow(ctx, `SELECT current_setting('server_version_num')::int`).Scan(&version); err != nil {
+			return fmt.Errorf("pgconn: read the server's version: %w", err)
 		}
-		return execf(ctx, tx, "GRANT %s TO %s WITH INHERIT TRUE, SET TRUE", app, name)
+		if version >= 170000 {
+			settings = append(slices.Clone(settings), [2]string{"transaction_timeout", "0"})
+		}
+		// A quoted '' would be the name of a library here.
+		if err := execf(ctx, tx, "ALTER ROLE %s SET local_preload_libraries FROM CURRENT", name); err != nil {
+			return err
+		}
+		for _, kv := range settings {
+			if err := execf(ctx, tx, "ALTER ROLE %s SET "+kv[0]+" = "+sqlbuilder.Literal(kv[1]), name); err != nil {
+				return err
+			}
+		}
+		for _, r := range of {
+			if err := execf(ctx, tx, "GRANT %s TO %s WITH INHERIT TRUE, SET TRUE", r, name); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
@@ -310,54 +346,9 @@ func (m *Manager) dropTemp(ctx context.Context, name string) error {
 	if err := m.terminate(ctx, conn, name); err != nil {
 		return err
 	}
-	err = execf(ctx, conn, "DROP ROLE %s", name)
-	if !isCode(err, "2BP01") {
-		return err
-	}
-	// Code in the database made something as this login. It goes to the app's
-	// role, by the login's own hand: DeskDB's role has no business in there.
-	if err := m.disown(ctx, conn, name); err != nil {
-		return err
-	}
-	if err := m.terminate(ctx, conn, name); err != nil {
-		return err
-	}
-	return execf(ctx, conn, "DROP ROLE %s", name)
-}
-
-func (m *Manager) disown(ctx context.Context, conn *pgx.Conn, name string) error {
-	password, ver, err := newCredentials()
-	if err != nil {
-		return err
-	}
-	if _, err := conn.Exec(ctx, "ALTER ROLE "+sqlbuilder.Ident(name)+" LOGIN PASSWORD "+sqlbuilder.Literal(ver)+" VALID UNTIL "+
-		sqlbuilder.Literal(time.Now().Add(5*time.Minute).UTC().Format(time.RFC3339))); err != nil {
-		return fmt.Errorf("pgconn: open a temporary login once more: %w", err)
-	}
-	defer func() { _ = execf(context.WithoutCancel(ctx), conn, "ALTER ROLE %s NOLOGIN", name) }()
-	var app string
-	err = conn.QueryRow(ctx, `SELECT g.rolname::text FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid
-		WHERE m.member = to_regrole($1) LIMIT 1`, name).Scan(&app)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
-	}
-	databases, err := collect[string](ctx, conn, `SELECT datname::text FROM pg_database WHERE datallowconn AND datname IN
-		(SELECT d.datname FROM pg_shdepend s JOIN pg_database d ON d.oid = s.dbid WHERE s.refclassid = 'pg_authid'::regclass AND s.refobjid = to_regrole($1))`, name)
-	if err != nil {
-		return err
-	}
-	var errs []error
-	for _, d := range databases {
-		errs = append(errs, m.asTemp(ctx, d, backup.AppLogin{Role: name, Password: password}, func(c *pgx.Conn) error {
-			if app != "" {
-				if err := execf(ctx, c, "REASSIGN OWNED BY %s TO %s", name, app); err != nil {
-					return err
-				}
-			}
-			return execf(ctx, c, "DROP OWNED BY %s", name)
-		}))
-	}
-	return errors.Join(errs...)
+	// Code in the database can have made something as this login, and an owner
+	// can have granted it something.
+	return m.dropRole(ctx, conn, name, nil)
 }
 
 // asTemp runs fn on a connection of a temporary login to a database.
@@ -388,7 +379,9 @@ type appCopy struct {
 	name  string
 	// l is the login of the app database it is for; without one it is the
 	// scratch database of a drill, owned by the temporary login.
-	l     *Login
+	l *Login
+	// job is the restore job it is for, if any (withRestoreJob).
+	job   *uuid.UUID
 	lock  *pgxpool.Conn // holds the lock that keeps the sweep away
 	ended bool
 }
@@ -490,6 +483,14 @@ func (a *Apps) Copy(ctx context.Context, database string) (backup.AppCopy, error
 	return m.newCopy(ctx, "new", &l)
 }
 
+type restoreJobKey struct{}
+
+// withRestoreJob tells the copy that is made under ctx which job it is for.
+// The backup engine is between the two and has no use for it.
+func withRestoreJob(ctx context.Context, job uuid.UUID) context.Context {
+	return context.WithValue(ctx, restoreJobKey{}, job)
+}
+
 func (m *Manager) newCopy(ctx context.Context, kind string, l *Login) (_ *appCopy, err error) {
 	name, err := newCopyName(kind, m.pool.Config().ConnConfig.Database)
 	if err != nil {
@@ -500,6 +501,9 @@ func (m *Manager) newCopy(ctx context.Context, kind string, l *Login) (_ *appCop
 		return nil, err
 	}
 	c := &appCopy{m: m, login: login, name: name, l: l}
+	if job, ok := ctx.Value(restoreJobKey{}).(uuid.UUID); ok {
+		c.job = &job
+	}
 	if c.lock, err = m.pool.Acquire(ctx); err != nil {
 		return nil, err
 	}
@@ -511,7 +515,11 @@ func (m *Manager) newCopy(ctx context.Context, kind string, l *Login) (_ *appCop
 	if _, err = c.lock.Exec(ctx, `SELECT pg_advisory_lock(`+copyLock+`)`, name); err != nil {
 		return nil, err
 	}
-	if err = m.createTemp(ctx, login.Role, ver, c.Owner()); err != nil {
+	var of []string
+	if l != nil {
+		of = []string{l.Role}
+	}
+	if err = m.createTemp(ctx, login.Role, ver, tempLife, of...); err != nil {
 		return nil, err
 	}
 	err = c.locked(ctx, func(ctx context.Context, conn *pgx.Conn) error {
@@ -555,7 +563,7 @@ func (c *appCopy) Discard() {
 	if made {
 		warn(m.withConn(ctx, func(conn *pgx.Conn) error { return m.terminate(ctx, conn, c.login.Role) }))
 		warn(c.locked(ctx, func(ctx context.Context, conn *pgx.Conn) error {
-			return execf(ctx, conn, "DROP DATABASE IF EXISTS %s WITH (FORCE)", c.name)
+			return m.dropDatabase(ctx, conn, c.name)
 		}))
 	}
 	m.endTemp(ctx, c.login.Role)
@@ -603,7 +611,7 @@ func (c *appCopy) Commit(ctx context.Context) error {
 		if cur.State == StateDropping {
 			return fmt.Errorf("%s is being dropped", l.Database)
 		}
-		return m.swap(ctx, conn, l, c.name, old)
+		return m.swap(ctx, conn, l, c.name, old, c.job)
 	})
 	if err != nil {
 		return err
@@ -677,8 +685,9 @@ func settingName(key string) string {
 }
 
 // swap puts the database copyName in the place of the login's, which gets the
-// name old and is then dropped. The caller holds the login's lock.
-func (m *Manager) swap(ctx context.Context, conn *pgx.Conn, l Login, copyName, old string) error {
+// name old and is then dropped. The restore job it is for, if any, is recorded
+// in the same transaction. The caller holds the login's lock.
+func (m *Manager) swap(ctx context.Context, conn *pgx.Conn, l Login, copyName, old string, job *uuid.UUID) error {
 	have, err := databaseOwner(ctx, m.pool, l.Database)
 	if err != nil {
 		return err
@@ -706,7 +715,8 @@ func (m *Manager) swap(ctx context.Context, conn *pgx.Conn, l Login, copyName, o
 					if err := execf(ctx, tx, "ALTER DATABASE %s RENAME TO %s", copyName, l.Database); err != nil {
 						return err
 					}
-					_, err := tx.Exec(ctx, `UPDATE deskdb.app_databases SET provisioned_at = now() WHERE login_id = $1`, l.ID)
+					_, err := tx.Exec(ctx, `UPDATE deskdb.app_databases SET provisioned_at = now(), restored_job = COALESCE($2, restored_job)
+						WHERE login_id = $1`, l.ID, job)
 					return err
 				})
 			}
@@ -726,7 +736,7 @@ func (m *Manager) swap(ctx context.Context, conn *pgx.Conn, l Login, copyName, o
 			return err
 		}
 		if have != "" {
-			if err := execf(ctx, c, "DROP DATABASE %s WITH (FORCE)", old); err != nil {
+			if err := m.dropDatabase(ctx, c, old); err != nil {
 				m.log.Warn("pgconn: the replaced app database could not be dropped yet", "database", old, "err", err)
 			}
 		}
@@ -735,17 +745,24 @@ func (m *Manager) swap(ctx context.Context, conn *pgx.Conn, l Login, copyName, o
 }
 
 // endSessionsIn ends the sessions in an app database: those of its login, on
-// asApp, and those of temporary logins, such as a backup's.
+// asApp, those of temporary logins, such as a backup's, and those of other
+// logins that the owner let in.
 func (m *Manager) endSessionsIn(ctx context.Context, conn, asApp *pgx.Conn, database string) error {
 	if _, err := asApp.Exec(ctx, `SELECT pg_terminate_backend(a.pid) FROM pg_stat_activity a
 		JOIN pg_database d ON d.oid = a.datid WHERE d.datname = $1 AND a.usesysid = d.datdba`, database); err != nil {
 		return fmt.Errorf("pgconn: end the sessions of %s: %w", database, err)
 	}
-	return m.endTempSessions(ctx, conn, database)
+	if err := m.endTempSessions(ctx, conn, database); err != nil {
+		return err
+	}
+	return m.endVisitors(ctx, database)
 }
 
+// endTempSessions leaves out the owner of the database, which is a temporary
+// login in a drill: the caller acts for it, and terminate would take that right.
 func (m *Manager) endTempSessions(ctx context.Context, conn *pgx.Conn, database string) error {
-	temps, err := collect[string](ctx, conn, `SELECT DISTINCT usename::text FROM pg_stat_activity WHERE datname = $1 AND usename ~ $2`, database, tempPattern)
+	temps, err := collect[string](ctx, conn, `SELECT DISTINCT a.usename::text FROM pg_stat_activity a
+		JOIN pg_database d ON d.oid = a.datid WHERE d.datname = $1 AND a.usename ~ $2 AND a.usesysid <> d.datdba`, database, tempPattern)
 	if err != nil {
 		return err
 	}
@@ -794,10 +811,7 @@ func (m *Manager) sweepCopy(ctx context.Context, name string) error {
 			return err
 		}
 		drop := func(ctx context.Context, c *pgx.Conn) error {
-			return execf(ctx, c, "DROP DATABASE IF EXISTS %s WITH (FORCE)", name)
-		}
-		if err := m.endTempSessions(ctx, conn, name); err != nil {
-			return err
+			return m.dropDatabase(ctx, c, name)
 		}
 		if tempRE.MatchString(role) {
 			if err := actAs(ctx, m.pool, role, drop); err != nil {

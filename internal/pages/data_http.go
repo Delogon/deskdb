@@ -24,7 +24,14 @@ func (d *DataService) Register(srv *httpx.Server) {
 
 type pageDataInput struct {
 	PageID uuid.UUID `path:"pageId"`
-	Body   api.PageDataRequest
+	Body   DataInput
+}
+
+// DataInput asks for the data of a page as it is stored, or as somebody who
+// edits it has it on screen.
+type DataInput struct {
+	api.PageDataRequest
+	Document *Document `json:"document,omitempty" doc:"Answers for this document instead of the saved one, for a preview. Only for people who may change the page. Nothing is saved."`
 }
 
 type pageDataOutput struct {
@@ -32,7 +39,7 @@ type pageDataOutput struct {
 }
 
 func (d *DataService) dataHTTP(ctx context.Context, in *pageDataInput, actor auth.Actor) (*pageDataOutput, error) {
-	data, err := d.Data(ctx, actor, in.PageID, in.Body)
+	data, err := d.Preview(ctx, actor, in.PageID, in.Body.Document, in.Body.PageDataRequest)
 	if errors.Is(err, context.DeadlineExceeded) || db.IsStatementTimeout(err) {
 		return nil, huma.Error503ServiceUnavailable("The page took too long to read. Try again.")
 	}

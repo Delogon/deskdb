@@ -104,8 +104,11 @@ func createUniqueIndex(ctx context.Context, tx pgx.Tx, t Table, fieldID uuid.UUI
 	return nil
 }
 
-func dropUniqueIndex(ctx context.Context, tx pgx.Tx, schemaName string, fieldID uuid.UUID) error {
-	stmt := sqlbuilder.New().SQL("DROP INDEX IF EXISTS ").QualIdent(schemaName, UniqueIndexName(fieldID)).Text()
+func (s *Service) dropUniqueIndex(ctx context.Context, tx pgx.Tx, t Table, fieldID uuid.UUID) error {
+	if err := s.lockTableOf(ctx, tx, t); err != nil {
+		return err
+	}
+	stmt := sqlbuilder.New().SQL("DROP INDEX IF EXISTS ").QualIdent(t.SchemaName, UniqueIndexName(fieldID)).Text()
 	if _, err := tx.Exec(ctx, stmt); err != nil {
 		return fmt.Errorf("tables: drop unique index: %w", err)
 	}
@@ -184,6 +187,9 @@ func (s *Service) addFieldTx(ctx context.Context, tx pgx.Tx, t Table, existing [
 		// rewrites a record.
 	default:
 		physical = naming.ColumnName()
+		if err := s.lockTableOf(ctx, tx, t); err != nil {
+			return nil, err
+		}
 		stmt, _ := sqlbuilder.New().
 			SQL("ALTER TABLE ").QualIdent(t.SchemaName, t.PhysicalName).
 			SQL(" ADD COLUMN ").Ident(physical).
@@ -460,11 +466,17 @@ func (s *Service) updateFieldTx(ctx context.Context, tx pgx.Tx, t Table, field *
 		switch {
 		case oldFormat == fieldtypes.FormatInteger && newFormat != fieldtypes.FormatInteger:
 			// Every whole number is exactly a decimal number.
+			if err := s.lockTableOf(ctx, tx, t); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, alterColumn+" TYPE numeric USING "+column+"::numeric"); err != nil {
 				return fmt.Errorf("tables: change column type: %w", err)
 			}
 		case oldFormat != fieldtypes.FormatInteger && newFormat == fieldtypes.FormatInteger:
 			if err := s.refuseFractions(ctx, tx, t, field); err != nil {
+				return err
+			}
+			if err := s.lockTableOf(ctx, tx, t); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, alterColumn+" TYPE bigint USING "+column+"::bigint"); err != nil {
@@ -477,7 +489,7 @@ func (s *Service) updateFieldTx(ctx context.Context, tx pgx.Tx, t Table, field *
 		if err := s.refuseUnconvertible(ctx, tx, t, field, newTypeID); err != nil {
 			return err
 		}
-		if err := s.dropFieldIndexes(ctx, tx, field.ID); err != nil { // M7-D02
+		if err := s.dropFieldIndexes(ctx, tx, t, field.ID); err != nil { // M7-D02
 			return err
 		}
 	}
@@ -524,13 +536,13 @@ func (s *Service) updateFieldTx(ctx context.Context, tx pgx.Tx, t Table, field *
 				return err
 			}
 		} else {
-			if err := dropUniqueIndex(ctx, tx, t.SchemaName, field.ID); err != nil {
+			if err := s.dropUniqueIndex(ctx, tx, t, field.ID); err != nil {
 				return err
 			}
 		}
 		field.Unique = *changes.Unique
 	} else if field.Unique && !supportsUnique(newType) {
-		if err := dropUniqueIndex(ctx, tx, t.SchemaName, field.ID); err != nil {
+		if err := s.dropUniqueIndex(ctx, tx, t, field.ID); err != nil {
 			return err
 		}
 		field.Unique = false

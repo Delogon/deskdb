@@ -396,10 +396,10 @@ func TestSummaryRestoredFromTheTrashCatchesUp(t *testing.T) {
 			restore(f.c, it).wantStatus(http.StatusOK)
 		}
 	}
-	if a := f.aggregate(f.dayQuery()); a.Source != "" {
+	raw := f.aggregate(f.dayQuery())
+	if raw.Source != "" {
 		t.Fatal("the restored summary answered before it caught up")
 	}
-	raw := f.aggregate(f.dayQuery())
 	f.settle(made.ID, "the catch-up", func() bool { return f.aggregate(f.dayQuery()).Source == "summary" })
 	got := f.aggregate(f.dayQuery())
 	got.Source = ""

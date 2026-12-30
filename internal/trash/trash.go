@@ -193,7 +193,8 @@ func (s *Service) RegisterKind(kind string, hooks Hooks) {
 // permissions let the member $2 see it (docs/PERMISSIONS.md): a table hidden
 // from the member's role in its base hides its own entry and those of its
 // fields, records and views; a field rule that hides a field hides the
-// field's entry. Owners and admins see everything.
+// field's entry. A page of chosen roles is hidden from the other roles, as
+// authz.PageVisible says. Owners and admins see everything.
 const visibleToMember = `NOT EXISTS (
 		SELECT 1 FROM deskdb.tables ht
 		JOIN deskdb.memberships m
@@ -207,7 +208,18 @@ const visibleToMember = `NOT EXISTS (
 		               WHERE ta.table_id = ht.id AND ta.role = COALESCE(br.role, m.role))
 		    OR (tr.kind = 'field' AND EXISTS (SELECT 1 FROM deskdb.field_access fa
 		               WHERE fa.field_id = tr.object_id AND fa.access = 'hide'
-		                 AND fa.role = COALESCE(br.role, m.role)))))`
+		                 AND fa.role = COALESCE(br.role, m.role)))))
+	AND NOT EXISTS (
+		SELECT 1 FROM deskdb.pages hp
+		JOIN deskdb.memberships m
+		  ON m.user_id = $2 AND m.workspace_id = tr.workspace_id
+		 AND m.role IN ('editor', 'commenter', 'viewer')
+		LEFT JOIN deskdb.base_roles br
+		  ON br.base_id = hp.base_id AND br.workspace_id = m.workspace_id AND br.user_id = m.user_id
+		WHERE tr.kind = 'page' AND hp.id = tr.object_id AND hp.access = 'roles'
+		  AND hp.created_by IS DISTINCT FROM $2
+		  AND NOT EXISTS (SELECT 1 FROM deskdb.page_access pa
+		                  WHERE pa.page_id = hp.id AND pa.role = COALESCE(br.role, m.role)))`
 
 // List returns the trash of a workspace, most recent first.
 func (s *Service) List(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID) ([]api.TrashItem, error) {
@@ -551,9 +563,10 @@ func scanEntry(row pgx.Row) (Snapshot, error) {
 }
 
 // auditDetails names the entry in its audit event. A record's label is one of
-// its values, which the audit log does not keep; its history has it.
+// its values, which the audit log does not keep; its history has it. The name of
+// something personal, such as a draft page, is its owner's alone.
 func (snap Snapshot) auditDetails() map[string]any {
-	if snap.Kind == "record" {
+	if snap.Kind == "record" || snap.OwnerID != nil {
 		return nil
 	}
 	return map[string]any{"label": snap.Label}

@@ -60,6 +60,24 @@ For a single or multiple select field, open **Options**. Add an option with **Ad
 - A single edit or paste changes up to 500 records at once.
 - **Undo record change** and **Redo** (`Ctrl+Z`, `Ctrl+Shift+Z`) work on your latest edits.
 
+## Typing and pasting numbers
+
+You write numbers the way your language in DeskDB writes them. This holds in the grid, the record panel, forms, filters, **Set field value**, paste, and default values. In German `0,5` is a half and `1.234` is one thousand two hundred and thirty-four. In English `1,234` is that number.
+
+The rules:
+
+- The decimal sign of your language wins: `0,5` in German, `0.5` in English.
+- A grouping sign counts only where it cuts the digits into groups of three, and the first group does not start with 0. So `1.234` and `1.234.567` are grouped in German, but `0.5`, `1.5`, `0.234` and `1234.567` are not.
+- A dot decimal that is not valid grouping is also read in German: `0.5` is a half.
+- A pasted column that holds a value such as `0.5`, and none with a decimal comma or several groups, is data from a program. All of it is read with a dot as the decimal sign, so its `1.125` stays a little more than one.
+- A copy made in DeskDB pastes back unchanged. A copy always holds plain numbers with a dot (`1234.5`). Another spreadsheet set to German may read `1.234` from it as one thousand two hundred and thirty-four, so check the numbers there. A copy pasted as plain text in another DeskDB tab is read like any other text.
+- A percent field takes `12,5 %`, and a currency field takes its own currency, such as `1.234,50 €`. A minus sign goes in front. Other signs and words are refused.
+- Every digit you type is kept. Nothing is rounded.
+
+After you save, look at the value: the panel and the cell show what DeskDB read. A field with no decimal places shows a rounded number.
+
+Numbers from formulas and rollups are shown in your language, with every digit. They are grouped only from 10,000 up (`2026` and `9999` stay as they are, `10,000` is grouped), because such a number can be a year. For importing a file, you choose the **Locale** in the [import](import-and-export.md) dialog instead.
+
 ## Unique and required
 
 A **required** field cannot be left empty. A **unique** field cannot repeat a value. When a value does not fit, DeskDB shows what is wrong and does not save it.

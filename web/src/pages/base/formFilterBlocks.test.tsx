@@ -115,6 +115,48 @@ describe('form block', () => {
   })
 })
 
+describe('a required link field', () => {
+  const props = { tableId: 'log', fields: [{ fieldId: 'task', required: true }] }
+
+  it('says that it is required, and takes the focus when it is missing', async () => {
+    show(() => <FormBlock {...common} props={props} variables={{}} setVariable={() => {}} />)
+    const group = await screen.findByRole('group', { name: /Task.*\(Required\)/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Add record' }))
+    expect(group.getAttribute('aria-invalid')).toBe('true')
+    const message = document.getElementById(group.getAttribute('aria-describedby') ?? '')
+    expect(message?.textContent).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('combobox'))
+  })
+})
+
+describe('a form with a value of its own that the viewer lost', () => {
+  // The server counts two such fields in the stored form; the viewer's form has one.
+  const narrowed = {
+    tableId: 'log',
+    fields: [{ fieldId: 'entry' }, { fieldId: 'task', default: { var: 'task' } }],
+  }
+  const block = (defaults: number) => (
+    <FormBlock
+      {...common}
+      result={{ ok: true, defaults }}
+      props={narrowed}
+      variables={{ task: 'r1' }}
+      setVariable={() => {}}
+    />
+  )
+
+  it('cannot be sent, and says so', async () => {
+    show(() => block(2))
+    expect(await screen.findByText(/You cannot use this form/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Add record' })).toBeNull()
+  })
+
+  it('works when every such field is there', async () => {
+    show(() => block(1))
+    expect(await screen.findByRole('button', { name: 'Add record' })).toBeTruthy()
+  })
+})
+
 describe('filter block', () => {
   it('offers Any, Me and the members', () => {
     const set = show((setVariable) => (
@@ -144,6 +186,21 @@ describe('filter block', () => {
     await waitFor(() => expect(set).toHaveBeenCalledWith('q', 'ab'))
   })
 
+  it('makes the first value of a typing run a step of the history, not the next ones', async () => {
+    const set = show((setVariable) => (
+      <FilterBlock {...common} props={{ variable: 'q' }} variables={{}} setVariable={setVariable} />
+    ))
+    const input = screen.getByLabelText('Search')
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: 'a' } })
+    await waitFor(() => expect(set).toHaveBeenLastCalledWith('q', 'a'))
+    fireEvent.change(input, { target: { value: 'ab' } })
+    await waitFor(() => expect(set).toHaveBeenLastCalledWith('q', 'ab', false, true))
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: 'abc' } })
+    await waitFor(() => expect(set).toHaveBeenLastCalledWith('q', 'abc'))
+  })
+
   it('shows the chosen record by name, and takes it away', async () => {
     const set = show(
       (setVariable) => (
@@ -158,6 +215,7 @@ describe('filter block', () => {
     )
     fireEvent.click(await screen.findByRole('button', { name: 'Remove Call Ada' }))
     expect(set).toHaveBeenCalledWith('task', undefined)
+    expect(document.activeElement).toBe(screen.getByRole('combobox'))
   })
 })
 

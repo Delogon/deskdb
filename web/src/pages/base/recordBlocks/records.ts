@@ -3,6 +3,7 @@
 import type { GridColumn, GridRow, GridUser } from '@deskdb/grid'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
+import type { Filter } from '../../../lib/api/generated'
 import { type BlockResult, pageKeys, postPageData } from '../../../lib/api/pages'
 import {
   type Record as ApiRecord,
@@ -30,7 +31,10 @@ export interface RecordsResult {
   viewId?: string
   name?: string
   kind?: string
+  /** A view that reads its own records: the block's filter with its values. */
+  filter?: Filter
   dropped?: unknown[]
+  filterIncomplete?: boolean
 }
 
 export const recordsResult = (result: BlockResult | undefined) => result as unknown as RecordsResult

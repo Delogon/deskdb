@@ -106,7 +106,7 @@ export interface BlockProps {
     after?: 'clear' | 'message' | 'set_variable'
     /** The fields, at most 50, in order. A required field of the table without a default must be among them. */
     fields: Array<{
-      /** What the field starts with: a fixed value as the records API takes it, or {"var": name}, such as a record variable for a link to it. A link takes only a variable. */
+      /** What the field starts with: a fixed value as the records API takes it (a select field takes option ids), or {"var": name}, such as a record variable for a link to it. A link takes only a variable. */
       default?: unknown
       fieldId: string
       /** Replaces the field's description, at most 1000 characters. */
@@ -222,7 +222,7 @@ export interface BlockProps {
       }
       /** What the second number is, at most 100 characters. */
       label?: string
-      /** The number is that of the current period, up to now, and is compared with the whole period before. Days are those of the workspace's time zone. */
+      /** The number is that of the current period up to now, without records dated later, and is compared with the whole period before. Days are those of the workspace's time zone. */
       period?: 'day' | 'week' | 'month' | 'quarter' | 'year'
     }
     /** An ISO 4217 code such as EUR, for currency. Left out, that of the number field. */

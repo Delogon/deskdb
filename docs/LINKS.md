@@ -243,6 +243,10 @@ combobox over a listbox: Arrow keys move, Enter toggles the active record or cre
 Escape leaves, Tab reaches the chips and Done. The record drawer (`web/src/components/
 LinkField.tsx`) uses the same picker and saves every link or unlink at once, through the
 normal record write, so undo, the realtime refresh and the Retry/Revert recovery apply.
+One save runs at a time. Choices made meanwhile are shown at once and go out together when it
+ends, as links to add and to remove on top of the stored list. Records have no version, so a
+write by someone else is not detected: the next save starts from the list the page then
+knows. A refused save shows the stored list and the server's message.
 
 The app hands the picker two functions through the grid, `searchLinkRecords` and
 `createLinkRecord` (`web/src/lib/api/queries.ts`): a search is

@@ -84,12 +84,12 @@ type Logins struct {
 // loginColumns are the columns scanLogin reads.
 const loginColumns = `id, kind, role_name, owner_user_id, COALESCE(database_name, ''), state, conn_limit, created_at,
 	rotated_at, disabled_at, disabled_reason, last_seen_at, last_error,
-	NOT password_set AND pending_verifier IS NULL, version, COALESCE(pending_verifier, '')`
+	NOT password_set AND pending_verifier IS NULL, version, COALESCE(pending_verifier, ''), end_sessions`
 
 func scanLogin(row pgx.CollectableRow) (Login, error) {
 	var l Login
 	err := row.Scan(&l.ID, &l.Kind, &l.Role, &l.OwnerUserID, &l.Database, &l.State, &l.ConnLimit, &l.CreatedAt,
-		&l.RotatedAt, &l.DisabledAt, &l.DisabledReason, &l.LastSeenAt, &l.LastError, &l.NeedsPassword, &l.version, &l.verifier)
+		&l.RotatedAt, &l.DisabledAt, &l.DisabledReason, &l.LastSeenAt, &l.LastError, &l.NeedsPassword, &l.version, &l.verifier, &l.endSessions)
 	return l, err
 }
 

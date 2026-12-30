@@ -78,6 +78,7 @@ func (a *App) routes(s *httpx.Server) {
 	// M8-P01
 
 	a.Pages.Register(s)
+	a.PageTemplates.Register(s) // M8-P13
 
 	// M8-P02
 	a.PageData.Register(s)
@@ -88,6 +89,7 @@ func (a *App) routes(s *httpx.Server) {
 	// M8-P11
 
 	// M8-P19
+	a.AutomationSuggestions.Register(s)
 
 	// M8-P20
 }

@@ -85,6 +85,9 @@ type PostgresEndpoint struct {
 	TLSMinVersion string `json:"tlsMinVersion,omitempty"`
 	// CAAvailable is true when DeskDB offers its CA certificate for download.
 	CAAvailable bool `json:"caAvailable"`
+	// Logins is how many read connections and app databases can sign in, and
+	// so how many switching the logins off shuts out.
+	Logins int `json:"logins"`
 }
 
 // AppDatabaseCreate is the request to make an app database.

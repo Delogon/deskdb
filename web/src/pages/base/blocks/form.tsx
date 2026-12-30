@@ -3,10 +3,12 @@
 // marks as required before it sends anything.
 import type { GridColumn } from '@deskdb/grid'
 import { useQueries } from '@tanstack/react-query'
-import { type FormEvent, useId, useState } from 'react'
+import { type FormEvent, useId, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import {
   type DraftValue,
   FormField as FieldInput,
+  focusFirstInvalid,
   initialValue,
   writeValue,
 } from '../../../components/form/FormField'
@@ -32,6 +34,8 @@ import type { BlockProps } from './schema.gen'
 import type { BlockComponentProps } from './types'
 
 export const grows = true
+/** The server says how many fields of the stored form start with a value. */
+export const hasData = true
 
 type Setting = BlockProps['form']['fields'][number]
 
@@ -44,10 +48,16 @@ interface Entry {
   target?: Table
 }
 
+/** What an import puts in the place of a person or record that it does not bring. */
+const GONE = '00000000-0000-0000-0000-000000000000'
+
 /** A default as the field's input takes it; `{"var": name}` is the variable's value. */
 function defaultOf(field: Field, value: unknown, variables: Readonly<Record<string, unknown>>) {
   const name = value && typeof value === 'object' && 'var' in value ? String(value.var) : undefined
-  if (name === undefined) return value === undefined ? field.defaultValue : value
+  // A person or record that a copy of the page does not have is no default.
+  if (name === undefined) {
+    return value === undefined || value === GONE ? field.defaultValue : value
+  }
   const set = variables[name]
   // A day becomes the start of that day where the viewer is.
   if (field.type === 'dateTime' && typeof set === 'string' && set.length === 10) {
@@ -72,7 +82,9 @@ function entriesOf(
 ): Entry[] {
   return settings.flatMap((setting): Entry[] => {
     const field = table.fields?.find((candidate) => candidate.id === setting.fieldId)
-    if (!field || field.readOnly || field.type === 'attachment') return []
+    if (!field || field.readOnly || field.access === 'read_only' || field.type === 'attachment') {
+      return []
+    }
     const targetId = targetOf(field)
     const target = tables.find((candidate) => candidate.id === targetId)
     if (targetId && !target) return []
@@ -104,29 +116,44 @@ function RecordInput({
   invalid: boolean
   onChange: (value: string[]) => void
 }) {
+  const { t } = useI18n()
   const id = useId()
+  const errorId = `${id}-error`
+  const inputs = useRef<HTMLDivElement>(null)
   const { field, target, setting, required } = entry
   const label = setting.label || field.name
   const help = setting.help || field.description
   const many = field.type === 'link'
   return (
-    <fieldset aria-labelledby={id} aria-invalid={invalid} className="min-w-0 space-y-1.5">
+    <fieldset
+      aria-labelledby={id}
+      aria-describedby={invalid ? errorId : undefined}
+      aria-invalid={invalid}
+      className="min-w-0 space-y-1.5"
+    >
       <p id={id} className="text-sm font-medium">
         {label}
         {required ? (
-          <span className="ml-1 text-[var(--db-danger)]" aria-hidden="true">
-            *
-          </span>
+          <>
+            <span className="ml-1 text-[var(--db-danger)]" aria-hidden="true">
+              *
+            </span>
+            <span className="sr-only"> ({t.formRequired})</span>
+          </>
         ) : null}
       </p>
       {help ? <p className="text-xs text-[var(--db-text-muted)]">{help}</p> : null}
-      <div className="flex flex-wrap items-center gap-2">
+      <div ref={inputs} className="flex flex-wrap items-center gap-2">
         {value.map((recordId) => (
           <RecordChip
             key={recordId}
             table={target}
             recordId={recordId}
-            onRemove={() => onChange(value.filter((item) => item !== recordId))}
+            onRemove={() => {
+              // The chip goes: the focus moves to where another is chosen.
+              inputs.current?.querySelector('input')?.focus()
+              onChange(value.filter((item) => item !== recordId))
+            }}
           />
         ))}
         {/* Enter picks a record here; it never sends the form. */}
@@ -141,11 +168,21 @@ function RecordInput({
           />
         </div>
       </div>
+      {invalid ? (
+        <p id={errorId} className="text-xs text-[var(--db-danger)]">
+          {t.formFieldRequired}
+        </p>
+      ) : null}
     </fieldset>
   )
 }
 
-export default function FormBlock({ props, variables, setVariable }: BlockComponentProps<'form'>) {
+export default function FormBlock({
+  props,
+  result,
+  variables,
+  setVariable,
+}: BlockComponentProps<'form'>) {
   const { t } = useI18n()
   const text = usePageText()
   const { baseId } = useBlockPage()
@@ -167,15 +204,24 @@ export default function FormBlock({ props, variables, setVariable }: BlockCompon
     const id = field && targetOf(field)
     return id ? [id] : []
   })
-  const targets = useQueries({
+  const targetQueries = useQueries({
     queries: [...new Set(targetIds)].map((id) => ({ ...tableOptions(id), retry: false })),
-  }).flatMap((query) => query.data ?? [])
+  })
+  const targets = targetQueries.flatMap((query) => query.data ?? [])
+  const targetsLoading = targetQueries.some((query) => query.isLoading)
 
   const muted = (children: string) => (
     <p className="flex min-h-12 items-center text-sm text-[var(--db-text-muted)]">{children}</p>
   )
   if (!table) return muted(own.isLoading ? t.loading : text.pageNotAvailable)
   const entries = entriesOf(table, targets, props.fields ?? [], variables)
+  // A field with a value of its own that this viewer lost: without it the form
+  // would add something else than the page says.
+  const defaults = (result as { defaults?: number } | undefined)?.defaults ?? 0
+  const kept = entries.filter((entry) => entry.setting.default !== undefined).length
+  // Until the tables of link fields are read, their entries are missing too.
+  if (targetsLoading) return muted(t.loading)
+  if (kept < defaults) return muted(text.pageFormUnavailable)
   if (entries.length === 0 || !permissions.can('records.write')) {
     return muted(base.isLoading ? t.loading : text.pageFormReadOnly)
   }
@@ -185,6 +231,7 @@ export default function FormBlock({ props, variables, setVariable }: BlockCompon
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
+    const form = event.currentTarget as HTMLFormElement
     if (create.isPending) return
     setError(undefined)
     setDone(false)
@@ -211,9 +258,11 @@ export default function FormBlock({ props, variables, setVariable }: BlockCompon
         wrong.add(field.id)
       }
     }
-    setInvalid(wrong)
+    // Rendered at once, so that the marked field can take the focus.
+    flushSync(() => setInvalid(wrong))
     if (wrong.size) {
       setError(t.formFixFields)
+      focusFirstInvalid(form)
       return
     }
     try {
@@ -270,7 +319,8 @@ export default function FormBlock({ props, variables, setVariable }: BlockCompon
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={create.isPending}>
+        {/* Not disabled while sending: that would drop the focus. */}
+        <Button type="submit" aria-disabled={create.isPending} className="aria-disabled:opacity-50">
           {props.submitLabel || text.pageFormSubmit}
         </Button>
         <p role="status" className={after === 'message' ? 'text-sm' : 'sr-only'}>

@@ -7,6 +7,7 @@ interface GridStatusFooterProps {
   selectedCount: number
   loadingMore: boolean
   columnCount: number
+  columnCountLabel?: (count: number) => string
 }
 
 /** The footer line: how many records are loaded, how many are selected, how many fields. */
@@ -19,6 +20,7 @@ export function GridStatusFooter({
   selectedCount,
   loadingMore,
   columnCount,
+  columnCountLabel = (count) => `${count} ${count === 1 ? 'field' : 'fields'}`,
 }: GridStatusFooterProps) {
   return (
     <div className="flex h-8 shrink-0 items-center justify-between border-t border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3 text-xs text-[var(--db-text-muted)]">
@@ -37,7 +39,7 @@ export function GridStatusFooter({
         {loadingMore ? <span>· …</span> : null}
       </div>
       <div className="hidden text-[11px] text-[var(--db-text-muted)] sm:block">
-        {columnCount} {columnCount === 1 ? 'field' : 'fields'}
+        {columnCountLabel(columnCount)}
       </div>
     </div>
   )

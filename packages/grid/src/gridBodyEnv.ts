@@ -48,4 +48,6 @@ export interface GridBodyEnv {
   onExpandRecord?: GridProps['onExpandRecord']
   onSelectionChange?: GridProps['onSelectionChange']
   toggleRowSelection: (rowIndex: number, shiftKey: boolean) => void
+  /** The grid is a single tab stop: nothing but its cells takes Tab. */
+  tabLeaves: boolean
 }

@@ -24,20 +24,50 @@ What a page shows is one JSON document:
   `{"var": "status"}` stands in the place of a value. `me`, `today` and `now` are always there.
 - Documents name tables, fields, views, automations and pages by **id**, never by name. AI agents
   can write names, which the MCP tools turn into ids ([MCP.md](MCP.md#building-pages)).
-- At most 40 blocks and 64 KB, at most 200 pages in a base.
+- At most 40 blocks, 20 variables and 64 KB, at most 200 pages in a base.
 
 `GET /api/v1/page-blocks` lists the kinds of block with a summary, the JSON Schema of their props
 and an example.
+
+## Templates
+
+`internal/pages/templates` has five built-in pages: `task_tracker`, `crm`, `inventory`,
+`time_series` and `team_directory`. Each has slots for tables and fields.
+
+`templates.Match(list []tables.Table) []templates.Fit` says, for each template, whether the tables
+fit (`Complete`), which table fills each slot (`Tables`), which field each placeholder
+(`Fields`, keys such as `tasks.due`), what is missing and a `Score`. It only reads. A field fits
+by its type; where the type says too little, such as a number that could be a price or a stock,
+its name has to say it, in English or German.
+
+| Request | What it does | Action |
+| --- | --- | --- |
+| `GET /bases/{id}/page-templates` | The templates, which tables each uses and what it would create | `page.write` |
+| `POST /bases/{id}/page-templates/{templateId}` | Makes the page. With `createTables` the missing tables too; `tables` names the table of a slot | `page.write`; creating tables also `schema.edit` |
+
+`Fit.Meant` says that a fit is complete and good enough to be proposed unasked: the task
+tracker needs telling names, the small CRM one table named like contacts or deals, the inventory
+and the team directory a table named like one. [Suggestions](guide/suggestions.md) then
+offer the page to people with `page.write`, until a page (a draft too) has at least half of the
+template's kinds of block over that table, or somebody hides the suggestion. The code is
+`internal/pages/templates/suggest.go`.
+
+Without `access` the new page is seen by everybody who may read the base; the web app asks for a
+draft.
+
+Tables and page are made in one transaction, through the same services as everywhere, so the
+rights, the audit log and history apply. Undo takes the page back, not the tables. Names of pages,
+blocks and created tables are English or German (`language`, else the person's own).
 
 ## Endpoints
 
 | Request | What it does | Action |
 | --- | --- | --- |
-| `GET /bases/{id}/pages` | The pages you see, in order, without documents | `page.read` |
+| `GET /bases/{id}/pages` | The pages you see, in order, without documents. With `?problems=true`, people who may change pages also get [what no longer fits](#checks) | `page.read` |
 | `GET /pages/{id}` | One page with its document | `page.read` |
 | `POST /pages/{id}/data` | The data of its blocks, see [below](#the-data-of-blocks) | `page.read` |
 | `POST /bases/{id}/pages` | Adds a page at the end | `page.write` |
-| `PATCH /pages/{id}` | Changes name, icon, document or access | `page.write`; access also `page.access` |
+| `PATCH /pages/{id}` | Changes name, icon, document or access | `page.write`; access and roles also `page.access` |
 | `PUT /bases/{id}/pages/order` | Sets the order: the ids of all pages you see | `page.write` |
 | `DELETE /pages/{id}` | Moves the page to the trash | `page.write` |
 | `GET /pages/{id}/versions`, `…/versions/{version}` | The history of a page | `page.write` |
@@ -70,7 +100,13 @@ and one `action`:
 | `set_variable` | `variable` and `value` |
 | `run_automation` | `automationId`, an automation with the [button trigger](AUTOMATIONS.md#the-button-trigger) |
 
-A `danger` button always asks before it acts, with `confirm` or a question of its own.
+A `danger` button always asks before it acts, with `confirm` or a question of its own. The
+question of a button that writes names the record and the values that are written.
+
+Anybody can write the address of a page, and with it the values of its variables. A button that
+writes therefore also asks when its record or one of its values comes from the address and you
+did not choose it yourself on the page. A button is disabled when the server did not use the
+value of one of its variables.
 
 A `value` is fixed or `{"var": name}`. A fixed value has the form the records API takes, and it
 is checked against its field (or the variable of `set_variable`): a select field takes option
@@ -118,6 +154,9 @@ The variable's type decides the control:
 | `checkbox` | Yes or no |
 | `record` | A search for one record of its table, by the primary field |
 
+Each choice is a step in the browser's history, so the back button undoes it. What somebody types
+in a search or a date is one step, from the first value on.
+
 Unset, a filter shows **Any**. Several blocks may set the same variable. `number` and `date`
 variables have no filter, and `me`, `today` and `now` cannot be set. A date range chosen by name
 is stored as its two days, so a shared link keeps those days.
@@ -137,11 +176,14 @@ A `form` block adds a record to a table.
 - A `default` is a fixed value or `{"var": name}`. The variable has to fit the field: a record
   variable fills a link or a reference to its table, a person a collaborator, and a select
   variable only its own field. A link takes only a variable. So a form beside a record filter
-  creates records linked to the chosen one.
+  creates records linked to the chosen one. In copies, a fixed value is treated like
+  [one of a button](#buttons).
 - Every field that the table requires without a default has to be in the form. Computed fields
   and file fields cannot be.
 - The form is sent through the [records API](API.md) with your rights. A field that you may not
-  change is not asked for. If you may not add records, the form says so.
+  change is not asked for. If you may not add records, the form says so. If such a field has a
+  `default`, the form cannot be used: it would add something else than the page says. The data of
+  the block has `defaults`, the number of fields that have one.
 - `required` is asked for by the form. The table's own rules are checked by the server, as for
   every write. A form view's conditions and cover have no counterpart here
   ([FORMS.md](FORMS.md)).
@@ -153,7 +195,15 @@ every id exists, that filters and orders work on their table, that every variabl
 fits the field it is compared with, and that a variable's `default` is a value of its type. If anything is wrong, nothing is saved. The answer is 422 with **all** problems in
 `problems`, each with a `code`, the `blockId`, the `path` and a sentence that says what to do.
 
-A value that a block writes and that is not one of its field has the code `bad_value`.
+A value that a block writes, or that a form starts with, and that is not one of its field has the
+code `bad_value`.
+
+A page can stop fitting its base later, when a field is deleted or changes its type. The page is
+kept, and the block says what is wrong. A [template](TEMPLATES.md) with such a page can still be
+imported. Only a document that is wrong in itself is refused, such as one with an unknown block or
+two blocks in one place.
+
+A document with more than 40 blocks is refused before anything else in it is looked at.
 
 `?dryRun=true` checks and saves nothing. The answer is 200 with the page as it would be stored,
 and its `problems`.
@@ -171,7 +221,9 @@ document changes, its problems have to be fixed.
 { "variables": { "status": "optOpen" }, "blocks": ["b2"], "cursors": { "b2": "…" } }
 ```
 
-Every part may be left out. Without `blocks`, all of them are answered. The answer has one entry
+Every part may be left out. Without `blocks`, all of them are answered. People who may edit the
+page can also send a `document` that is not saved: the answer is then about its blocks, which is
+how the editor shows a change before it is saved. A block of it with problems is `invalid`. The answer has one entry
 for each block, and `ok` says whether it has data:
 
 ```json
@@ -187,9 +239,16 @@ for each block, and `ok` says whether it has data:
 | `invalid` | The block no longer fits its table. People who may edit the page also get a `message`. |
 | `error` | Something went wrong; the server's log says what. |
 
-The data is read with **your** rights, see [PERMISSIONS.md](PERMISSIONS.md#pages). A condition, an
-order or a column on a field that you do not see is left out, as in a view. When a field is gone,
-people who may edit the page find what was left out in `dropped`.
+The data is read with **your** rights, see [PERMISSIONS.md](PERMISSIONS.md#pages). An order
+or a column on a field that you do not see is left out, as in a view. So is a condition, but never
+in silence, because the block then shows more than its filter says:
+
+- `list`, `board`, `gallery` and `view` answer `"filterIncomplete": true`, and the page shows "Some
+  filters do not apply to you." The answer does not say which condition, or whether its field is
+  hidden or gone.
+- `metric` and `chart` answer `not_available`: a number over other records would be wrong.
+
+When a field is gone, people who may edit the page find what was left out in `dropped`.
 
 A block takes at most 6 seconds and a page 12. Four blocks are read at the same time, two on the
 `pi` profile.
@@ -224,14 +283,16 @@ A variable that is left out has its default. `null`, an empty text and an empty 
 `view` shows a shared view with its filter, search, order and columns. Its own `filter` narrows the
 view further and may use variables. The answer has `tableId`, `viewId`, `name` and `kind`, and a
 page of records. A form, a chart, a tree and a network come without records: they read their own
-data.
+data. Their answer has `filter` instead, the block's filter with the values of the variables in
+it, for those reads.
 
 ### The totals block
 
 `totals` adds up the lines of one record, such as a bill of materials: a product has lines, and
 each line has a quantity and links to a part. The mass of the product is the sum of quantity times
 the mass of each part, and so are its price and every other number of the parts. One block does
-this for all of them, without a lookup or a rollup for each.
+this for all of them, without a lookup or a rollup for each. The block grows with the groups that
+are open.
 
 ```json
 { "tableId": "Products", "record": "product",
@@ -287,8 +348,9 @@ field). `percent` writes 12 as 12 %. Numbers from 10,000 on are abbreviated; the
 the title. `compare` puts a second number beside it:
 
 - `{"period": "month", "dateFieldId": "…"}` (`day`, `week`, `month`, `quarter`, `year`): the
-  number is that of the current calendar period, and it is compared with the whole period
-  before. Periods are those of the workspace's time zone, and weeks start on Monday.
+  number is that of the current calendar period up to now, and it is compared with the whole
+  period before. Records dated later than now do not count; with a date without a time, all of
+  today counts. Periods are those of the workspace's time zone, and weeks start on Monday.
 - `{"filter": {…}, "label": "Open"}`: the same aggregate over the records of another filter.
 
 A number over a field that you get in a reduced form is `not_available`, and groups that are
@@ -323,11 +385,25 @@ header `DeskDB-Source: page`; it counts only for a session, so an API token stay
 
 ## Who sees a page
 
-`access` is `base` (everybody who may read the base) or `draft` (its creator only). `roles` is
-reserved and refused for now. Only its creator can make a page a draft.
+| `access` | Who sees it |
+| --- | --- |
+| `base` (default) | Everybody who may read the base |
+| `roles` | The roles in `roles` (`editor`, `commenter`, `viewer`), and always owners, admins and the page's creator |
+| `draft` | Its creator only |
 
-What a page names is narrowed for each reader, see
-[PERMISSIONS.md](PERMISSIONS.md#pages).
+- The role that counts is the person's role **in the base**. Who loses it loses the page.
+- To everybody else the page is not found: not in the list, the search, the trash, the list of
+  changes or realtime. A template that somebody exports has the pages of `roles` that they see,
+  with their roles; drafts are never in a template.
+- Changing who sees a page takes `page.access`, which an API token has with `manage`. Only the
+  creator can make a page a draft, and publishes their own draft the same way. Nobody can take
+  away their own sight of a page.
+- The roles of a page go with snapshots, forks and templates.
+- The access decides who opens a page, not what its blocks show: that is narrowed for each reader,
+  see [PERMISSIONS.md](PERMISSIONS.md#pages).
+
+In the web app the list of pages is in the header of a base ("Pages") and on its overview, where
+people who may change pages also see which pages no longer fit the base, and why.
 
 ## Versions and undo
 
@@ -342,11 +418,29 @@ refused with 409, and restoring a version is the way back. An undo and a restore
 new versions themselves. Neither is refused because the base has changed: the page then has
 problems.
 
+## The editor
+
+"Edit page" opens the editor, for people who may edit the page; its address has `edit=1`. The
+[guide](guide/pages.md) says how to use it. The code is in `web/src/pages/base/editor` and is
+loaded only when it is opened.
+
+- The editor holds the document until "Save", which writes one version with `baseVersion`. After
+  a pause in typing it sends a dry run and shows each problem beside its property.
+- When somebody else saves in between, a page without changes follows. With changes, the editor
+  shows what the other version changed, and you take it or keep yours. Nothing is merged.
+- The forms are made from the JSON Schema of the props: `x-ref` gives a picker, `x-of` says which
+  table a field is from. A new kind of block therefore has a form at once. Its name, its purpose
+  and the names of new properties are texts in `web/src/locales/pages`, and a test asks for them.
+- `hints.ts` holds what a schema cannot say, such as which fields a chart can group by, and
+  `defaults.ts` what a new block starts with. Both may be left out.
+- In the editor only filters react. A button does nothing there, and nothing can be edited in a
+  block.
+
 ## Copies
 
 Snapshots and forks hold the pages and their versions; in a fork every id is the copy's own
 ([SNAPSHOTS.md](SNAPSHOTS.md)). Templates hold pages that are not drafts
-([TEMPLATES.md](TEMPLATES.md)).
+and that the person who exports sees ([TEMPLATES.md](TEMPLATES.md)).
 
 ## Adding a kind of block
 

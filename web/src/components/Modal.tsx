@@ -11,6 +11,8 @@ export interface ModalProps {
   placement?: 'center' | 'right'
   /** Whether a click beside the dialog closes it. Off where that would lose something. */
   lightDismiss?: boolean
+  /** Ignore Escape while the dialog holds something that cannot be had again. */
+  keepOnEscape?: boolean
 }
 
 /**
@@ -27,6 +29,7 @@ export function Modal({
   maxWidthClass = 'max-w-md',
   placement = 'center',
   lightDismiss = true,
+  keepOnEscape = false,
 }: ModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -61,7 +64,13 @@ export function Modal({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      {...({ closedby: lightDismiss ? 'any' : 'closerequest' } as Record<string, string>)}
+      {...({
+        closedby: keepOnEscape ? 'none' : lightDismiss ? 'any' : 'closerequest',
+      } as Record<string, string>)}
+      // Safari has no closedby, and Escape there is stopped at the key.
+      onKeyDown={(event) => {
+        if (keepOnEscape && event.key === 'Escape') event.preventDefault()
+      }}
       onClose={(event) => {
         if (event.target !== event.currentTarget) return
         if (dialogRef.current) {

@@ -483,6 +483,13 @@ func (a *AppDatabases) dropNow(ctx context.Context, in *dropAppDatabaseInput, ac
 			if err := a.skipFinalBackup(ctx, tx, r); err != nil {
 				return err
 			}
+			// A drop that waited was recorded with a last backup.
+			if r.State == "dropping" {
+				if err := recordApp(ctx, tx, audit.AppDatabaseDrop, &actor.UserID, in.ID, r.Slug,
+					map[string]any{"finalBackup": false}); err != nil {
+					return err
+				}
+			}
 		}
 		if r.State != "dropping" {
 			if err := a.drop(ctx, tx, in.ID, r.LoginID, r.Slug, &actor.UserID, in.Body.SkipBackup); err != nil {

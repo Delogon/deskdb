@@ -135,6 +135,32 @@
   ],
   "answer": "The page Won deals is in the Sales base now: a heading, and the deals in the stage Won below it.",
   "outcome": {
-    "answerContains": ["Won deals"]
+    "answerContains": ["Won deals"],
+    "noOtherChanges": true,
+    "pages": [
+      {
+        "base": "Sales",
+        "name": "Won deals",
+        "blocks": [
+          {
+            "type": "heading",
+            "props": {
+              "text": "Won deals"
+            }
+          },
+          {
+            "type": "view",
+            "props": {
+              "tableId": "Deals",
+              "filter": {
+                "operator": "eq",
+                "fieldId": "Stage",
+                "value": "Won"
+              }
+            }
+          }
+        ]
+      }
+    ]
   }
 }

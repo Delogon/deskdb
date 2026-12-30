@@ -24,6 +24,15 @@ const SampleKeepDays = 400
 
 type sampleArgs struct{}
 
+type jobContext struct{}
+
+// InJob reports that the findings are asked for by the daily sample job: a
+// source may then do work it would not do inside a request (M8-P17).
+func InJob(ctx context.Context) bool {
+	in, _ := ctx.Value(jobContext{}).(bool)
+	return in
+}
+
 func (s *Service) registerSampleJob(q *jobs.Queue) error {
 	s.sampleJob = jobs.Register(q, SampleKind, jobs.KindOptions{
 		MaxAttempts: 3, Timeout: 15 * time.Minute, Priority: -10, MaxConcurrent: 1,
@@ -34,16 +43,11 @@ func (s *Service) registerSampleJob(q *jobs.Queue) error {
 	return s.sampleJob.Every("tablehealth-sample-daily", "10 3 * * *", sampleArgs{})
 }
 
-type findingBrief struct {
-	Kind     string `json:"kind"`
-	Severity int    `json:"severity"`
-}
-
 // RunSample takes today's sample of every table and removes samples older
 // than SampleKeepDays. It returns how many tables were sampled. Running it
 // again the same day replaces that day's rows.
 func (s *Service) RunSample(ctx context.Context) (int, error) {
-	es, err := s.snapshotsOf(ctx, nil)
+	es, err := s.snapshotsOf(context.WithValue(ctx, jobContext{}, true), nil)
 	if err != nil {
 		return 0, err
 	}
@@ -67,7 +71,7 @@ func (s *Service) RunSample(ctx context.Context) (int, error) {
 		del = append(del, e.stat.Deletes)
 		list := make([]findingBrief, 0, len(e.findings))
 		for _, f := range e.findings {
-			list = append(list, findingBrief{Kind: f.Kind, Severity: int(f.Severity)})
+			list = append(list, briefOf(f))
 		}
 		b, _ := json.Marshal(list)
 		briefs = append(briefs, string(b))

@@ -133,7 +133,8 @@ func (s *Service) mayReadVersions(ctx context.Context, actor auth.Actor, pageID 
 		return err
 	}
 	// The write check names the reason.
-	return s.authorizeWrite(ctx, s.pool, actor, p.WorkspaceID, p.BaseID)
+	_, err = s.authorizeWrite(ctx, s.pool, actor, p.WorkspaceID, p.BaseID)
+	return err
 }
 
 // RestoreVersion gives a page the name, icon and document of an older version,
@@ -241,7 +242,7 @@ func (s *Service) untrash(ctx context.Context, tx pgx.Tx, actor auth.Actor, page
 	if err != nil {
 		return fmt.Errorf("pages: undo: %w", err)
 	}
-	if err := s.authorizeWrite(ctx, tx, actor, workspaceID, baseID); err != nil {
+	if _, err := s.authorizeWrite(ctx, tx, actor, workspaceID, baseID); err != nil {
 		return err
 	}
 	return trash.RestoreObjectsTx(ctx, tx, actor, trash.KindPage, baseID, []uuid.UUID{pageID}, s.restore)

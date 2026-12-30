@@ -57,8 +57,11 @@ import (
 //     even by how long the answer takes.
 //   - Filters are given as they stand in the props, variables included. A
 //     condition or an order on a field that the viewer does not see is dropped,
-//     as in a view. A person who may edit the page is told what was dropped
-//     because it is gone; anybody else learns nothing.
+//     as in a view, and List.FilterIncomplete says so. A person who may edit the
+//     page is told what was dropped because it is gone; anybody else is not
+//     told whether a field is hidden or gone.
+//   - A number whose filter lost a condition would be a number about other
+//     records, so Count and Aggregate are not available then.
 //   - A number over a field that the viewer does not see in clear is not
 //     available. It is never computed.
 //   - Time is limited (DataLimits). A read past the limit fails, and the block
@@ -167,6 +170,9 @@ type List struct {
 	Total    *int64       `json:"total,omitempty"`
 	// CountKind says what Total is, as in api.RecordsPage.
 	CountKind string `json:"countKind,omitempty"`
+	// FilterIncomplete says that a condition was left out, because its field is
+	// hidden from the viewer or gone; the answer never says which.
+	FilterIncomplete bool `json:"filterIncomplete,omitempty"`
 }
 
 // The aggregations of the records service, for blocks.
@@ -230,7 +236,8 @@ func (t *Table) Page(ctx context.Context, q ListQuery) (*List, error) {
 		return nil, err
 	}
 	keepReferences(page.Records, query.FieldIDs)
-	out := &List{FieldIDs: query.FieldIDs, Records: page.Records, Next: page.NextCursor, Total: page.Total, CountKind: page.CountKind}
+	out := &List{FieldIDs: query.FieldIDs, Records: page.Records, Next: page.NextCursor, Total: page.Total, CountKind: page.CountKind,
+		FilterIncomplete: !records.FilterVisible(t.t, q.Filter) || (q.View != nil && q.View.saved.FilterIncomplete)}
 	if out.FieldIDs == nil {
 		out.FieldIDs = []uuid.UUID{}
 	}
@@ -239,9 +246,13 @@ func (t *Table) Page(ctx context.Context, q ListQuery) (*List, error) {
 
 // Count counts the records that match. kind is "exact", "capped" (at least
 // that many) or "estimate", as in api.RecordsPage; ok is false when a large
-// table could not be counted in time.
+// table could not be counted in time. A filter with a condition that the viewer
+// does not get is not available.
 func (t *Table) Count(ctx context.Context, q ListQuery) (total int64, kind string, ok bool, err error) {
 	q.Fields, q.Sort, q.Cursor, q.Limit, q.Count = []uuid.UUID{}, nil, "", 1, true
+	if err := t.wholeFilter(q.View, q.Filter); err != nil {
+		return 0, "", false, err
+	}
 	page, err := t.Page(ctx, q)
 	if err != nil || page.Total == nil {
 		return 0, "", false, err
@@ -287,6 +298,9 @@ func (t *Table) Aggregate(ctx context.Context, view *View, spec AggregateSpec) (
 			return AggregateResult{}, ErrNotAvailable
 		}
 	}
+	if err := t.wholeFilter(view, spec.Filter); err != nil {
+		return AggregateResult{}, err
+	}
 	query, err := t.query(ListQuery{View: view, Filter: spec.Filter})
 	if err != nil {
 		return AggregateResult{}, err
@@ -300,6 +314,15 @@ func (t *Table) Aggregate(ctx context.Context, view *View, spec AggregateSpec) (
 		return AggregateResult{}, err
 	}
 	return t.read.data.records.AggregateShared(ctx, t.read.tx, t.t, t.t, spec)
+}
+
+// wholeFilter refuses a number whose filter lost a condition.
+func (t *Table) wholeFilter(view *View, f *api.Filter) error {
+	if records.FilterVisible(t.t, f) && (view == nil || !view.saved.FilterIncomplete) {
+		return nil
+	}
+	t.noteFilter(f) // people who may edit the page are told which
+	return ErrNotAvailable
 }
 
 // query is q for the records service: without what the viewer does not see,
@@ -326,9 +349,16 @@ func (t *Table) query(q ListQuery) (records.Query, error) {
 		}
 		out.Sorts = records.VisibleSorts(t.t, q.Sort)
 	}
-	t.noteFilter(q.Filter)
-	out.Filter = both(out.Filter, t.read.snap.binder.bind(t.t, records.VisibleFilter(t.t, q.Filter)))
+	out.Filter = both(out.Filter, t.Bound(q.Filter))
 	return out, nil
+}
+
+// Bound is a block's filter as Page applies it: without the conditions on what
+// the viewer does not see, and with the values of the variables, fitted to
+// their fields. It is for a block whose component reads its records itself.
+func (t *Table) Bound(f *api.Filter) *api.Filter {
+	t.noteFilter(f)
+	return t.read.snap.binder.bind(t.t, records.VisibleFilter(t.t, f))
 }
 
 // both joins two filters without nesting deeper than needed.

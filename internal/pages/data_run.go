@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -90,17 +91,26 @@ type snapshot struct {
 	binder binder
 	// ignored are the variables whose given value was not used.
 	ignored []string
+	// broken says what is wrong with the properties of a block of a draft.
+	broken map[string]string
 }
 
 // Data resolves the data blocks of a page for the actor.
 func (d *DataService) Data(ctx context.Context, actor auth.Actor, pageID uuid.UUID, in api.PageDataRequest) (PageData, error) {
+	return d.Preview(ctx, actor, pageID, nil, in)
+}
+
+// Preview is Data for a document that is not saved, to somebody who may change
+// the page. It is read with the same rights and limits as a saved one. Without
+// a draft it answers for the saved document.
+func (d *DataService) Preview(ctx context.Context, actor auth.Actor, pageID uuid.UUID, draft *Document, in api.PageDataRequest) (PageData, error) {
 	started := time.Now()
 	defer func() { d.metrics.request(time.Since(started)) }()
 	deadline := started.Add(d.limits.Total)
 	ctx, cancel := context.WithDeadline(ctx, deadline.Add(closing))
 	defer cancel()
 
-	snap, err := d.look(ctx, actor, pageID, in.Variables, deadline)
+	snap, err := d.look(ctx, actor, pageID, draft, in.Variables, deadline)
 	if err != nil {
 		return PageData{}, err
 	}
@@ -134,7 +144,7 @@ func (d *DataService) Data(ctx context.Context, actor auth.Actor, pageID uuid.UU
 }
 
 // look opens the page and reads what all its blocks share.
-func (d *DataService) look(ctx context.Context, actor auth.Actor, pageID uuid.UUID, given map[string]json.RawMessage, deadline time.Time) (*snapshot, error) {
+func (d *DataService) look(ctx context.Context, actor auth.Actor, pageID uuid.UUID, draft *Document, given map[string]json.RawMessage, deadline time.Time) (*snapshot, error) {
 	snap := &snapshot{actor: actor}
 	r := &reader{data: d, snap: snap, deadline: deadline}
 	defer r.close(ctx)
@@ -159,10 +169,39 @@ func (d *DataService) look(ctx context.Context, actor auth.Actor, pageID uuid.UU
 		return nil, err
 	}
 	snap.access, snap.canEdit = reached.access, reached.canEdit
+	if draft != nil {
+		if err := snap.useDraft(ctx, r, *draft); err != nil {
+			return nil, err
+		}
+	}
 	if err := snap.readVariables(ctx, r, given); err != nil {
 		return nil, err
 	}
 	return snap, nil
+}
+
+// useDraft puts a document that is not saved in the place of the page's own.
+// What a save would refuse as too large is refused here too, and a block with
+// wrong properties is answered with the reason instead of being read.
+func (s *snapshot) useDraft(ctx context.Context, r *reader, draft Document) error {
+	if !s.canEdit {
+		return kernel.Forbidden("Only people who may change the page can preview a document.")
+	}
+	schema, err := r.data.pages.schemaOf(ctx, r.tx, s.page.BaseID)
+	if err != nil {
+		return err
+	}
+	s.page.Document = normalize(draft)
+	s.broken = map[string]string{}
+	for _, p := range Validate(s.page.Document, schema) {
+		switch {
+		case p.Code == CodeTooLarge, p.Code == CodeTooManyBlocks, p.Code == CodeTooManyVariables, p.BlockID == "" && p.Code == CodeInvalid:
+			return kernel.Invalid(p.Message)
+		case strings.HasPrefix(p.Path, "props") && s.broken[p.BlockID] == "":
+			s.broken[p.BlockID] = p.Message
+		}
+	}
+	return nil
 }
 
 // accessNow is the access of the snapshot, or a fresh one when the schema of
@@ -300,6 +339,9 @@ func (s *snapshot) readDays(ctx context.Context, r *reader) error {
 
 // block resolves one block. Whatever goes wrong stays in its own answer.
 func (d *DataService) block(ctx context.Context, snap *snapshot, b Block, cursor string, deadline time.Time) (out PageBlockData) {
+	if reason, ok := snap.broken[b.ID]; ok {
+		return PageBlockData{Code: DataInvalid, Message: reason}
+	}
 	r := &reader{data: d, snap: snap}
 	defer func() {
 		if cause := recover(); cause != nil {

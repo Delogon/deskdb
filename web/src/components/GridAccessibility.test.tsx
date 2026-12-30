@@ -18,6 +18,27 @@ const cell = (row: number, col: number) =>
   document.querySelector<HTMLElement>(`[data-grid-cell="${row}:${col}"]`) as HTMLElement
 
 describe('grid accessibility', () => {
+  it('as part of a page leaves Tab to the browser and keeps its buttons out of the order', () => {
+    const onExpandRecord = vi.fn()
+    render(
+      <Grid
+        tabLeaves
+        columns={columns}
+        rows={rows}
+        onExpandRecord={onExpandRecord}
+        initialRect={{ width: 800, height: 400 }}
+      />,
+    )
+    cell(0, 0).focus()
+    expect(fireEvent.keyDown(cell(0, 0), { key: 'Tab' })).toBe(true)
+    expect(fireEvent.keyDown(cell(0, 0), { key: 'Tab', shiftKey: true })).toBe(true)
+    const buttons = screen.getAllByRole('button')
+    expect(buttons.length).toBeGreaterThan(3)
+    expect(buttons.filter((button) => button.getAttribute('tabindex') !== '-1')).toEqual([])
+    fireEvent.keyDown(cell(1, 0), { key: ' ' })
+    expect(onExpandRecord).toHaveBeenCalledWith('r2')
+  })
+
   it('follows the ARIA grid pattern: roles, counts, indexes and a single tab stop', () => {
     render(
       <Grid

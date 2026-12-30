@@ -30,12 +30,16 @@ authorization as a blank base. They create empty tables with a primary field, th
 columns, a link between the tables where the starter has two, and the default grid view.
 They carry no records: a starter is a structure to fill, not a demo.
 
-| Starter | Tables | Link |
-|---|---|---|
-| Project tracker | Projects, Tasks | Tasks → Projects |
-| CRM | Companies, Contacts, Deals | Contacts → Companies, Deals → Companies |
-| Inventory | Suppliers, Items | Items → Suppliers |
-| Content calendar | Campaigns, Content | Content → Campaigns |
+Each starter also gets a [page](PAGES.md#templates) in the same transaction, with names in the
+language of the person. Status and stage are single selects, the assignee is a collaborator and
+the contact's address an email field, so that the pages can use them.
+
+| Starter | Tables | Link | Page |
+|---|---|---|---|
+| Project tracker | Projects, Tasks | Tasks → Projects | Task tracker |
+| CRM | Companies, Contacts, Deals | Contacts → Companies, Deals → Companies | Small CRM |
+| Inventory | Suppliers, Items | Items → Suppliers | Inventory |
+| Content calendar | Campaigns, Content | Content → Campaigns | Content overview |
 
 ## 3. The document
 
@@ -84,7 +88,8 @@ A template is JSON, `api.Template` in `internal/api/template.go`:
   kanban, calendar and gallery settings, and the form configuration with its fields,
   labels, conditions and appearance.
 - **Pages** are the pages of the base that are not drafts, in order, with their
-  [document](PAGES.md). It names tables, fields, views and pages by the identifiers of the
+  [document](PAGES.md). A page for chosen roles is included when the person who exports
+  sees it, and keeps them in `roles`. It names tables, fields, views and pages by the identifiers of the
   template. The key is left out when there are none. Versions of a page are not exported.
 - **Records** are the values users set, keyed by field id, exactly as stored. A link names
   the records it points at by the record ids *of the document*. A record identifier is
@@ -180,8 +185,10 @@ counts bases, tables, fields, views and schemas before and after).
    Then the pages (`pages.ImportTx`): every reference gets its new id, and records named by
    a filter or a variable too when they are imported. What the template does not have, such
    as an automation or a page that was a draft, gets an identifier nothing has, so the page
-   shows a problem there and never names something else. A document that is wrong in any
-   other way is refused.
+   shows a problem there and never names something else. The same holds for a
+   page that no longer fitted its tables when it was exported, such as a chart over a field
+   that became a text. A document that is wrong in itself, such as one with an unknown
+   block, is refused.
 5. **Records** (`records.CreateBatchesTx`): the first pass validates required values
    including links and inserts every table's rows. The second pass checks link target
    membership and writes the edges. A link can name a row in a later table, and two
@@ -217,6 +224,8 @@ part of this version (§9).
 
 - A document is capped at 200 tables, 300 fields per table and 50 000 records; a larger
   one is refused, not truncated.
+- An uploaded document is at most 25 MiB, as an imported file is; a larger one is refused
+  with `413`.
 - The import is one transaction. A very large document holds its locks for as long as it
   runs; the caps keep that bounded.
 - The export reads records page by page in one repeatable-read snapshot, so a base being

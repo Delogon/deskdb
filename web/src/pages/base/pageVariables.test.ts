@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { PageVariable } from '../../lib/api/pages'
-import { builtinVariables, readVariables, validatePageSearch, writeVariable } from './pageVariables'
+import {
+  builtinVariables,
+  pickKey,
+  readVariables,
+  unpickedVariables,
+  validatePageSearch,
+  writeVariable,
+} from './pageVariables'
 
 const declared: PageVariable[] = [
   { name: 'status', type: 'select' },
@@ -50,6 +57,18 @@ describe('page variables in the address', () => {
     ).toEqual({ q: 'open' })
     expect(writeVariable(declared, {}, 'me', 'someone')).toEqual({})
     expect(validatePageSearch({ 'v.q': 'a', record: 'r', 'v.': 1 })).toEqual({ 'v.q': 'a' })
+  })
+
+  it('tells what the address set from what the person picked', () => {
+    const search = { 'v.status': 'a', 'v.n': 3 }
+    const values = readVariables(declared, search)
+    // q has its default, which is the page's and not the address's.
+    expect(unpickedVariables('p', search, values, new Set())).toEqual(['status', 'n'])
+    const picked = new Set([pickKey('p', 'status', 'a')])
+    expect(unpickedVariables('p', search, values, picked)).toEqual(['n'])
+    // Another value in the address, or another page: not what was picked.
+    expect(unpickedVariables('p', search, { status: 'b' }, picked)).toEqual(['status'])
+    expect(unpickedVariables('other', search, values, picked)).toEqual(['status', 'n'])
   })
 
   it('takes today from the workspace time zone', () => {

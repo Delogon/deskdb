@@ -48,7 +48,7 @@ A role allows an action or it does not; nothing else is consulted.
 | `snapshots.manage` | Take, list, restore, fork and delete the snapshots of a base ([`SNAPSHOTS.md`](SNAPSHOTS.md)) | ✓ | ✓ |   |   |   |
 | `pgconn.own`       | Make, list, describe and revoke one's own read connections to a base, and set a new password for them ([`POSTGRES.md`](POSTGRES.md#read-connections)). Making one and a new password also need a recent sign-in, so no API token can do either | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `pgconn.manage`    | See, describe and revoke everyone's read connections to a base; include personal data in one's own | ✓ |   |   |   |   |
-| `page.read`        | List and open the pages of a base ([PAGES.md](PAGES.md)); a draft is its creator's alone | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `page.read`        | List and open the pages of a base ([PAGES.md](PAGES.md)); chosen roles and drafts narrow this | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `page.write`       | Create, change, reorder and trash pages; read and restore their versions             | ✓ | ✓ | ✓ |   |   |
 | `page.access`      | Change who sees a page                                                               | ✓ | ✓ | ✓ |   |   |
 
@@ -182,8 +182,9 @@ Their results and their errors are hidden with them.
   with the rights of the person who looks.
 - `POST /pages/{id}/data` works out those rights once for all blocks. A block
   about a hidden table answers `not_available`, exactly like one about a table
-  that is gone. Conditions, orders and columns on hidden fields are left out.
-  A number over a hidden field is not computed.
+  that is gone. Orders and columns on hidden fields are left out. Of a condition on a
+  hidden field, a list says that some filters do not apply, not which. A
+  number over a hidden field, or with a condition on one, is not computed.
 - Personal data comes as in views: in clear, reduced or not at all. A field
   that comes reduced cannot be filtered, sorted or summed; a pseudonym can be
   grouped by and counted.
@@ -191,12 +192,18 @@ Their results and their errors are hidden with them.
   record of a hidden table, counts as unset.
 - A page's document reaches a member without what names a hidden table, field
   or view: a block about a hidden table keeps its place and says nothing, and
-  a condition, an order or a column on a hidden field is left out.
+  a condition, an order or a column on a hidden field is left out. A button, a
+  number or a chart that names something hidden also loses its label or title,
+  as that could say what is hidden.
 - What is wrong with a page is told only to people who may change it. They
   see everything in the base, as a rule that narrows a member also refuses
   them `page.write` and `page.access`.
-- A draft is visible to its creator only, also in the trash, the list of
-  changes and realtime. To anybody else, owners included, it is not found.
+- A page is for everybody who may read the base, for chosen roles (owners,
+  admins and its creator always too), or a draft
+  ([PAGES.md](PAGES.md#who-sees-a-page)). To anybody else it is not found,
+  also in the trash and the list of changes.
+- A draft is visible to its creator only. To anybody else, owners included,
+  it is not found, and its changes are announced to its creator alone.
 
 ### Read-only fields
 
@@ -211,13 +218,15 @@ whole record back.
 
 ### Structure of a narrowed base
 
-While any rule narrows a role in a base, that role cannot change the base's
-structure, shared views or share links: creating, changing, duplicating,
+While any rule narrows a role in a base, or the base holds personal data that
+the member or token may not see, they cannot change the base's
+structure, shared views, pages or share links: creating, changing, duplicating,
 reordering or trashing tables and fields, editing shared views or pages, exporting
 the base as a template or trashing the base answer 403. Each would change,
 copy or name back something the member cannot see. Personal views and record
 changes work as the role allows. `GET /bases/{baseId}` reports the caller's
-`role` in the base and its `capabilities` there, without these actions.
+`role` in the base and its `capabilities` there, without these actions, so the
+app offers none of them; an open page says why it cannot be changed.
 
 ### Changing permissions
 

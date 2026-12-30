@@ -262,6 +262,8 @@ export interface GridLabels {
   addColumn: string
   /** Optional unit label for the footer row count, e.g. "records". */
   recordCount?: string
+  /** The footer's count of columns, e.g. "4 fields". */
+  fieldCount?: (count: number) => string
   a11y: GridA11yLabels
 }
 
@@ -342,6 +344,12 @@ export interface GridProps {
   labels?: Partial<GridLabels>
   emptyMessage?: string
   addRowShortcut?: string
+  /**
+   * For a grid that is one part of a longer page: it is a single stop in the
+   * tab order. Tab and Shift+Tab leave it, the arrow keys move between cells,
+   * and Space opens the record of the focused cell.
+   */
+  tabLeaves?: boolean
   /**
    * Screen reader mode: render a paged, non-virtualised table with real
    * headers and live-region summaries instead of the virtualised grid.

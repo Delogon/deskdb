@@ -4,7 +4,7 @@ import { KanbanView } from '../../../components/KanbanView'
 import { useToast } from '../../../components/Toast'
 import { Button } from '../../../components/ui'
 import { describe as describeError } from '../../../lib/api/errors'
-import { useI18n } from '../../../lib/i18n'
+import { fill, useI18n } from '../../../lib/i18n'
 import { usePageText } from '../../../locales/pages'
 import type { BlockComponentProps } from '../blocks/types'
 import { BlockFrame, Empty, LoadMore } from './BlockFrame'
@@ -16,6 +16,7 @@ const none = () => {}
 
 export default function BoardBlock({
   block,
+  name,
   props,
   result,
   variables,
@@ -58,6 +59,7 @@ export default function BoardBlock({
     <BlockFrame
       title={props.title}
       dropped={data.dropped}
+      filterIncomplete={data.filterIncomplete}
       fill
       actions={
         typeof selected === 'string' && rows.some((row) => row.id === selected) ? (
@@ -78,7 +80,8 @@ export default function BoardBlock({
       ) : (
         <div className="min-h-0 flex-1">
           <KanbanView
-            name={props.title || table.table.name}
+            // Not the block's own name: that is the landmark around this one.
+            name={fill(text.pageRecordsOf, { name: name ?? table.table.name })}
             fields={primary ? [primary, ...shown] : shown}
             displayFields={shown}
             groupBy={{ ...groupBy, readOnly: !editable }}

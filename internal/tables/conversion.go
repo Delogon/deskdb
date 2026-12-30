@@ -21,7 +21,9 @@ import (
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/detect"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/outbox"
@@ -35,7 +37,8 @@ func conversionTargets(from fieldtypes.ID) []fieldtypes.ID {
 	switch from {
 	case fieldtypes.Text, fieldtypes.LongText, fieldtypes.Email, fieldtypes.URL, fieldtypes.Phone:
 		targets = []fieldtypes.ID{fieldtypes.Text, fieldtypes.LongText, fieldtypes.Email, fieldtypes.URL,
-			fieldtypes.Phone, fieldtypes.Number, fieldtypes.Date, fieldtypes.DateTime}
+			fieldtypes.Phone, fieldtypes.Number, fieldtypes.Date, fieldtypes.DateTime,
+			fieldtypes.Checkbox, fieldtypes.SingleSelect, fieldtypes.MultiSelect}
 	case fieldtypes.Number, fieldtypes.Rating, fieldtypes.Checkbox, fieldtypes.Date, fieldtypes.DateTime:
 		targets = []fieldtypes.ID{fieldtypes.Text, fieldtypes.LongText}
 	case fieldtypes.SingleSelect:
@@ -52,6 +55,12 @@ type conversion struct {
 	to      fieldtypes.Type
 	options json.RawMessage
 	names   map[string]string
+	// M8-P18: how text is read, and the options a select target offers.
+	reader  detect.FieldTypeReader
+	readAs  *readAs
+	choices fieldtypes.SelectOptions
+	// choiceIDs has the choices by lowercase name.
+	choiceIDs map[string]string
 }
 
 func (s *Service) newConversion(field Field, target fieldtypes.ID, options json.RawMessage) (conversion, error) {
@@ -73,11 +82,39 @@ func (s *Service) newConversion(field Field, target fieldtypes.ID, options json.
 			options = field.Options
 		}
 	}
+	plan.reader = s.reader
+	if fromText(field.Type) {
+		var err error
+		if options, plan.readAs, err = splitReadAs(options); err != nil {
+			return conversion{}, err
+		}
+		if (plan.readAs != nil || target == fieldtypes.Checkbox) && plan.reader == nil {
+			return conversion{}, kernel.Invalid("This field type conversion is unavailable.")
+		}
+		if isSelect(target) {
+			options = numberSelectOptions(field, options)
+		}
+	}
 	validated, err := plan.to.ValidateOptions(options)
 	if err != nil {
 		return conversion{}, err
 	}
 	plan.options = validated
+	if isSelect(target) {
+		if plan.choices, err = fieldtypes.SelectOptionsOf(validated); err != nil {
+			return conversion{}, fmt.Errorf("tables: read options for conversion: %w", err)
+		}
+		if fromText(field.Type) { // the preview shows the options' names
+			plan.names = make(map[string]string, len(plan.choices))
+			plan.choiceIDs = make(map[string]string, len(plan.choices))
+			for _, option := range plan.choices {
+				plan.names[option.ID] = option.Name
+				if key := strings.ToLower(option.Name); plan.choiceIDs[key] == "" {
+					plan.choiceIDs[key] = option.ID
+				}
+			}
+		}
+	}
 	return plan, nil
 }
 
@@ -91,7 +128,18 @@ func (c conversion) convert(raw json.RawMessage) (json.RawMessage, error) {
 	}
 	target := c.to.ID()
 	value := raw
+	read, handled, err := c.readText(raw)
+	if err != nil {
+		return nil, err
+	}
+	if handled {
+		if fieldtypes.IsNull(read) {
+			return conversionNull, nil
+		}
+		value = read
+	}
 	switch {
+	case handled:
 	case c.field.Type == fieldtypes.MultiSelect:
 		var ids []json.RawMessage
 		if err := json.Unmarshal(raw, &ids); err != nil {
@@ -178,6 +226,9 @@ func (c conversion) display(raw json.RawMessage, typ fieldtypes.ID) *string {
 }
 
 func (s *Service) PreviewFieldConversion(ctx context.Context, actor auth.Actor, fieldID uuid.UUID, target fieldtypes.ID, options json.RawMessage) (api.FieldConversionPreview, error) {
+	if target == fieldtypes.Link || target == fieldtypes.Lookup { // M8-P17
+		return s.previewRelation(ctx, actor, fieldID, target, options)
+	}
 	preview, _, err := s.convertField(ctx, actor, fieldID, target, options, "")
 	return preview, err
 }
@@ -186,6 +237,9 @@ func (s *Service) ConfirmFieldConversion(ctx context.Context, actor auth.Actor, 
 	if token == "" {
 		return api.Field{}, kernel.Invalid("Preview the field conversion before confirming it.")
 	}
+	if target == fieldtypes.Link || target == fieldtypes.Lookup { // M8-P17
+		return s.confirmRelation(ctx, actor, fieldID, target, options, token)
+	}
 	_, field, err := s.convertField(ctx, actor, fieldID, target, options, token)
 	return field, err
 }
@@ -193,12 +247,21 @@ func (s *Service) ConfirmFieldConversion(ctx context.Context, actor auth.Actor, 
 func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uuid.UUID, target fieldtypes.ID, options json.RawMessage, token string) (api.FieldConversionPreview, api.Field, error) {
 	var preview api.FieldConversionPreview
 	var updated api.Field
-	// A preview of a large table scans it after the table lock is released.
-	var scan *backgroundScan
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// Record writes take a shared lock before validation. Keep the same
-		// snapshot through evaluation, backfill, and replacement of the type.
-		t, err := s.locked(ctx, tx, tableOfField(ctx, tx, fieldID))
+	// Before the lock: reading the options scans the whole table. What changes
+	// in between changes the token, as any change since the preview does.
+	options, err := s.derivedOptions(ctx, actor, fieldID, target, options) // M8-P18
+	if err != nil {
+		return preview, updated, err
+	}
+	// A preview reads one snapshot and holds no lock, so writes carry on. To
+	// confirm, record writes wait: they take a shared lock before validation,
+	// so what is evaluated is what is converted.
+	open, mode := s.locked, pgx.TxOptions{}
+	if token == "" {
+		open, mode = s.unlocked, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	}
+	err = pgx.BeginTxFunc(ctx, s.pool, mode, func(tx pgx.Tx) error {
+		t, err := open(ctx, tx, tableOfField(ctx, tx, fieldID))
 		if err != nil {
 			return err
 		}
@@ -218,6 +281,11 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 		plan, err := s.newConversion(field, target, options)
 		if err != nil {
 			return err
+		}
+		if plan.readAs != nil { // M8-P18
+			if err := tx.QueryRow(ctx, `SELECT time_zone FROM deskdb.workspaces WHERE id = $1`, t.WorkspaceID).Scan(&plan.readAs.TimeZone); err != nil {
+				return fmt.Errorf("tables: read time zone: %w", err)
+			}
 		}
 		// What reads this field must keep computing with the new type. The
 		// preview reports the readers and is blocked when one cannot, and the
@@ -253,9 +321,10 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 					Background: true, Token: schemaToken, BlockedReason: blocked}
 				preview.DefaultCleared = !fieldtypes.IsNull(field.DefaultValue) && fieldtypes.IsNull(planDefault)
 				if token == "" {
-					scan = &backgroundScan{plan: plan, table: t, impact: impact, blocked: blocked, token: schemaToken,
-						defaultCleared: preview.DefaultCleared}
-					return nil
+					cleared := preview.DefaultCleared
+					preview, err = plan.evaluate(ctx, tx, t, nil, impact, blocked)
+					preview.Token, preview.Background, preview.DefaultCleared = schemaToken, true, cleared
+					return err
 				}
 				if token != schemaToken {
 					return kernel.Conflict("The field or its readers changed. Preview the conversion again.")
@@ -296,7 +365,10 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 		if err := s.beforeStorageChange(ctx, tx, t.BaseID); err != nil { // M6-A15
 			return err
 		}
-		if err := s.dropFieldIndexes(ctx, tx, field.ID); err != nil { // M7-D02
+		if err := s.dropFieldIndexes(ctx, tx, t, field.ID); err != nil { // M7-D02
+			return err
+		}
+		if err := s.lockTableOf(ctx, tx, t); err != nil {
 			return err
 		}
 		if err := plan.apply(ctx, tx, t, stage, planDefault); err != nil {
@@ -312,33 +384,18 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 			Payload: map[string]any{"tableId": t.ID, "kind": "upsert"},
 		})
 	})
-	if err == nil && scan != nil {
-		preview, err = s.scanBackground(ctx, scan)
+	if token == "" && db.IsUndefined(err) {
+		err = kernel.Conflict("The field changed during the preview. Preview the conversion again.")
 	}
 	return preview, updated, err
 }
 
-// backgroundScan is what a preview of a large table needs once the lock is
-// released.
-type backgroundScan struct {
-	plan           conversion
-	table          Table
-	impact         api.Impact
-	blocked, token string
-	defaultCleared bool
-}
-
-// scanBackground counts what the conversion would do on a consistent snapshot
-// that holds no lock, so writes carry on while it reads.
-func (s *Service) scanBackground(ctx context.Context, scan *backgroundScan) (api.FieldConversionPreview, error) {
-	var preview api.FieldConversionPreview
-	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		var err error
-		preview, err = scan.plan.evaluate(ctx, tx, scan.table, nil, scan.impact, scan.blocked)
-		return err
-	})
-	preview.Token, preview.Background, preview.DefaultCleared = scan.token, true, scan.defaultCleared
-	return preview, err
+// unlocked loads a table for a preview, which refuses what a change would.
+func (s *Service) unlocked(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) (Table, error) {
+	if err := refuseWhileRestoring(ctx, tx, tableID); err != nil {
+		return Table{}, err
+	}
+	return loadTable(ctx, tx, tableID, "")
 }
 
 // schemaToken fingerprints the field, the target and the readers, but not the
@@ -358,7 +415,7 @@ func (c conversion) fingerprint(impact api.Impact) (hash.Hash, error) {
 	digest := sha256.New()
 	encoder := json.NewEncoder(digest)
 	if err := encoder.Encode([]any{c.field.ID, c.field.Type, c.field.Options, c.field.Required,
-		c.field.Unique, c.field.DefaultValue, c.to.ID(), c.options}); err != nil {
+		c.field.Unique, c.field.DefaultValue, c.to.ID(), c.options, c.readAs}); err != nil {
 		return nil, fmt.Errorf("tables: fingerprint field conversion: %w", err)
 	}
 	// The readers are part of the fingerprint: a preview is only good for the

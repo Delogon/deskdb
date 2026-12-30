@@ -5,7 +5,9 @@ import {
   useRef,
   useState,
 } from 'react'
+import { ownNumberPaste, parseClipboardCell } from '../clipboard.ts'
 import { displayNumberText } from '../format.ts'
+import { inputNumberText } from '../numbers.ts'
 import { useEditorSession } from '../popover.tsx'
 import type { CellEditContext } from '../types.ts'
 
@@ -113,9 +115,9 @@ export function LongTextEditor({ value, initialInput, column, commit, cancel }: 
   )
 }
 
-export function NumberEditor({ value, initialInput, commit, cancel }: CellEditContext) {
+export function NumberEditor({ value, initialInput, column, commit, cancel }: CellEditContext) {
   const [draft, setDraft] = useState(() =>
-    initialInput !== undefined ? initialInput : displayNumberText(value),
+    initialInput !== undefined ? initialInput : inputNumberText(displayNumberText(value)),
   )
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -130,16 +132,15 @@ export function NumberEditor({ value, initialInput, commit, cancel }: CellEditCo
     }
   }, [initialInput])
 
+  // Text that is no number goes to the server, which says what is wrong.
   const parseDraft = (raw: string): unknown => {
     const trimmed = raw.trim()
     if (trimmed === '') return null
-    const parsed = Number(trimmed)
-    if (!Number.isFinite(parsed)) return trimmed
-    // Preserve exact digits when JS float cannot represent the value losslessly.
-    if (String(parsed) !== trimmed && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(trimmed)) {
-      return `\u0000${trimmed}`
+    try {
+      return parseClipboardCell(trimmed, column)
+    } catch {
+      return trimmed
     }
-    return parsed
   }
 
   return (
@@ -150,6 +151,12 @@ export function NumberEditor({ value, initialInput, commit, cancel }: CellEditCo
       value={draft}
       aria-label="Edit number value"
       onChange={(e) => setDraft(e.target.value)}
+      onPaste={(e) => {
+        const next = ownNumberPaste(e)
+        if (next === null) return
+        e.preventDefault()
+        setDraft(next)
+      }}
       onBlur={() => commit(parseDraft(draft), 'none')}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {

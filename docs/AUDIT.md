@@ -171,8 +171,8 @@ token, but callers must not rely on that.
 
 | Action | Object | Details |
 |---|---|---|
-| `trash.restore` | the restored kind | `label`, except for a record. |
-| `trash.purge` | the purged kind | `label`, except for a record. |
+| `trash.restore` | the restored kind | `label`, except for a record and for what only one person sees, such as a draft page. |
+| `trash.purge` | the purged kind | `label`, with the same exceptions. |
 
 ### Webhooks
 
@@ -281,7 +281,7 @@ Recorded when a person with the schema right acts on the table health view of a 
 | Action | Object | Details |
 |---|---|---|
 | `table.health.applied` | table | `baseId`, `kind` (such as `index.missing`), `action` (what the click did), `fieldIds`: the action of a finding was applied. |
-| `table.health.dismissed` | table | `baseId`, `kind`, `severity`: a finding kind was dismissed for the table. It shows again when its severity rises. |
+| `table.health.dismissed` | table | `baseId`, `kind`, `severity`: a finding kind was dismissed for the table. It shows again when its severity rises. For a [suggestion](guide/suggestions.md), `baseId`, `kind`, `how` (`later`, `never`, `restore`) and `fieldIds`: hidden for a while or for good, or shown again. |
 | `table.health.job_cancel` | base | `jobId`, `kind` (such as `index.build`), `tableId` when the job belongs to a table: a person asked a running heavy job to stop. |
 | `admin.heavy_job_cancel` | job | `kind`, `baseId` and `tableId` when the job has them: an instance administrator asked a running heavy job to stop from the admin area. Instance event. |
 
@@ -516,7 +516,7 @@ What an instance admin does to [app databases](POSTGRES.md#app-databases). The o
 | `app_database.limit_change` | app database | The new `sizeLimitBytes` or `connectionLimit`. |
 | `app_database.disable` | app database | Switched off, to be deleted after seven days. |
 | `app_database.restore` | app database | Kept after all, or its login switched on again. |
-| `app_database.drop` | app database | The drop was asked for. `finalBackup`: whether a last backup is made first. No actor: the seven days were over. |
+| `app_database.drop` | app database | The drop was asked for. `finalBackup`: whether a last backup is made first. No actor: the seven days were over. A second entry with `finalBackup` false says that an admin later gave up the last backup of a drop that waited for it. |
 | `app_database.restore_backup` | app database | Its content is to be replaced from a backup: `backupId`, `archive`. |
 | `app_database.start_empty` | app database | A missing database was given up, and an empty one is made. |
 
@@ -528,11 +528,11 @@ Pages of a base ([PAGES.md](PAGES.md)). No entry holds the text of a block.
 
 | Action | Object | Details |
 |---|---|---|
-| `page.create` | page | `name`, `baseId`, `access`, `blocks` (how many). |
+| `page.create` | page | The name of a draft is left out of this event and the ones below: only its creator sees a draft. `name`, `baseId`, `access`, `blocks` (how many). |
 | `page.update` | page | `name`, `baseId`, `changed` (`name`, `icon`, `document`), `version`; also for an undo. For a new order of a base's pages the object is the base, with `changed` (`order`) and `pages` (how many). |
 | `page.delete` | page | `name`, `baseId`: moved to the trash. Restoring it from there is `trash.restore`, deleting it for good `trash.purge`. |
 | `page.restore` | page | `name`, `baseId`, `restored` (the version put back), `version` (the new one). |
-| `page.access_update` | page | `name`, `baseId`, `from`, `to` (`base`, `draft`). |
+| `page.access_update` | page | `name`, `baseId`, `from`, `to` (`base`, `draft`, or `roles:` and the roles). |
 
 <!-- M8-P04 -->
 

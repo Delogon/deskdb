@@ -8,6 +8,8 @@ Real data is spread over several tables: customers and orders, projects and task
 2. In a cell of the new field, choose **Link records**. A search box opens (**Search by name…**). Pick the records to link.
 3. To link to a record that does not exist yet, type its name and choose **Create "name"**. DeskDB makes the record in the other table and links it.
 
+In the record panel every choice is shown and saved at once. You can keep choosing while a save runs. If a save is refused, the list goes back to what is stored and a message says why.
+
 To remove a link, choose **Unlink** next to a name, or **Unlink all**. Unlinking never deletes a record.
 
 A field can link to at most 1000 records in one cell. In a one-to-many link, a record can be linked from only one place. Records already linked elsewhere show **Already linked in another record**.

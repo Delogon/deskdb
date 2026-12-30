@@ -10,6 +10,12 @@ export interface BlockPage {
   declared: readonly PageVariable[]
   /** The set variables as chosen: a person may still be "me". */
   chosen: Readonly<Record<string, unknown>>
+  /** Variables whose value is from the address and was not picked by the person. */
+  unpicked?: ReadonlySet<string>
+  /** Variables whose value the server did not use. */
+  ignored?: readonly string[] | null
+  /** The answer is for other values than the page has now. */
+  stale?: boolean
 }
 
 export const BlockPageContext = createContext<BlockPage>({

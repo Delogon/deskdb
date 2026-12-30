@@ -24,7 +24,9 @@ browsers, so the roles are explicit).
 
 | Feature | Behaviour |
 | --- | --- |
-| Roving focus | One cell is in the tab order (`tabindex="0"`), the others are `-1`. Arrow keys, Home/End, Ctrl+Home/End, Page Up/Down, and Tab/Shift+Tab move between cells. |
+| Roving focus | One cell is in the tab order (`tabindex="0"`), the others are `-1`. Arrow keys, Home/End, Ctrl+Home/End, Page Up/Down, and Tab/Shift+Tab move between cells (not in lists on a page, see below). |
+| Lists on a page | A list or view block of a page is one stop in the tab order: `Tab` and `Shift+Tab` leave it, the arrow keys move between cells, and `Space` opens the record of the focused cell. The expand and resize buttons are not tab stops there. |
+| Menus | Every menu button opens with `Enter`, `Space`, `Down` or `Up` (last item), moves with the arrows, `Home` and `End`, and closes with `Escape` (focus returns to the button) or `Tab`. |
 | Counts and indexes | `aria-rowcount` is the number of records plus group rows plus the header, also when only part of the records is loaded. Every row has `aria-rowindex` and every cell `aria-colindex`, so a virtualised grid reads as the full table. |
 | Edit announced | A committed edit is announced in a polite live region: "Notes, row 3, updated to ...". Fill and paste announce a count. |
 | Read-only | `aria-readonly` on read-only cells; `aria-invalid` and a described-by link on cells whose save failed. |
@@ -59,8 +61,8 @@ Account setting, plus a dismissible banner when the operating system reports for
 
 | What | Result |
 | --- | --- |
-| axe-core 4.11 through `@axe-core/playwright`, Chromium, light and dark theme | Zero serious or critical violations on every core flow (`web/e2e/a11y.spec.ts`). |
-| Playwright keyboard checks | Fill down, column move, focus not under the sticky header, 24 by 24 targets. |
+| axe-core 4.11 through `@axe-core/playwright`, Chromium, light and dark theme | Zero serious or critical violations on every core flow (`web/e2e/a11y.spec.ts`) and in the page editor (`web/e2e/page-editor.spec.ts`). |
+| Playwright keyboard checks | Menus, leaving a list on a page, fill down, column move, focus not under the sticky header, 24 by 24 targets, table picker at 768 pixels. |
 | Vitest and Testing Library | Roles and indexes, live-region announcements, paging, shortcuts. |
 | NVDA, JAWS, VoiceOver, TalkBack | **Not yet tested.** The environment that built this had no screen reader. This must be done by a person before the conformance statement is raised from "partial". |
 

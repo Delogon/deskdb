@@ -86,6 +86,8 @@ Group: `schema`. Hints: none.
 | `name` | string | yes | Name of the page. |
 | `icon` | string | no | One emoji. |
 | `document` | object | no | What the page shows. Without it the page is empty. |
+| `template` | string | no | A built-in page instead of document, matched to the base's tables. One of: task_tracker, crm, inventory, time_series, team_directory. |
+| `create_tables` | boolean | no | With template: create the tables it lacks. Undo keeps them. |
 | `dry_run` | boolean | no | Check the page and return it as it would be saved, with its problems, without saving. Do this first. |
 
 ## deskdb_create_records
@@ -140,7 +142,7 @@ Group: `delete`. Hints: destructive.
 
 ## deskdb_describe_base
 
-**Describe a base.** Shows how a base is built: its tables, and for each table its fields with their types, the tables that link fields point to, and the views. Read this before querying a table, so that the field names in your filters are right. Use detail 'full' when you need field ids, descriptions, select options, formulas, the saved filters of views, or the filter operators that work for each field type. Pass 'tables' to look at a few tables of a large base. For each table it says how the records are stored (standard, time_series or summary), for a large table its size and which kind of count to expect, for a time series its time field and series fields, which link fields are hierarchies (a tree: use deskdb_traverse), for a summary table how far it is computed (currentUpTo and its state), which fields deskdb_search finds by meaning (searchableByMeaning), and how many table health findings there are. To see the data itself use deskdb_query_records, not this tool.
+**Describe a base.** Shows how a base is built: its tables, and for each table its fields with their types, the tables that link fields point to, and the views. Read this before querying a table, so that the field names in your filters are right. Use detail 'full' when you need field ids, descriptions, select options, formulas, the saved filters of views, or the filter operators that work for each field type. Pass 'tables' to look at a few tables of a large base. For each table it says how the records are stored (standard, time_series or summary), for a large table its size and which kind of count to expect, for a time series its time field and series fields, which link fields are hierarchies (a tree: use deskdb_traverse), for a summary table how far it is computed (currentUpTo and its state), which fields deskdb_search finds by meaning (searchableByMeaning), and how many table health findings there are. Under suggestions it lists changes DeskDB proposes, to offer to the user. To see the data itself use deskdb_query_records, not this tool.
 
 Group: `read`. Hints: read-only, idempotent.
 

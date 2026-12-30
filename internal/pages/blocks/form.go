@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
@@ -36,7 +37,28 @@ type FormBlockField struct {
 	Label    string    `json:"label,omitempty" desc:"Replaces the field's name, at most 120 characters."`
 	Help     string    `json:"help,omitempty" desc:"Replaces the field's description, at most 1000 characters."`
 	Required bool      `json:"required,omitempty" desc:"The form asks for a value. The table's own rules apply as well."`
-	Default  any       `json:"default,omitempty" desc:"What the field starts with: a fixed value as the records API takes it, or {\"var\": name}, such as a record variable for a link to it. A link takes only a variable."`
+	Default  any       `json:"default,omitempty" of:"fieldId" desc:"What the field starts with: a fixed value as the records API takes it (a select field takes option ids), or {\"var\": name}, such as a record variable for a link to it. A link takes only a variable."`
+}
+
+// FormData is the answer of a form block.
+type FormData struct {
+	// Defaults counts the fields of the stored form that start with a value. A
+	// narrowed reader gets the form without the fields they do not see, and
+	// must not send it without those values.
+	Defaults int `json:"defaults"`
+}
+
+func formData(ctx context.Context, r pages.DataRequest, p FormProps) (any, error) {
+	if _, err := r.Table(ctx, p.TableID); err != nil {
+		return nil, err
+	}
+	var out FormData
+	for _, field := range p.Fields {
+		if field.Default != nil {
+			out.Defaults++
+		}
+	}
+	return out, nil
 }
 
 func init() {
@@ -44,8 +66,16 @@ func init() {
 		Name: "form", Summary: "A form that adds a record to a table, with chosen fields and default values.",
 		Example: FormProps{TableID: exampleID(1), Fields: []FormBlockField{{FieldID: exampleID(3), Required: true}},
 			SubmitLabel: "Add", After: formAfterMessage},
-		Validate: validateForm,
+		Validate: validateForm, Values: formValues, Data: formData,
 	})
+}
+
+// formValues lists the fixed defaults of a form, for copies of the page.
+func formValues(p *FormProps, fn func(pages.FixedValue)) {
+	for i := range p.Fields {
+		f := &p.Fields[i]
+		fn(pages.FixedValue{TableID: p.TableID, FieldID: f.FieldID, Value: &f.Default})
+	}
 }
 
 func validateForm(c *pages.Check, p FormProps) {
@@ -125,12 +155,12 @@ func validateFormField(c *pages.Check, tableID uuid.UUID, path string, field For
 		typ, known := fieldtypes.Builtin(f.Type)
 		switch {
 		case isLink:
-			c.Add(path+".default", pages.CodeInvalid, "the default of the link %q must be a record variable, such as {\"var\": \"task\"}.", f.Name)
+			c.Add(path+".default", pages.CodeBadValue, "the default of the link %q must be a record variable, such as {\"var\": \"task\"}.", f.Name)
 		case err != nil || !known:
-			c.Add(path+".default", pages.CodeInvalid, "the default cannot be used for the field %q.", f.Name)
+			c.Add(path+".default", pages.CodeBadValue, "the default cannot be used for the field %q.", f.Name)
 		default:
 			if _, err := typ.ValidateValue(f.Options, raw); err != nil {
-				c.Add(path+".default", pages.CodeInvalid, "the default is not a value of the field %q.", f.Name)
+				c.Add(path+".default", pages.CodeBadValue, "the default is not a value of the field %q.", f.Name)
 			}
 		}
 		return

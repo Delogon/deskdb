@@ -7,7 +7,7 @@ import { buttonSecondary } from './ui/classes'
 
 export interface FieldConversionSpec {
   type: string
-  options?: { format: 'integer' | 'decimal'; precision: number }
+  options?: Record<string, unknown>
 }
 
 export interface FieldConversionActions {
@@ -20,6 +20,8 @@ interface FieldConversionProps {
   typeLabel: (type: string) => string
   actions: FieldConversionActions
   onBack: () => void
+  /** A suggested change: chosen from the start and previewed at once. */
+  initial?: FieldConversionSpec
 }
 
 const inputClass =
@@ -28,23 +30,41 @@ const secondaryButton = buttonSecondary
 const primaryButton =
   'rounded-lg bg-[var(--db-accent)] px-4 py-2 text-sm font-medium text-[var(--db-accent-text)] hover:bg-[var(--db-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-60'
 
-export function FieldConversion({ targets, typeLabel, actions, onBack }: FieldConversionProps) {
+export function FieldConversion({
+  targets,
+  typeLabel,
+  actions,
+  onBack,
+  initial,
+}: FieldConversionProps) {
   const { t } = useI18n()
   const targetId = useId()
   const targetRef = useRef<HTMLSelectElement>(null)
   const formatId = useId()
   const precisionId = useId()
-  const [type, setType] = useState('')
+  const [type, setType] = useState(initial?.type ?? '')
+  // The suggestion's own options, until the person chooses something else.
+  const [suggested, setSuggested] = useState(initial)
   const [format, setFormat] = useState<'integer' | 'decimal'>('integer')
   const [precision, setPrecision] = useState(2)
   const [preview, setPreview] = useState<FieldConversionPreview | null>(null)
-  const [pending, setPending] = useState(false)
+  const [pending, setPending] = useState(Boolean(initial))
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => targetRef.current?.focus(), [])
 
+  const started = useRef(false)
+  useEffect(() => {
+    if (!initial || started.current) return
+    started.current = true
+    actions
+      .preview(initial)
+      .then(setPreview, (err) => setError(describeError(err)))
+      .finally(() => setPending(false))
+  }, [actions, initial])
+
   const samples = preview?.samples ?? []
-  const spec: FieldConversionSpec = {
+  const spec: FieldConversionSpec = suggested ?? {
     type,
     ...(type === 'number'
       ? { options: { format, precision: format === 'integer' ? 0 : precision } }
@@ -52,6 +72,7 @@ export function FieldConversion({ targets, typeLabel, actions, onBack }: FieldCo
   }
 
   const resetPreview = () => {
+    setSuggested(undefined)
     setPreview(null)
     setError(null)
   }
@@ -59,7 +80,8 @@ export function FieldConversion({ targets, typeLabel, actions, onBack }: FieldCo
   const handlePreview = async (e: FormEvent) => {
     e.preventDefault()
     if (!type || pending) return
-    resetPreview()
+    setPreview(null)
+    setError(null)
     setPending(true)
     try {
       setPreview(await actions.preview(spec))

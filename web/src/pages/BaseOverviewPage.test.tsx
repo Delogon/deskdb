@@ -100,6 +100,12 @@ const copy: Table = {
   views: [],
 }
 
+vi.mock('../lib/api/pageList', () => ({
+  usePageList: () => ({ data: [], error: null, isPending: false }),
+  useCreatePage: () => ({ mutate: vi.fn(), isPending: false }),
+  useReorderPages: () => ({ mutate: vi.fn() }),
+}))
+
 const mocked = vi.mocked(queries)
 
 function mutation<T>(result?: T) {

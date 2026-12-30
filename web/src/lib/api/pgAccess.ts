@@ -4,6 +4,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, unwrap, unwrapEmpty } from './errors'
 import {
+  type AppDatabase,
   type AppDatabaseCreate,
   type AppDatabaseUpdate,
   createAppDatabase,
@@ -12,19 +13,23 @@ import {
   disableAppDatabase,
   dropAppDatabase,
   getPostgresCa,
+  listAppDatabaseBackups,
   listAppDatabases,
   listPgConnections,
   type PgConnection,
   type PgConnectionCreate,
   restoreAppDatabase,
+  restoreAppDatabaseBackup,
   revokePgConnection,
   rotateAppDatabasePassword,
   rotatePgConnection,
+  startAppDatabaseEmpty,
   updateAppDatabase,
 } from './generated'
 
 export type {
   AppDatabase,
+  AppDatabaseArchive,
   AppDatabaseList,
   PgConnection,
   PgConnectionLayout,
@@ -105,9 +110,24 @@ export function useAppDatabases() {
     queryKey: appKey,
     queryFn: async () => unwrap(listAppDatabases()),
     refetchInterval: (q) =>
-      q.state.data?.databases.some((d) => d.state === 'pending' || d.state === 'dropping')
+      q.state.data?.databases.some(
+        (d) => d.state === 'pending' || d.state === 'dropping' || isRestoring(d),
+      )
         ? POLL_MS
         : false,
+  })
+}
+
+/** Whether a restore from a backup is waiting or running. */
+export function isRestoring(d: AppDatabase): boolean {
+  return d.restoreState === 'queued' || d.restoreState === 'running'
+}
+
+/** The stored backups that hold the app database `name` (without app_). */
+export function useAppDatabaseBackups(name: string) {
+  return useQuery({
+    queryKey: ['admin', 'app-database-backups', name],
+    queryFn: async () => unwrap(listAppDatabaseBackups({ query: { name } })),
   })
 }
 
@@ -133,7 +153,9 @@ export function useRotateAppDatabase() {
 export type AppDatabaseChange =
   | { kind: 'update'; id: string; body: AppDatabaseUpdate }
   | { kind: 'disable' | 'restore'; id: string }
-  | { kind: 'drop'; id: string; confirmDatabase: string }
+  | { kind: 'drop'; id: string; confirmDatabase: string; skipBackup?: boolean }
+  | { kind: 'restoreBackup'; id: string; backupId: string; confirmDatabase: string }
+  | { kind: 'startEmpty'; id: string; confirmDatabase: string }
 
 export function useChangeAppDatabase() {
   const queryClient = useQueryClient()
@@ -149,7 +171,24 @@ export function useChangeAppDatabase() {
           return unwrap(restoreAppDatabase({ path }))
         case 'drop':
           return unwrap(
-            dropAppDatabase({ path, body: { confirmDatabase: change.confirmDatabase } }),
+            dropAppDatabase({
+              path,
+              body: {
+                confirmDatabase: change.confirmDatabase,
+                skipBackup: change.skipBackup,
+              },
+            }),
+          )
+        case 'restoreBackup':
+          return unwrap(
+            restoreAppDatabaseBackup({
+              path,
+              body: { backupId: change.backupId, confirmDatabase: change.confirmDatabase },
+            }),
+          )
+        case 'startEmpty':
+          return unwrap(
+            startAppDatabaseEmpty({ path, body: { confirmDatabase: change.confirmDatabase } }),
           )
       }
     },

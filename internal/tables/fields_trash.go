@@ -46,7 +46,7 @@ func (s *Service) TrashField(ctx context.Context, actor auth.Actor, fieldID uuid
 			return err
 		}
 		if field.Unique {
-			if err := dropUniqueIndex(ctx, tx, t.SchemaName, field.ID); err != nil {
+			if err := s.dropUniqueIndex(ctx, tx, t, field.ID); err != nil {
 				return err
 			}
 		}
@@ -217,7 +217,10 @@ func (s *Service) purgeField(ctx context.Context, tx pgx.Tx, snap trash.Snapshot
 		if err := s.beforeStorageChange(ctx, tx, t.BaseID); err != nil { // M6-A15
 			return err
 		}
-		if err := s.dropFieldIndexes(ctx, tx, snap.ObjectID); err != nil { // M7-D02
+		if err := s.dropFieldIndexes(ctx, tx, t, snap.ObjectID); err != nil { // M7-D02
+			return err
+		}
+		if err := s.lockTableOf(ctx, tx, t); err != nil {
 			return err
 		}
 		stmt := sqlbuilder.New().

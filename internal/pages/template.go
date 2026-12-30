@@ -11,6 +11,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/bases"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -27,8 +28,17 @@ import (
 
 const sourceImport = "import"
 
-// ExportTx returns the pages of a base as a template carries them.
-func (s *Service) ExportTx(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) ([]api.TemplatePage, error) {
+// ExportTx returns the pages of a base as a template carries them: those of
+// everybody, and those of chosen roles that the person exporting sees.
+func (s *Service) ExportTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, baseID uuid.UUID) ([]api.TemplatePage, error) {
+	workspaceID, err := workspaceOf(ctx, tx, baseID)
+	if err != nil {
+		return nil, err
+	}
+	m, err := authz.New(tx).MembershipIn(ctx, actor.UserID, workspaceID, baseID)
+	if err != nil {
+		return nil, err
+	}
 	list, err := loadPages(ctx, tx, baseID)
 	if err != nil {
 		return nil, err
@@ -39,14 +49,14 @@ func (s *Service) ExportTx(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) ([]
 	}
 	var out []api.TemplatePage
 	for _, p := range list {
-		if p.Access != AccessBase {
+		if p.Access == AccessDraft || !p.visibleTo(actor, m.Role) {
 			continue
 		}
 		raw, err := json.Marshal(withoutPeople(p.Document, schema))
 		if err != nil {
 			return nil, fmt.Errorf("pages: export: %w", err)
 		}
-		out = append(out, api.TemplatePage{ID: p.ID, Name: p.Name, Icon: p.Icon, Document: raw})
+		out = append(out, api.TemplatePage{ID: p.ID, Name: p.Name, Icon: p.Icon, Document: raw, Roles: roleNames(p.Roles)})
 	}
 	return out, nil
 }
@@ -137,13 +147,19 @@ func (s *Service) ImportTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, see
 		if p.Icon, err = bases.CleanIcon(def.Icon); err != nil {
 			return err
 		}
+		if len(def.Roles) > 0 {
+			p.Access = AccessRoles
+			if p.Roles, err = checkAccess(p.Access, def.Roles); err != nil {
+				return err
+			}
+		}
 		doc, err := decodeDocument(def.Document)
 		if err != nil {
 			return kernel.Invalid(fmt.Sprintf("The page %q of the template cannot be read.", p.Name))
 		}
 		p.Document = normalize(remap(doc, schema, ids, pageIDs))
 		for _, problem := range Validate(p.Document, schema) {
-			if !driftCodes[problem.Code] {
+			if structural(problem) {
 				return kernel.Invalid(fmt.Sprintf("The page %q of the template cannot be used. %s", p.Name, problem.Message))
 			}
 		}

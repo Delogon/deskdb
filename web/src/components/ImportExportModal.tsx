@@ -570,6 +570,7 @@ export function ImportExportModal({
           <ImportShapeSuggestions
             suggestions={preview.suggestions}
             headers={columns.map((c) => c.header)}
+            tableId={tableId}
             choice={shape}
             onChange={setShape}
             mode={importMode}

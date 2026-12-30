@@ -260,9 +260,9 @@ func TestPagesAreCheckedBeforeTheyAreSaved(t *testing.T) {
 	}
 	wantProblems(t, sendPage(f.ada, f.base.ID, "Long", long...), pages.CodeTooLarge)
 
-	// Roles are not here yet, and an empty name is none.
-	f.ada.send(http.MethodPost, path, pages.CreateInput{Name: "For some", Access: "roles"}).refused(http.StatusUnprocessableEntity, "not possible yet")
-	f.ada.send(http.MethodPatch, pagePath(full.ID), map[string]any{"access": "roles"}).refused(http.StatusUnprocessableEntity, "not possible yet")
+	// Roles go with the access roles, and an empty name is none.
+	f.ada.send(http.MethodPost, path, pages.CreateInput{Name: "For some", Access: "roles"}).refused(http.StatusUnprocessableEntity, "at least one role")
+	f.ada.send(http.MethodPatch, pagePath(full.ID), map[string]any{"roles": []string{"viewer"}}).refused(http.StatusUnprocessableEntity, "access roles only")
 	f.ada.send(http.MethodPost, path, pages.CreateInput{Name: "  "}).wantStatus(http.StatusUnprocessableEntity)
 }
 

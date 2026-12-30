@@ -1,7 +1,7 @@
 // A control that sets one page variable. Which control, the type of the
 // variable says. Several blocks can set the same variable.
 import { getSelectOptions } from '@deskdb/grid'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { RecordFinder } from '../../../components/RecordFinder'
 import { Select, TextInput } from '../../../components/ui'
 import type { PageVariable } from '../../../lib/api/pages'
@@ -29,7 +29,7 @@ interface ControlProps {
   /** As chosen: a person may be "me". */
   value: unknown
   today: string
-  set: (value: unknown) => void
+  set: (value: unknown, typing?: boolean) => void
 }
 
 export default function FilterBlock({ props, variables, setVariable }: BlockComponentProps) {
@@ -54,7 +54,8 @@ export default function FilterBlock({ props, variables, setVariable }: BlockComp
       typeof props.label === 'string' && props.label ? props.label : (kinds[variable.type] ?? name),
     value: chosen[name],
     today: String(variables.today ?? ''),
-    set: (value) => setVariable(name, value),
+    set: (value, typing) =>
+      typing ? setVariable(name, value, false, true) : setVariable(name, value),
   }
   switch (variable.type) {
     case 'select':
@@ -171,6 +172,7 @@ function RangeControl({ id, label, value, today, set }: ControlProps) {
   const preset = value ? presetOf(range, today) : undefined
   // Chosen "custom" shows the two dates, also while both are empty.
   const [custom, setCustom] = useState(false)
+  const typing = useTyping()
   const showDates = custom || Boolean(value && !preset)
   const names: Record<RangePreset, string> = {
     today: text.pageRangeToday,
@@ -186,10 +188,11 @@ function RangeControl({ id, label, value, today, set }: ControlProps) {
       aria-label={`${label}: ${name}`}
       className="!w-auto min-w-36 flex-1"
       value={range[key] ?? ''}
+      onFocus={typing.start}
       onChange={(event) => {
         const next = { ...range, [key]: event.target.value || undefined }
         setCustom(true)
-        set(next.from || next.to ? next : undefined)
+        set(next.from || next.to ? next : undefined, typing.goesOn())
       }}
     />
   )
@@ -227,10 +230,29 @@ function RangeControl({ id, label, value, today, set }: ControlProps) {
 
 const typingPause = 300
 
+/**
+ * The first value typed since the control got the focus is a step of the
+ * history; the ones after it replace it. Answers for the value being written.
+ */
+function useTyping() {
+  const running = useRef(false)
+  return {
+    goesOn: () => {
+      const was = running.current
+      running.current = true
+      return was
+    },
+    start: () => {
+      running.current = false
+    },
+  }
+}
+
 function TextControl({ id, label, value, set }: ControlProps) {
   const text = usePageText()
   const current = typeof value === 'string' ? value : ''
   const [draft, setDraft] = useState(current)
+  const typing = useTyping()
   const [seen, setSeen] = useState(current)
   // Another block or the address changed the variable.
   if (current !== seen) {
@@ -240,7 +262,7 @@ function TextControl({ id, label, value, set }: ControlProps) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: only typing writes
   useEffect(() => {
     if (draft === current) return
-    const timer = setTimeout(() => set(draft || undefined), typingPause)
+    const timer = setTimeout(() => set(draft || undefined, typing.goesOn()), typingPause)
     return () => clearTimeout(timer)
   }, [draft])
   return (
@@ -250,6 +272,7 @@ function TextControl({ id, label, value, set }: ControlProps) {
         type="search"
         value={draft}
         placeholder={text.pageFilterAny}
+        onFocus={typing.start}
         onChange={(event) => setDraft(event.target.value)}
       />
     </Row>
@@ -260,16 +283,29 @@ function RecordControl({ variable, id, label, value, set, custom }: ControlProps
   const { t } = useI18n()
   const text = usePageText()
   const query = useTable(variable.tableId)
+  const box = useRef<HTMLFieldSetElement>(null)
   const table = query.data
   if (!table) return <Muted>{query.isLoading ? t.loading : text.pageNotAvailable}</Muted>
   const name = custom ? label : table.name
   return (
-    <fieldset aria-labelledby={id} className="flex min-h-12 min-w-0 flex-wrap items-center gap-2">
+    <fieldset
+      ref={box}
+      aria-labelledby={id}
+      className="flex min-h-12 min-w-0 flex-wrap items-center gap-2"
+    >
       <span id={id} className="text-sm font-medium">
         {name}
       </span>
       {typeof value === 'string' && value ? (
-        <RecordChip table={table} recordId={value} onRemove={() => set(undefined)} />
+        <RecordChip
+          table={table}
+          recordId={value}
+          onRemove={() => {
+            // The chip goes: the focus moves to where another is chosen.
+            box.current?.querySelector('input')?.focus()
+            set(undefined)
+          }}
+        />
       ) : (
         <span className="text-sm text-[var(--db-text-muted)]">{text.pageFilterAny}</span>
       )}

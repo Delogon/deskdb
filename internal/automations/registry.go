@@ -230,7 +230,7 @@ func (e *Env) checkRef(ctx context.Context, index int, path []string) (bool, err
 }
 
 func (e *Env) checkTriggerRef(ctx context.Context, path []string) (bool, error) {
-	if len(path) == 1 && (path[0] == "type" || path[0] == "firedAt") {
+	if len(path) == 1 && (path[0] == "type" || path[0] == "firedAt" || path[0] == "firedOn") {
 		return true, nil
 	}
 	t := e.s.triggers[e.Trigger.Type]
@@ -288,6 +288,9 @@ func (s *Service) validate(ctx context.Context, actor auth.Actor, a *stored, run
 	}
 	if err := t.Validate(ctx, env, &a.Trigger); err != nil {
 		return err
+	}
+	if a.Trigger.Type != TriggerSchedule {
+		a.Trigger.DueFieldID = nil
 	}
 	if a.Trigger.Type != TriggerWebhookReceived {
 		a.Trigger.RequireSignature = false

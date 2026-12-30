@@ -15,6 +15,8 @@ If you run the server, read the [admin guide](../admin/README.md) instead.
 - [Using the grid with the keyboard](grid-keyboard.md): move, edit, copy and fill cells without a mouse.
 - [Links, lookups and formulas](links-and-lookups.md): connect tables and calculate.
 - [Hierarchies and networks](hierarchies-and-networks.md): everything below a record, the chain above it, and how two records are connected.
+- [Build a page by hand](pages.md): put lists, charts, totals and forms together on one page.
+- [Build a page with your AI agent](pages-with-ai.md): describe the page you want.
 - [Charts](charts.md): draw counts and totals by month, by status or by the hour.
 - [Search by meaning](search-by-meaning.md): find records that are about what you type, not only those with the same words.
 - [Forms](forms.md): collect records from other people, inside or outside your workspace.
@@ -33,7 +35,7 @@ If you run the server, read the [admin guide](../admin/README.md) instead.
 - [Adding readings in bulk](ingest.md): send thousands of readings in one request or with the command line, safely.
 - [Retention and summary tables](retention-and-summaries.md): remove old readings for good, and keep hourly or daily values that outlive them.
 - [Converting a table](converting-a-table.md): turn a large table of readings into a time series table, and back.
-- [Data shape suggestions](data-shape-suggestions.md): what DeskDB proposes when a file or table looks like a time series, a hierarchy or personal data.
+- [Suggestions](suggestions.md): the changes DeskDB proposes from your data, where to find them and how to apply or hide them.
 
 ## Working with others
 
@@ -41,6 +43,7 @@ If you run the server, read the [admin guide](../admin/README.md) instead.
 - [Snapshots](snapshots.md): save a base as it is now, and go back to it.
 - [Automations](automations.md): do something when a record changes, or on a schedule.
 - [API tokens](api-tokens.md): let a script or another program use your data.
+- [Use DeskDB's PostgreSQL from another app](postgres-from-another-app.md): show a base in a dashboard, or give a program a database of its own.
 - [Personal data](personal-data.md): mark fields that hold information about people, and decide who sees them.
 - [AI agents](agents.md): let an AI assistant work with your data, safely.
 

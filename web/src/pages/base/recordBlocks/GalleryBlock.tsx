@@ -3,11 +3,12 @@ import { AttachmentCover } from '../../../components/AttachmentField'
 import { GalleryView } from '../../../components/RecordCollectionViews'
 import { Button } from '../../../components/ui'
 import { describe as describeError } from '../../../lib/api/errors'
-import { useI18n } from '../../../lib/i18n'
+import { fill, useI18n } from '../../../lib/i18n'
 import { usePageText } from '../../../locales/pages'
 import type { BlockComponentProps } from '../blocks/types'
 import { BlockFrame, Empty, LoadMore } from './BlockFrame'
 import { emptyText } from './emptyText'
+import { wrapCards } from './narrow'
 import { RecordPeek } from './RecordPeek'
 import { pick, recordsResult, useBlockRecords, useBlockTable } from './records'
 
@@ -15,6 +16,7 @@ const none = () => {}
 
 export default function GalleryBlock({
   block,
+  name,
   props,
   result,
   variables,
@@ -38,6 +40,7 @@ export default function GalleryBlock({
     <BlockFrame
       title={props.title}
       dropped={data.dropped}
+      filterIncomplete={data.filterIncomplete}
       fill
       actions={
         typeof selected === 'string' && rows.some((row) => row.id === selected) ? (
@@ -56,10 +59,11 @@ export default function GalleryBlock({
           {emptyText(text, table.table.name, props.filter, variables, table.columns, table.users)}
         </Empty>
       ) : (
-        <div className="min-h-0 flex-1">
+        <div className={`min-h-0 flex-1 ${wrapCards}`}>
           <GalleryView
             bare
-            name={props.title || table.table.name}
+            // Not the block's own name: that is the landmark around this one.
+            name={fill(text.pageRecordsOf, { name: name ?? table.table.name })}
             primary={title}
             fields={pick(table.columns, props.fieldIds)}
             rows={rows}

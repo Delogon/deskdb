@@ -1,3 +1,4 @@
+import { formatComputedNumber, resolveDerived } from './display.ts'
 import { CollaboratorEditor } from './editors/CollaboratorEditor.tsx'
 import { DateEditor } from './editors/DateEditor.tsx'
 import { MultiSelectEditor } from './editors/MultiSelectEditor.tsx'
@@ -397,44 +398,32 @@ const autoNumberPlugin: FieldCellPlugin = {
   ),
 }
 
-const formulaPlugin: FieldCellPlugin = {
-  render: ({ value, column }) => (
-    <span className="block truncate text-sm text-[var(--db-text)]">
-      {value == null ? '—' : isNumericFormula(column) ? displayNumberText(value) : String(value)}
+// A number a formula or rollup computed, set like a number field's.
+function computedNumber(value: unknown) {
+  return (
+    <span className="block w-full truncate text-right font-mono text-sm tabular-nums text-[var(--db-text)]">
+      {formatComputedNumber(value)}
     </span>
-  ),
+  )
+}
+
+const formulaPlugin: FieldCellPlugin = {
+  render: ({ value, column }) =>
+    value != null && isNumericFormula(column) ? (
+      computedNumber(value)
+    ) : (
+      <span className="block truncate text-sm text-[var(--db-text)]">
+        {value == null ? '—' : String(value)}
+      </span>
+    ),
 }
 
 const lookupPlugin: FieldCellPlugin = {
   render: (ctx) => {
     if (ctx.column.type === 'rollup' && ctx.value == null) return null
-    let options = ctx.column.options
-    let type = ctx.column.type
-    while ((type === 'lookup' || type === 'rollup') && options) {
-      if (type === 'rollup') {
-        type = ['all', 'any'].includes(String(options.mode))
-          ? 'checkbox'
-          : options.mode === 'concat'
-            ? 'text'
-            : 'autoNumber'
-        options = undefined
-        break
-      }
-      if (options.mode === 'count') {
-        type = 'number'
-        options = undefined
-        break
-      }
-      if (options.mode === 'join') {
-        type = 'text'
-        options = undefined
-        break
-      }
-      type = typeof options.targetType === 'string' ? options.targetType : ''
-      options =
-        options.targetOptions && typeof options.targetOptions === 'object'
-          ? (options.targetOptions as Record<string, unknown>)
-          : undefined
+    const { type, options } = resolveDerived(ctx.column)
+    if (type === 'computedNumber' && ctx.value != null && !Array.isArray(ctx.value)) {
+      return computedNumber(ctx.value)
     }
     const plugin = defaultCellRegistry[type]
     if (plugin && type !== 'lookup') {

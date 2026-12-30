@@ -29,9 +29,20 @@ func (a *App) wireReadConnections() error {
 	}
 	a.PgReads.CAFile = a.cfg.PostgresCAFile
 	a.Tables.OnStorageChange(a.PgReads.BeforeStorageChange)
+	a.Tables.OnTableBusy(a.PgReads.EndReaders)
 	a.Bases.OnPurge(a.PgReads.BeforeStorageChange)
 	a.engine.OnReplace = a.PgReads.BeforeStorageChange
 	return nil
+}
+
+// watchNotifyQueue keeps the logins from filling PostgreSQL's queue for
+// NOTIFY, in the process that manages them.
+func (a *App) watchNotifyQueue(ctx context.Context) {
+	a.wg.Add(1)
+	go func() {
+		defer a.wg.Done()
+		a.PgConn.NewQueueWatch().Run(ctx)
+	}()
 }
 
 // startPgConn checks the logins once when the maintenance process starts; the

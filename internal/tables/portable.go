@@ -46,7 +46,7 @@ const (
 //
 // Everything is read in one snapshot, so the document shows the base as it
 // was at one moment, not half of one change and half of the next.
-func (s *Service) ExportTemplate(ctx context.Context, baseID uuid.UUID, includeRecords bool) (api.Template, error) {
+func (s *Service) ExportTemplate(ctx context.Context, actor auth.Actor, baseID uuid.UUID, includeRecords bool) (api.Template, error) {
 	// The transaction writes nothing, but it is not read-only: reading the
 	// records of a table takes the table's shared schema lock, which a
 	// read-only transaction may not take.
@@ -105,7 +105,7 @@ func (s *Service) ExportTemplate(ctx context.Context, baseID uuid.UUID, includeR
 		doc.Tables = append(doc.Tables, table)
 	}
 	if s.pages != nil {
-		if doc.Pages, err = s.pages.ExportTx(ctx, tx, baseID); err != nil {
+		if doc.Pages, err = s.pages.ExportTx(ctx, tx, actor, baseID); err != nil {
 			return api.Template{}, err
 		}
 	}

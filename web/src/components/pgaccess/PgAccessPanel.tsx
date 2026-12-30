@@ -1,6 +1,6 @@
 // The read connections to one base: the member's own, or every member's for a
 // workspace owner. The server checks every step again.
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useEffect, useState } from 'react'
 import { describe as describeError, needsReauthentication } from '../../lib/api/errors'
 import {
   isSettling,
@@ -14,6 +14,7 @@ import {
 } from '../../lib/api/pgAccess'
 import { useSession } from '../../lib/api/queries'
 import { fill, useI18n } from '../../lib/i18n'
+import { useKeptFocus } from '../../lib/useKeptFocus'
 import { type PgMessages, usePgText } from '../../locales/pgaccess'
 import { ReauthPrompt } from '../ReauthPrompt'
 import { Button, Field, Select, TextInput } from '../ui'
@@ -167,12 +168,24 @@ function Connection({
           {details ? p.hideDetails : p.details}
         </Button>
         {own && canRotate && c.reason !== 'expired' && c.state !== 'dropping' ? (
-          <Button variant="quiet" disabled={busy} onClick={() => setAsking('rotate')}>
+          <Button
+            variant="quiet"
+            aria-disabled={busy || undefined}
+            onClick={() => {
+              if (!busy) setAsking('rotate')
+            }}
+          >
             {p.rotate}
           </Button>
         ) : null}
         {c.state !== 'dropping' ? (
-          <Button variant="quiet" disabled={busy} onClick={() => setAsking('revoke')}>
+          <Button
+            variant="quiet"
+            aria-disabled={busy || undefined}
+            onClick={() => {
+              if (!busy) setAsking('revoke')
+            }}
+          >
             {p.revoke}
           </Button>
         ) : null}
@@ -211,7 +224,7 @@ function CreateForm({
   const [personal, setPersonal] = useState(false)
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (!name.trim()) return
+    if (pending || !name.trim()) return
     onCreate({
       name: name.trim(),
       expiresAt: days ? new Date(Date.now() + days * 86_400_000).toISOString() : undefined,
@@ -256,14 +269,21 @@ function CreateForm({
           </span>
         </label>
       ) : null}
-      <Button type="submit" disabled={pending || !name.trim()}>
+      <Button type="submit" disabled={!name.trim()} aria-disabled={pending || undefined}>
         {p.submit}
       </Button>
     </form>
   )
 }
 
-export function PgAccessPanel({ baseId }: { baseId: string }) {
+export function PgAccessPanel({
+  baseId,
+  onSecret,
+}: {
+  baseId: string
+  /** Says whether a password is on the screen, which closing would lose. */
+  onSecret?: (shown: boolean) => void
+}) {
   const p = usePgText()
   const { t } = useI18n()
   const { session } = useSession()
@@ -275,18 +295,9 @@ export function PgAccessPanel({ baseId }: { baseId: string }) {
 
   // The password lives in the mutation's answer and nowhere else; reset() drops it.
   const secret = create.data ?? rotate.data
-  if (secret) {
-    return (
-      <SecretView
-        url={secret.url}
-        password={secret.password}
-        onDone={() => {
-          create.reset()
-          rotate.reset()
-        }}
-      />
-    )
-  }
+  const shown = Boolean(secret)
+  useEffect(() => onSecret?.(shown), [shown, onSecret])
+  const keep = useKeptFocus()
 
   const reauth = needsReauthentication(create.error)
     ? create
@@ -296,8 +307,17 @@ export function PgAccessPanel({ baseId }: { baseId: string }) {
   const busy = create.isPending || rotate.isPending || revoke.isPending
   const connections = list?.connections ?? []
 
-  return (
-    <div className="space-y-3 text-sm">
+  const panel = secret ? (
+    <SecretView
+      url={secret.url}
+      password={secret.password}
+      onDone={() => {
+        create.reset()
+        rotate.reset()
+      }}
+    />
+  ) : (
+    <div className="space-y-3">
       <p>{p.intro}</p>
       <p className="text-xs">
         <DocsLink anchor="#read-connections">{p.docs}</DocsLink>
@@ -359,6 +379,11 @@ export function PgAccessPanel({ baseId }: { baseId: string }) {
       {list?.available ? (
         <CreateForm list={list} pending={busy} onCreate={(body) => create.mutate(body)} />
       ) : null}
+    </div>
+  )
+  return (
+    <div ref={keep} tabIndex={-1} className="text-sm">
+      {panel}
     </div>
   )
 }

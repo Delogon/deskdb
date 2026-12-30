@@ -67,9 +67,33 @@ func (m *Manager) roleSettings(l Login) [][2]string {
 	}
 }
 
-// tempFileLimit is set on every login when the owner role may (db.EnsureRoles
-// grants it). Unlike the settings above, the login cannot change it.
-const tempFileLimit = "64MB"
+// The limit on temporary files is set on every login when the owner role may
+// (db.EnsureRoles grants it). Unlike the settings above, the login cannot
+// change it, so that of an app login has to leave room for its real work: an
+// index or a sort of a big table writes files as large as what it sorts.
+const (
+	readTempFiles = "64MB"
+	// appTempFloorGB is the least an app login gets, appTempOpenGB the least
+	// without a size limit for its database, and appTempMostGB the most
+	// (PostgreSQL's own limit is 2 TB).
+	appTempFloorGB = 4
+	appTempOpenGB  = 16
+	appTempMostGB  = 1024
+)
+
+// appTempFiles is the limit of an app login: as much as its database may
+// hold, or holds, if that is more than the floor. It goes in doubling steps,
+// so that a growing database does not change it all the time.
+func appTempFiles(sizeLimit, size int64) string {
+	gb := int64(appTempFloorGB)
+	if sizeLimit == 0 {
+		gb = appTempOpenGB
+	}
+	for gb < appTempMostGB && gb<<30 < max(sizeLimit, size) {
+		gb *= 2
+	}
+	return fmt.Sprintf("%dGB", gb)
+}
 
 // role is what the catalog says about a login's role.
 type role struct {
@@ -252,7 +276,7 @@ func (m *Manager) bringUp(ctx context.Context, conn *pgx.Conn, l Login, r *role)
 	}
 
 	var findings []Finding
-	current, endSessions := false, false
+	current, newPassword, endSessions := false, false, false
 	err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
 		if current, err = lockVersion(ctx, tx, l); err != nil || !current {
 			return err
@@ -275,7 +299,7 @@ func (m *Manager) bringUp(ctx context.Context, conn *pgx.Conn, l Login, r *role)
 			return err
 		}
 		if l.verifier != "" {
-			endSessions = r.canLogin
+			newPassword = r.canLogin
 			if _, err := tx.Exec(ctx, "ALTER ROLE "+sqlbuilder.Ident(l.Role)+" LOGIN PASSWORD "+sqlbuilder.Literal(l.verifier)); err != nil {
 				return fmt.Errorf("pgconn: set the password: %w", err)
 			}
@@ -284,10 +308,12 @@ func (m *Manager) bringUp(ctx context.Context, conn *pgx.Conn, l Login, r *role)
 				return err
 			}
 		}
-		_, err := tx.Exec(ctx, `
+		// Written down with the password: a process that stops here leaves the
+		// sessions to the next run.
+		return tx.QueryRow(ctx, `
 			UPDATE deskdb.pg_logins SET state = 'active', pending_verifier = NULL, password_set = true, last_error = '',
-				disabled_at = NULL, disabled_reason = '', updated_at = now() WHERE id = $1`, l.ID)
-		return err
+				disabled_at = NULL, disabled_reason = '', end_sessions = end_sessions OR $2, updated_at = now()
+			WHERE id = $1 RETURNING end_sessions`, l.ID, newPassword).Scan(&endSessions)
 	})
 	if err != nil || !current {
 		return false, err
@@ -297,10 +323,21 @@ func (m *Manager) bringUp(ctx context.Context, conn *pgx.Conn, l Login, r *role)
 		return true, err
 	}
 	if endSessions {
-		// Whoever used the old password signs in again.
-		return true, m.terminate(ctx, conn, l.Role)
+		return true, m.endOldSessions(ctx, conn, l)
 	}
 	return true, nil
+}
+
+// endOldSessions ends the sessions of a login that has a new password:
+// whoever used the old one signs in again. The caller holds the login's lock.
+func (m *Manager) endOldSessions(ctx context.Context, conn *pgx.Conn, l Login) error {
+	if err := m.terminate(ctx, conn, l.Role); err != nil {
+		return err
+	}
+	if _, err := conn.Exec(ctx, `UPDATE deskdb.pg_logins SET end_sessions = false WHERE id = $1`, l.ID); err != nil {
+		return fmt.Errorf("pgconn: record that the old sessions ended: %w", err)
+	}
+	return nil
 }
 
 // createRole makes the role: NOLOGIN, with every attribute spelled out.
@@ -320,6 +357,7 @@ func (m *Manager) repairSettings(ctx context.Context, tx pgx.Tx, l Login) error 
 	var limit int
 	var have, elsewhere []string
 	var canLimit, marked bool
+	var sizeLimit, size int64
 	mark := tagPrefix + tx.Conn().Config().Database
 	err := tx.QueryRow(ctx, `
 		SELECT r.rolconnlimit,
@@ -327,8 +365,10 @@ func (m *Manager) repairSettings(ctx context.Context, tx pgx.Tx, l Login) error 
 		       COALESCE((SELECT array_agg(d.datname::text) FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase
 		                 WHERE s.setrole = r.oid), '{}'),
 		       has_parameter_privilege(current_user, 'temp_file_limit', 'SET'),
-		       COALESCE(shobj_description(r.oid, 'pg_authid') = $2, false)
-		FROM pg_roles r WHERE r.rolname = $1`, l.Role, mark).Scan(&limit, &have, &elsewhere, &canLimit, &marked)
+		       COALESCE(shobj_description(r.oid, 'pg_authid') = $2, false),
+		       COALESCE(a.size_limit_bytes, 0), COALESCE(a.size_bytes, 0)
+		FROM pg_roles r LEFT JOIN deskdb.app_databases a ON a.login_id = $3
+		WHERE r.rolname = $1`, l.Role, mark, l.ID).Scan(&limit, &have, &elsewhere, &canLimit, &marked, &sizeLimit, &size)
 	if err != nil {
 		return fmt.Errorf("pgconn: read the role's settings: %w", err)
 	}
@@ -385,7 +425,11 @@ func (m *Manager) repairSettings(ctx context.Context, tx pgx.Tx, l Login) error 
 		}
 	}
 	if canLimit {
-		return set("temp_file_limit", tempFileLimit, sqlbuilder.Literal(tempFileLimit))
+		files := readTempFiles
+		if l.Kind == KindApp {
+			files = appTempFiles(sizeLimit, size)
+		}
+		return set("temp_file_limit", files, sqlbuilder.Literal(files))
 	}
 	return nil
 }
@@ -461,15 +505,7 @@ func (m *Manager) tearDown(ctx context.Context, conn *pgx.Conn, l Login, r *role
 		return false, fmt.Errorf("pgconn: deprovision: %w", err)
 	}
 	if r != nil {
-		err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
-			// What is left in this database: CONNECT, and anything the login
-			// got or made that it should not have.
-			if err := m.asMember(ctx, tx, l.Role, func() error { return execf(ctx, tx, "DROP OWNED BY %s", l.Role) }); err != nil {
-				return err
-			}
-			if err := execf(ctx, tx, "DROP ROLE %s", l.Role); err != nil {
-				return err
-			}
+		err := m.dropRole(ctx, conn, l.Role, func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, `DELETE FROM deskdb.pg_logins WHERE id = $1`, l.ID)
 			return err
 		})

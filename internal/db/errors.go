@@ -43,6 +43,13 @@ func IsStatementTimeout(err error) bool {
 	return IsQueryCanceled(err) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
 }
 
+// IsUndefined reports that a table or a column of the statement does not exist
+// (42P01, 42703): somebody removed or converted it since its name was read.
+func IsUndefined(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && (pgErr.Code == "42P01" || pgErr.Code == "42703")
+}
+
 // IsLockTimeout reports a statement that gave up waiting for a lock (55P03).
 func IsLockTimeout(err error) bool {
 	var pgErr *pgconn.PgError

@@ -51,6 +51,9 @@ type TemplatePage struct {
 	Name     string          `json:"name" maxLength:"120"`
 	Icon     string          `json:"icon,omitempty" maxLength:"32"`
 	Document json.RawMessage `json:"document"`
+	// Roles limits who sees the page, as its access roles does. Without it
+	// everybody who may read the base sees it.
+	Roles []string `json:"roles,omitempty" enum:"editor,commenter,viewer" maxItems:"3" nullable:"false"`
 }
 
 // TemplateTable is one table of a template, with its fields, its shared

@@ -30,6 +30,7 @@ import (
 	"github.com/Delogon/deskdb/internal/bases"
 	"github.com/Delogon/deskdb/internal/collation"
 	"github.com/Delogon/deskdb/internal/comments"
+	detecthealth "github.com/Delogon/deskdb/internal/detect/health"
 	"github.com/Delogon/deskdb/internal/diskguard"
 	"github.com/Delogon/deskdb/internal/embeddings"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
@@ -47,6 +48,7 @@ import (
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/overview"
 	"github.com/Delogon/deskdb/internal/pages"
+	"github.com/Delogon/deskdb/internal/pages/templates"
 	"github.com/Delogon/deskdb/internal/partition"
 	"github.com/Delogon/deskdb/internal/permissions"
 	"github.com/Delogon/deskdb/internal/pgconn"
@@ -191,18 +193,20 @@ type App struct {
 	// Data shapes: table health, indexes, partitions, time series, large
 	// tables, search, conversion and retention.
 	TableHealth *tablehealth.Service
-	Advisor     *advisor.Service
-	Partitions  *partition.Engine
-	Traverse    *traverse.Service
-	PgExt       *pgext.Service
-	TimeSeries  *manage.Service
-	LargeTable  *largetable.Service
-	FullText    *search.FullText
-	Embeddings  *embeddings.Service
-	Ingest      *ingest.Service
-	Retention   *manage.Retention
-	Summaries   *manage.Summaries
-	Convert     *convert.Service
+	// AutomationSuggestions finds patterns in the record history (M8-P19).
+	AutomationSuggestions *detecthealth.Automations
+	Advisor               *advisor.Service
+	Partitions            *partition.Engine
+	Traverse              *traverse.Service
+	PgExt                 *pgext.Service
+	TimeSeries            *manage.Service
+	LargeTable            *largetable.Service
+	FullText              *search.FullText
+	Embeddings            *embeddings.Service
+	Ingest                *ingest.Service
+	Retention             *manage.Retention
+	Summaries             *manage.Summaries
+	Convert               *convert.Service
 
 	// PC01
 
@@ -225,6 +229,8 @@ type App struct {
 	Pages *pages.Service
 	// PageData answers with the data of a page's blocks.
 	PageData *pages.DataService
+	// PageTemplates makes pages from the built-in templates (M8-P13).
+	PageTemplates *templates.Service
 
 	// M8-P04
 
@@ -399,6 +405,9 @@ func (a *App) Start(parent context.Context) error {
 		defer a.wg.Done()
 		a.Backups.StartVerify(ctx, a.process != ProcessServe) // M5 review S1: the cleanup needs the owner
 	}()
+	if a.process != ProcessServe {
+		a.watchNotifyQueue(ctx)
+	}
 	a.startPITR(ctx) // M5-S12
 
 	a.startHeavy(ctx) // M7 heavy lane

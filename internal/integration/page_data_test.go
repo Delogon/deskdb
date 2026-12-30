@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -95,6 +96,9 @@ func init() {
 			total, _, ok, err := t.Count(ctx, query)
 			if ok {
 				out.Total = &total
+			}
+			if errors.Is(err, pages.ErrNotAvailable) {
+				err = nil // the list says it with filterIncomplete
 			}
 			return out, err
 		}})
@@ -251,11 +255,11 @@ func TestPageDataNeverShowsWhatIsHidden(t *testing.T) {
 			}
 			// A condition and an order on a hidden field count for nothing: the
 			// one person is there, and whether they match cannot be guessed.
-			if v := got.good(t, "view"); len(v.Records) != 1 || v.TableID != h.people.ID || slices.Contains(v.FieldIDs, h.salary.ID) {
+			if v := got.good(t, "view"); len(v.Records) != 1 || !v.FilterIncomplete || v.TableID != h.people.ID || slices.Contains(v.FieldIDs, h.salary.ID) {
 				t.Errorf("the view: %s", got.Blocks["view"])
 			}
 			for _, id := range []string{"list", "guess"} {
-				if b := got.good(t, id); b.Listed == nil || b.Total == nil || len(b.Listed.Records) != 1 || *b.Total != 1 || !slices.Equal(b.Listed.FieldIDs, []uuid.UUID{h.name.ID, h.email.ID}) {
+				if b := got.good(t, id); b.Listed == nil || b.Total != nil || len(b.Listed.Records) != 1 || !b.Listed.FilterIncomplete || !slices.Equal(b.Listed.FieldIDs, []uuid.UUID{h.name.ID, h.email.ID}) {
 					t.Errorf("%s: %s", id, got.Blocks[id])
 				}
 			}
@@ -575,7 +579,7 @@ func TestEditorsLearnWhatABlockDropped(t *testing.T) {
 		t.Errorf("for an editor: %+v", b)
 	}
 	got := pageData(viewer, page.ID, nil)
-	if len(got.good(t, "b1").Listed.Records) != 1 || strings.Contains(string(got.body), f.count.ID.String()) || strings.Contains(string(got.body), "dropped") {
+	if b := got.good(t, "b1").Listed; len(b.Records) != 1 || !b.FilterIncomplete || strings.Contains(string(got.body), f.count.ID.String()) || strings.Contains(string(got.body), "dropped") {
 		t.Errorf("for a viewer: %s", got.body)
 	}
 	if got.block(t, "b2").Code != "not_available" {

@@ -33,6 +33,14 @@ Owners, admins and editors can build automations. They belong to a base. You fin
 5. Fill each value. You can write **Text with references**, choose a **Reference** (for example the record that fired the trigger, or the result of an earlier step), or type a **Fixed value**. **Insert reference…** shows what is available.
 6. Choose **Create automation** and switch it on (**On**). A new automation starts switched off.
 
+## Suggestions from what you do
+
+Once a day DeskDB counts what people keep doing by hand, such as setting a
+date whenever a task is done. Table health then suggests an automation or a
+default value, with the numbers behind it and a preview. An automation you
+accept is created turned off, for you to check and turn on. Details:
+[Suggested automations](../AUTOMATIONS.md#suggested-automations).
+
 ## Test and watch
 
 - **Test** runs the automation once now with a **Sample record**, to see what it would do. A test makes real changes, so use a test base if the steps write data.

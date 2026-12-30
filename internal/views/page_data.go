@@ -20,6 +20,9 @@ type Saved struct {
 	// Fields are the columns the view shows, in its order.
 	Fields []uuid.UUID
 	Filter *api.Filter
+	// FilterIncomplete says that Filter lost a condition on a field that the
+	// person does not see or that is gone.
+	FilterIncomplete bool
 	// Sorts has the groups of a grid or a list first, as the app orders its records.
 	Sorts  []api.Sort
 	Search string
@@ -40,7 +43,8 @@ func LoadShared(ctx context.Context, q db.Querier, t tables.Table, viewID uuid.U
 			return Saved{}, fmt.Errorf("views: read configuration: %w", err)
 		}
 	}
-	out := Saved{View: toAPI(v), Filter: records.VisibleFilter(t, cfg.Filter), Search: cfg.Search}
+	out := Saved{View: toAPI(v), Filter: records.VisibleFilter(t, cfg.Filter), Search: cfg.Search,
+		FilterIncomplete: !records.FilterVisible(t, cfg.Filter)}
 	out.View.PersonalNotice = mentions(out.View.Config, func(id uuid.UUID) bool {
 		return t.Access.IsPersonal(id) && !t.Access.FieldVisible(id)
 	})

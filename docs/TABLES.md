@@ -174,8 +174,42 @@ of two paths, chosen when the person previews and again when they confirm:
   instant at any size.
 - **In the background**, above the threshold. The preview answers `background: true`, and its
   token covers the field, the target and the readers but not every value. Confirming answers `200`
-  with the field, which still has its old type and carries `conversion` (progress). The
-  preview's counts come from a read-only snapshot that holds no lock.
+  with the field, which still has its old type and carries `conversion` (progress).
+
+A preview reads one read-only snapshot and holds no lock on either path, so everybody can go on
+writing.
+
+### Text to another type
+
+A text, long text, e-mail, URL or phone field also converts to a checkbox and to a single or
+multiple select, and reads numbers and dates in other written forms when asked. Both paths above
+apply, with the same preview: a value that does not convert is counted as lost and shown.
+
+- **Checkbox**: yes/no, true/false, ja/nein, wahr/falsch, `x`, `✓`, 1/0. An empty value is off.
+- **Single or multiple select**: the options are the ones in the request. Without any, they are the
+  field's own values (split at commas for a multiple select), at most 500, matched without regard
+  to case, each in its most common spelling. They are read from a snapshot before anything is locked. Reading stops at the
+  first value too many, and after 15 seconds with the advice to name the options. A multiple select keeps a record's list only if every part is an option.
+- **Numbers and dates** are read in their canonical form (`1234.5`, `2026-03-31`). With the option
+  `readAs: {dateOrder: "dmy"|"mdy", decimalSeparator: "."|","}` they are read as the import reads
+  them: `31.03.2026`, `1.234,50 €`. A date and time without a zone is in the workspace's time zone.
+
+### Suggested types
+
+Table health looks at the text and long text fields of a table (not the primary field) and reports
+`field.type_candidate` when every filled value, in up to 5,000 records, fits one type:
+
+| Suggested | When |
+|---|---|
+| Checkbox | at least 5 yes/no words (English or German), or `x`/`✓` next to empty values |
+| Date, date and time | at least 5 values that all are dates. With slashes, some value must show whether the day or the month comes first; otherwise nothing is suggested |
+| Number | at least 5 values that all are numbers without a leading zero, with one currency or all percent or neither. Where `1.234` could be read two ways, the workspace's sort locale decides; without one, nothing is suggested |
+| E-mail, URL, phone | at least 5 values that all have that shape |
+| Single or multiple select | at least 20 records, 2 to 30 different values (or comma list entries), each used at least twice, none over 40 characters |
+
+A finding holds the type, the numbers and the conversion options, never a value. People who may
+change the schema see it in the field's menu ("Suggested: Single select, 6 values") and on the
+[Suggestions](guide/suggestions.md) tab; choosing it opens the preview. Nothing changes without the confirmation.
 
 ### The three steps
 
@@ -224,6 +258,19 @@ test it.
   (`tables.convert_watch`, every minute) rolls back a conversion whose job disappeared.
 - Audit: `field.convert_start`, `field.convert_cancel`, `field.convert_fail` (with `reason`), and
   `field.convert` when it finishes ([`AUDIT.md`](AUDIT.md)).
+
+### Conversion into a link or a lookup
+
+A text, e-mail or number field can also become a link or a lookup, through the same two endpoints. The primary field, and a required or unique field, cannot.
+
+- `type: "link"`, `options: { targetTableId, keyFieldId?, separated?, unmatched? }`. Every value is looked up in the key field (the primary field by default, or a unique one) of another table. `separated` reads a cell as a list. `unmatched` is `create` (add the missing records, in the confirming transaction, at most 5,000) or `empty`. The preview answers `link` with the counts and up to 50 unmatched values, none for personal data.
+- `type: "lookup"`, `options: { linkFieldId, targetFieldId }`, for a field of the same type as the target. It writes nothing and is instant.
+
+The field keeps its id and name, and the old column becomes a field in the trash. Above the backfill threshold a link is written batch by batch by the same job; a record added to the target during the backfill is found when a written record is converted again.
+
+A record holds at most 1,000 links. When a cell names more, the preview counts the row as one that loses something.
+
+The confirmation reads the values of both tables from a snapshot, before it locks them. Under the locks it reads only the records of the target written since, and the values of a small table that it converts at once. If a record that matters changed in between, it answers `409` and asks for a new preview.
 
 ### What stays instant, and what is not here
 

@@ -6,8 +6,9 @@ import { Button } from '../../components/ui'
 import type { BlockResult, PageBlock, PageProblem } from '../../lib/api/pages'
 import { useI18n } from '../../lib/i18n'
 import { usePageText } from '../../locales/pages'
+import { useBlockPage } from './blocks/context'
 import { blockComponent, forgetBlockComponent } from './blocks/registry'
-import type { VariableValues } from './blocks/types'
+import type { BlockComponentProps, VariableValues } from './blocks/types'
 
 /** A row of the grid and the gap between rows, in pixels. */
 const ROW = 48
@@ -53,7 +54,7 @@ export interface BlockHostProps {
   /** The page's data could not be read at all. */
   dataFailed: boolean
   variables: VariableValues
-  setVariable: (name: string, value: unknown) => void
+  setVariable: BlockComponentProps['setVariable']
   refresh: (blockIds: string[]) => void
   canEdit: boolean
   problems: readonly PageProblem[]
@@ -73,6 +74,10 @@ export function BlockHost({
   const { t } = useI18n()
   const text = usePageText()
   const Block = blockComponent(block.type)
+  // Records and numbers that answer other values than the page has now are
+  // shown as old. The controls stay as they are.
+  const { stale } = useBlockPage()
+  const old = stale && result && !['filter', 'form', 'button'].includes(block.type)
   const retry = () => refresh([block.id])
   const loading = <Notice>{t.loading}</Notice>
 
@@ -98,6 +103,7 @@ export function BlockHost({
         <Suspense fallback={loading}>
           <Block
             block={block}
+            name={name}
             props={block.props}
             result={result}
             variables={variables}
@@ -116,8 +122,9 @@ export function BlockHost({
     '--row': `${block.y + 1} / span ${block.h}`,
     '--height': `${block.h * ROW + (block.h - 1) * GAP}px`,
   } as CSSProperties
-  const className =
-    'flex min-w-0 flex-col gap-2 md:[grid-column:var(--column)] md:[grid-row:var(--row)]'
+  const className = `flex min-w-0 flex-col gap-2 md:[grid-column:var(--column)] md:[grid-row:var(--row)] ${
+    old ? 'opacity-60 transition-opacity delay-200' : ''
+  }`
   const content = (
     <>
       {canEdit && problems.length > 0 ? (
@@ -150,7 +157,13 @@ export function BlockHost({
       {content}
     </div>
   ) : (
-    <section data-block={block.id} aria-label={name} style={style} className={className}>
+    <section
+      data-block={block.id}
+      aria-label={name}
+      aria-busy={old || undefined}
+      style={style}
+      className={className}
+    >
       {content}
     </section>
   )

@@ -75,6 +75,7 @@ func (s *Service) suggest(ctx context.Context, actor auth.Actor, t tables.Table,
 	inferred []api.ImportPreviewColumn, now time.Time,
 ) api.ImportSuggestions {
 	var out api.ImportSuggestions
+	out.References = s.relationSuggestions(ctx, actor, t, src, inferred) // M8-P17
 	rows := len(src.Rows)
 	if rows < 3 || len(src.Headers) < 2 {
 		return out

@@ -17,6 +17,8 @@ A form view lets people add records to a table by filling in a page, without see
 - A **Rating** field is a row of icon buttons (stars, hearts and so on, as set on the field), up to its maximum. Choose a button to set the rating. Choose the same one again, or **Clear rating**, to remove it. Each button is named like "3 of 5" and works with the keyboard and screen readers.
 - A **Single select** field starts on **Choose an option**. Pick a value from the list, or go back to **Choose an option** to leave it empty. A required question cannot be sent while it is empty.
 
+When a form cannot be sent, each wrong field gets a red border and a line that says what is missing, and the first one gets the cursor. Numbers are written in your [language](tables-and-fields.md#typing-and-pasting-numbers).
+
 The public form uses the same fields.
 
 ### Show a question only when it applies

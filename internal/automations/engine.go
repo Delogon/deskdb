@@ -1,6 +1,7 @@
 package automations
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -222,9 +223,21 @@ func (s *Service) enqueue(ctx context.Context, tx pgx.Tx, chain []uuid.UUID, roo
 	}
 	ids := kernel.NewIDs(len(runs))
 	automationIDs := make([]uuid.UUID, len(runs))
+	for i, r := range runs {
+		automationIDs[i] = r.automationID
+	}
+	distinct := slices.Clone(automationIDs)
+	slices.SortFunc(distinct, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	days, err := firedOn(ctx, tx, slices.Compact(distinct))
+	if err != nil {
+		return err
+	}
 	triggers := make([]string, len(runs))
 	args := make([]runArgs, len(runs))
 	for i, r := range runs {
+		if r.trigger != nil {
+			r.trigger["firedOn"] = days[r.automationID]
+		}
 		raw, err := json.Marshal(r.trigger)
 		if err != nil {
 			return fmt.Errorf("automations: encode trigger data: %w", err)
@@ -232,7 +245,7 @@ func (s *Service) enqueue(ctx context.Context, tx pgx.Tx, chain []uuid.UUID, roo
 		if r.id != uuid.Nil {
 			ids[i] = r.id
 		}
-		automationIDs[i], triggers[i], args[i] = r.automationID, string(raw), runArgs{RunID: ids[i]}
+		triggers[i], args[i] = string(raw), runArgs{RunID: ids[i]}
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO deskdb.automation_runs (id, automation_id, trigger, chain, root_run_id)
@@ -241,7 +254,7 @@ func (s *Service) enqueue(ctx context.Context, tx pgx.Tx, chain []uuid.UUID, roo
 		ids, automationIDs, triggers, chain, nilToNull(root)); err != nil {
 		return fmt.Errorf("automations: queue runs: %w", err)
 	}
-	_, err := s.runKind.EnqueueMany(ctx, tx, args)
+	_, err = s.runKind.EnqueueMany(ctx, tx, args)
 	return err
 }
 
@@ -324,7 +337,15 @@ func (s *Service) FireSchedules(ctx context.Context) error {
 				}
 				data := firing(d.trigger.Type)
 				data["scheduledAt"] = d.at.UTC().Format(time.RFC3339)
-				runs = append(runs, pending{automationID: d.id, trigger: data})
+				if d.trigger.DueFieldID == nil {
+					runs = append(runs, pending{automationID: d.id, trigger: data})
+				} else {
+					due, err := s.dueRuns(ctx, d.id, d.trigger, data)
+					if err != nil {
+						return err
+					}
+					runs = append(runs, due...)
+				}
 			}
 			if _, err := tx.Exec(ctx, `UPDATE deskdb.automations SET next_run_at = $2 WHERE id = $1`, d.id, next); err != nil {
 				return fmt.Errorf("automations: move schedule: %w", err)

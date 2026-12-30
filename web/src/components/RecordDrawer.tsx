@@ -1,9 +1,13 @@
 import {
+  displayCellText,
   formatClipboardCell,
+  formatNumericCell,
   type GridColumn,
   type GridRow,
   type GridUser,
   getSelectOptions,
+  inputNumberText,
+  ownNumberPaste,
   parseClipboardCell,
 } from '@deskdb/grid'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
@@ -52,7 +56,9 @@ interface RecordDrawerProps {
 
 function initialInput(value: unknown, field: GridColumn): string {
   if (field.type === 'dateTime') return dateTimeLocal(value)
-  if (field.type === 'number' || field.type === 'rating') return formatClipboardCell(value, field)
+  if (field.type === 'number' || field.type === 'rating') {
+    return inputNumberText(formatClipboardCell(value, field))
+  }
   return value == null ? '' : String(value)
 }
 
@@ -115,14 +121,19 @@ export function DrawerField({ field, value, evaluationError, users, onSave }: Dr
     }
   }
 
+  const errorId = `${id}-error`
+  const invalid = error ? { 'aria-invalid': true as const, 'aria-describedby': errorId } : undefined
+  const invalidBorder = error ? ' border-[var(--db-danger)]' : ''
+
   if (field.readOnly) {
+    const numeric = formatNumericCell(value, field) !== null
     return (
       <div className="space-y-1">
         <p className="text-sm font-medium">{field.name}</p>
         <p
-          className={`min-h-8 rounded-md bg-[var(--db-surface-subtle)] px-3 py-1.5 text-sm ${evaluationError ? 'text-[var(--db-danger)]' : 'text-[var(--db-text-muted)]'}`}
+          className={`min-h-8 rounded-md bg-[var(--db-surface-subtle)] px-3 py-1.5 text-sm ${numeric ? 'text-right font-mono tabular-nums ' : ''}${evaluationError ? 'text-[var(--db-danger)]' : 'text-[var(--db-text-muted)]'}`}
         >
-          {evaluationError ?? (formatClipboardCell(value, field, users) || '—')}
+          {evaluationError ?? (displayCellText(value, field, users) || '—')}
         </p>
       </div>
     )
@@ -242,7 +253,8 @@ export function DrawerField({ field, value, evaluationError, users, onSave }: Dr
       ) : (
         <input
           id={id}
-          className={control}
+          className={`${control}${invalidBorder}${field.type === 'number' ? ' text-right font-mono tabular-nums' : ''}`}
+          {...invalid}
           value={draft}
           disabled={pending}
           type={
@@ -251,6 +263,13 @@ export function DrawerField({ field, value, evaluationError, users, onSave }: Dr
           step={field.type === 'dateTime' ? '0.001' : undefined}
           inputMode={['number', 'rating'].includes(field.type) ? 'decimal' : undefined}
           onBlur={saveText}
+          onPaste={(e) => {
+            const next = field.type === 'number' ? ownNumberPaste(e) : null
+            if (next === null) return
+            e.preventDefault()
+            setDraft(next)
+            setDirty(true)
+          }}
           onChange={(e) => {
             setDraft(e.target.value)
             setDirty(true)
@@ -270,7 +289,7 @@ export function DrawerField({ field, value, evaluationError, users, onSave }: Dr
         />
       )}
       {error ? (
-        <p role="alert" className="text-xs text-[var(--db-danger)]">
+        <p id={errorId} role="alert" className="text-xs text-[var(--db-danger)]">
           {error}
         </p>
       ) : null}

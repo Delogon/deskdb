@@ -191,38 +191,45 @@ func (s *Service) createTable(ctx context.Context, actor auth.Actor, baseID uuid
 		if out, err = build(tx, tableID, workspaceID, schemaName); err != nil {
 			return err
 		}
-		auditDetails := map[string]any{"name": rawName, "baseId": baseID.String()}
-		for k, v := range details {
-			auditDetails[k] = v
-		}
-		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.TableCreate,
-			ObjectType: "table", ObjectID: tableID.String(),
-			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-			Details: auditDetails,
-		}); err != nil {
-			return err
-		}
-		if st := out.Storage; out.IsTimeSeries() {
-			if err := audit.Add(ctx, tx, audit.Entry{
-				WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.TableStorageCreated,
-				ObjectType: "table", ObjectID: tableID.String(),
-				IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-				Details: map[string]any{
-					"kind": string(st.Kind), "timeFieldId": st.TimeFieldID, "seriesFieldIds": st.SeriesFieldIDs,
-					"partitionWidth": st.PartitionWidth, "historyPerRecord": st.HistoryPerRecord, "dedupe": st.Dedupe,
-				},
-			}); err != nil {
-				return err
-			}
-		}
-		return outbox.Add(ctx, tx, outbox.Event{
-			WorkspaceID: workspaceID, Topic: outbox.TopicBase, Key: baseID, Name: outbox.EventBaseChanged,
-		})
+		return noteNewTable(ctx, tx, actor, out, rawName, details)
 	})
 	if err != nil {
 		return api.Table{}, err
 	}
 	s.timeSeriesCommitted(ctx, out)
 	return s.fullAPI(ctx, out, actor.UserID)
+}
+
+// noteNewTable records a table that somebody made: the audit entries and the
+// event.
+func noteNewTable(ctx context.Context, tx pgx.Tx, actor auth.Actor, out Table, rawName string, details map[string]any) error {
+	workspaceID, baseID, tableID := out.WorkspaceID, out.BaseID, out.ID
+	auditDetails := map[string]any{"name": rawName, "baseId": baseID.String()}
+	for k, v := range details {
+		auditDetails[k] = v
+	}
+	if err := audit.Add(ctx, tx, audit.Entry{
+		WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.TableCreate,
+		ObjectType: "table", ObjectID: tableID.String(),
+		IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+		Details: auditDetails,
+	}); err != nil {
+		return err
+	}
+	if st := out.Storage; out.IsTimeSeries() {
+		if err := audit.Add(ctx, tx, audit.Entry{
+			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.TableStorageCreated,
+			ObjectType: "table", ObjectID: tableID.String(),
+			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+			Details: map[string]any{
+				"kind": string(st.Kind), "timeFieldId": st.TimeFieldID, "seriesFieldIds": st.SeriesFieldIDs,
+				"partitionWidth": st.PartitionWidth, "historyPerRecord": st.HistoryPerRecord, "dedupe": st.Dedupe,
+			},
+		}); err != nil {
+			return err
+		}
+	}
+	return outbox.Add(ctx, tx, outbox.Event{
+		WorkspaceID: workspaceID, Topic: outbox.TopicBase, Key: baseID, Name: outbox.EventBaseChanged,
+	})
 }

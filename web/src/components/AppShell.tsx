@@ -20,7 +20,7 @@ import {
   User,
   Users,
 } from 'lucide-react'
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react'
 import { useA11y } from '../lib/a11y'
 import { useUnreadNotifications } from '../lib/api/notifications'
 import { useBaseSearch, useBases, useSession, useSignOut } from '../lib/api/queries'
@@ -37,7 +37,6 @@ import { useMediaQuery } from '../lib/useMediaQuery'
 import { localeNames, locales } from '../locales'
 import { AlertBanner } from './AlertBanner'
 import { ApiTokensModal } from './ApiTokensModal'
-import { AuditLogModal } from './AuditLogModal'
 import { CommandPalette, type PaletteCommand } from './CommandPalette'
 import { ConnectAgentModal } from './ConnectAgentModal'
 import { LogoMark } from './LogoMark'
@@ -47,11 +46,20 @@ import { ReadOnlyBanner } from './ReadOnlyBanner'
 import { ShellMenu, type ShellMenuSection } from './ShellMenu'
 import { useToast } from './Toast'
 import { TrashModal } from './TrashModal'
-import { WorkspaceAiModal } from './WorkspaceAiModal'
-import { WorkspaceTimeZoneModal } from './WorkspaceTimeZoneModal'
 
 // Loaded when first opened: the first load of a base has a budget.
 const AccountModal = lazyDialog(() => import('./AccountModal').then((m) => m.AccountModal))
+
+const AuditLogModal = lazyDialog(() => import('./AuditLogModal').then((m) => m.AuditLogModal))
+const WorkspaceAiModal = lazyDialog(() =>
+  import('./WorkspaceAiModal').then((m) => m.WorkspaceAiModal),
+)
+const WorkspaceTimeZoneModal = lazyDialog(() =>
+  import('./WorkspaceTimeZoneModal').then((m) => m.WorkspaceTimeZoneModal),
+)
+const PageCommands = lazy(() =>
+  import('../pages/base/PagesSidebar').then((m) => ({ default: m.PageCommands })),
+)
 
 const deskIconButton =
   'inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
@@ -83,6 +91,7 @@ export function AppShell({
   const mayReadAudit = usePermissions(workspaceId).can('audit.read')
 
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [pageCommands, setPageCommands] = useState<readonly PaletteCommand[]>([])
   const [paletteQuery, setPaletteQuery] = useState('')
   const [trashOpen, setTrashOpen] = useState(false)
   const [membersOpen, setMembersOpen] = useState(false)
@@ -144,6 +153,7 @@ export function AppShell({
   const commands = useMemo<PaletteCommand[]>(() => {
     const items: PaletteCommand[] = [
       ...extraCommands,
+      ...(searchBaseId ? pageCommands : []),
       ...(bases.data ?? []).map((base) => ({
         id: `base:${base.id}`,
         label: `${base.icon ? `${base.icon} ` : ''}${base.name}`,
@@ -271,7 +281,19 @@ export function AppShell({
       },
     ]
     return items
-  }, [extraCommands, bases.data, t, navigate, setTheme, setLocale, session, signOut, mayReadAudit])
+  }, [
+    extraCommands,
+    searchBaseId,
+    pageCommands,
+    bases.data,
+    t,
+    navigate,
+    setTheme,
+    setLocale,
+    session,
+    signOut,
+    mayReadAudit,
+  ])
 
   const rtLabel =
     rtState === 'open'
@@ -631,6 +653,11 @@ export function AppShell({
         {children}
       </main>
 
+      {paletteOpen && searchBaseId ? (
+        <Suspense>
+          <PageCommands baseId={searchBaseId} onCommands={setPageCommands} />
+        </Suspense>
+      ) : null}
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}

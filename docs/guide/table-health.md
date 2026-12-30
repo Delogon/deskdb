@@ -36,9 +36,29 @@ Other parts of DeskDB add findings of their own. Each has a page that explains i
 | **Retention: next run** (`retention.next_run`), **Retention is not deleting** (`retention.skipped`: the daily run skipped the table for more than a day, because a summary waits or a conversion runs), **Summary behind** (`summary.behind`), **Size a time series settles at** (`disk.timeseries_growth`) | On time series tables and summary tables. | [Retention and summary tables](retention-and-summaries.md) |
 | **Partitions and the lock budget** (`partitions.lock_budget`) | A backup would lock more relations than PostgreSQL has room for. | [Operations](../OPERATIONS.md#the-lock-budget) |
 | **Vectors behind, paused, or searched without an index** (`embedding.behind`, `embedding.paused`, `embedding.index`) | On a field that is searchable by meaning. | [Search by meaning](search-by-meaning.md) |
-| **A link that could be a hierarchy**, **A text that could be searched by meaning**, **A field that may hold personal data** (`links.hierarchy_candidate`, `embedding.candidate`, `personal.candidate`) | Advice from looking at the shape of a table. | [Data shape suggestions](data-shape-suggestions.md) |
+| **Suggested automations** (`automation.candidate.*`): something people keep doing by hand. Shown to people who may manage automations. | From the daily look at the record history. | [Automations](../AUTOMATIONS.md#suggested-automations) |
+| **A link that could be a hierarchy**, **A text that could be searched by meaning**, **A field that may hold personal data** (`links.hierarchy_candidate`, `embedding.candidate`, `personal.candidate`) | Advice from looking at the shape of a table. | [Suggestions](suggestions.md) |
+| **A text field that could have another type** (`field.type_candidate`) | Every value of a text field fits a checkbox, date, number, e-mail, URL, phone or select. Choose the suggestion in the field’s menu to preview the change. | [Suggested types](../TABLES.md#suggested-types) |
+| **A page that fits these tables** (`page.*`). Shown to people who may create pages. | The tables fit a page template and no page shows them that way yet. | [Suggestions](suggestions.md) |
+| **A column that looks like a link**, **A column that looks like a copy** (`links.reference_candidate`, `links.lookup_candidate`) | Advice from comparing the values of tables. | [Links and lookups from your data](#links-and-lookups-from-your-data) |
+
+Findings that propose a change are [suggestions](suggestions.md). They have a tab of their own, only people who can act on them get them, and they are hidden per field with "Not now" or "Never for this field".
 
 Each finding names the fields it is about. A field you cannot see (hidden by a rule, or personal data you may not see) leaves the finding out for you entirely: you get neither its name nor its numbers.
+
+## Links and lookups from your data
+
+A pasted spreadsheet often has a column such as "Customer" with names typed by hand, while the base has a Customers table. DeskDB compares the values and offers to turn the column into a link. No model is involved.
+
+**A link** is suggested for a text, e-mail or number field when at least 90 % of its different values (at least 5) match the primary field or a unique field of another table of the base. Case and extra spaces do not matter. A value that two records share counts as no match. Lists separated by commas or semicolons are matched item by item. A number field is only suggested when its name points at the other table or field, because numbers match by chance.
+
+**A lookup** is suggested when a field holds the same value as a field of the linked record in at least 95 % of the linked records, for records that link to exactly one.
+
+**Review** counts what would happen. For a link it lists the values without a record: create them in the other table, or leave them empty. Cancel changes nothing. Records can be created when you may add records there and no other field of that table is required. The change is a [field conversion](../TABLES.md#8-safe-schema-changes-expand-backfill-contract): the old values stay as a field in the trash, named "... (before conversion)". Records created in the other table stay there if you restore it, or if you cancel a conversion that runs in the background.
+
+The suggestions are worked out by the daily job, and in the background after someone opens table health, so they can be missing on the first look. Tables with more than 1,000,000 records are left out (100,000 on the `pi` and `mini` profiles), and at most 50,000 records of a table are compared. You only see a suggestion when you can see both sides, and values of personal data are compared but never shown.
+
+The import preview names the columns of a file that match another table. It looks into tables with up to 50,000 records.
 
 ## Dismiss and apply
 

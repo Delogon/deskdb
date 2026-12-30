@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { formatClipboardCell } from './clipboard.ts'
+import { displayCellText } from './display.ts'
 import { defaultGridLabels, type GridColumn, type GridProps, type GridRow } from './types.ts'
 
 type ScreenReaderTableProps = Pick<
@@ -107,7 +107,7 @@ export function ScreenReaderTable({
   const text = (row: GridRow, col: GridColumn): string => {
     const value = row.values[col.id]
     if (col.type === 'checkbox') return value ? a11yLabels.checked : a11yLabels.unchecked
-    return formatClipboardCell(value, col, users)
+    return displayCellText(value, col, users)
   }
 
   const allSelected =

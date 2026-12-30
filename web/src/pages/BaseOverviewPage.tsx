@@ -13,7 +13,7 @@ import {
   Webhook,
   Workflow,
 } from 'lucide-react'
-import { useEffect, useId, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useMemo, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import { AutomationsModal } from '../components/AutomationsModal'
 import type { PaletteCommand } from '../components/CommandPalette'
@@ -22,7 +22,7 @@ import { PgAccessDialog } from '../components/pgaccess/PgAccessButton'
 import { SnapshotsModal } from '../components/SnapshotsModal'
 import { TableActions } from '../components/TableActions'
 import { TableCreateDialog } from '../components/TableCreateDialog'
-import { TableHealthPanel } from '../components/TableHealthPanel'
+import { type HealthTab, TableHealthPanel } from '../components/TableHealthPanel'
 import { useToast } from '../components/Toast'
 import { trashKindLabel } from '../components/TrashModal'
 import { viewKindIcon } from '../components/ViewSwitcher'
@@ -44,6 +44,9 @@ import {
 import { fill, useI18n } from '../lib/i18n'
 import { usePermissionsIn } from '../lib/permissions'
 import { useBaseRealtime } from '../lib/realtime-context'
+import { PagesSection, usePageCommands } from './base/PagesSidebar'
+
+const SuggestionsBadge = lazy(() => import('../components/SuggestionsBadge'))
 
 const actionButton =
   'inline-flex min-h-7 items-center gap-1 rounded-md border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1 text-xs font-medium transition-colors hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-40'
@@ -58,10 +61,13 @@ const newTableButton =
 export function BaseOverviewPage({
   baseId,
   automationId,
+  tab,
 }: {
   baseId: string
   /** An automation to open, as a notification link asks. */
   automationId?: string
+  /** The tab of table health to show, as the badge and links ask. */
+  tab?: HealthTab
 }) {
   const { t, locale } = useI18n()
   const { notify } = useToast()
@@ -86,6 +92,10 @@ export function BaseOverviewPage({
   }, [automationId])
   const permissions = usePermissionsIn(overview.data?.base.workspaceId, overview.data?.base)
 
+  const canSuggest =
+    permissions.can('schema.edit') ||
+    permissions.can('automations.manage') ||
+    permissions.can('page.write')
   const base = overview.data?.base
   const tables = overview.data?.tables ?? []
   const trash = overview.data?.trash ?? []
@@ -99,7 +109,8 @@ export function BaseOverviewPage({
   const openTable = (tableId: string) =>
     navigate({ to: '/bases/$baseId/tables/$tableId', params: { baseId, tableId } })
 
-  const extraCommands = useMemo<PaletteCommand[]>(
+  const pageCommands = usePageCommands(baseId)
+  const tableCommands = useMemo<PaletteCommand[]>(
     () => [
       ...tables.map((table) => ({
         id: `table:${table.id}`,
@@ -121,6 +132,7 @@ export function BaseOverviewPage({
     ],
     [tables, t, baseId, navigate],
   )
+  const extraCommands = [...tableCommands, ...pageCommands]
 
   const handleCreate = async (name: string, storage?: NewTableStorage) => {
     try {
@@ -259,6 +271,11 @@ export function BaseOverviewPage({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {base && canSuggest ? (
+              <Suspense>
+                <SuggestionsBadge baseId={baseId} />
+              </Suspense>
+            ) : null}
             {base ? (
               <OverflowMenu
                 label={t.baseActions}
@@ -401,8 +418,26 @@ export function BaseOverviewPage({
           </section>
         )}
 
+        {overview.data ? (
+          <PagesSection baseId={baseId} canWrite={permissions.can('page.write')} />
+        ) : null}
+
         {overview.data && tables.length > 0 ? (
-          <TableHealthPanel baseId={baseId} canChange={permissions.can('schema.edit')} />
+          <TableHealthPanel
+            baseId={baseId}
+            canChange={permissions.can('schema.edit')}
+            canSuggest={canSuggest}
+            tab={tab}
+            onTab={(next) =>
+              void navigate({
+                to: '/bases/$baseId',
+                params: { baseId },
+                search: { tab: next },
+                replace: true,
+                resetScroll: false,
+              })
+            }
+          />
         ) : null}
 
         {overview.data && trash.length > 0 ? (

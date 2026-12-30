@@ -234,6 +234,55 @@ test.describe
       expect(covered, 'the focused cell lies under the sticky header').toBe(false)
     })
 
+    test('menus work with the keyboard', async () => {
+      await page.goto(`/bases/${base.baseId}/tables/${base.tableId}/views/${base.viewId}`)
+      await expect(page.getByRole('grid')).toBeVisible()
+      const trigger = page.getByRole('button', { name: 'More toolbar actions' })
+      const menu = page.getByRole('menu')
+      const items = menu.locator('[role^="menuitem"]:not([disabled])')
+      await trigger.focus()
+      await page.keyboard.press('Enter')
+      await expect(items.first()).toBeFocused()
+      await page.keyboard.press('ArrowDown')
+      await expect(items.nth(1)).toBeFocused()
+      await page.keyboard.press('End')
+      await expect(items.last()).toBeFocused()
+      await page.keyboard.press('Home')
+      await expect(items.first()).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(menu).toBeHidden()
+      await expect(trigger).toBeFocused()
+      await page.keyboard.press('ArrowUp')
+      await expect(items.last()).toBeFocused()
+      // The button itself answers too, when the focus is back on it.
+      await trigger.focus()
+      await page.keyboard.press('ArrowDown')
+      await expect(items.first()).toBeFocused()
+      await trigger.focus()
+      await page.keyboard.press('Escape')
+      await expect(menu).toBeHidden()
+      await page.keyboard.press('Enter')
+      await page.keyboard.press('Tab')
+      await expect(menu).toBeHidden()
+      await expect(trigger).not.toBeFocused()
+    })
+
+    test('the tables of a base can be reached at 768 pixels', async () => {
+      const size = page.viewportSize()
+      await page.setViewportSize({ width: 768, height: 800 })
+      try {
+        await page.goto(`/bases/${base.baseId}/tables/${base.tableId}/views/${base.viewId}`)
+        const picker = page.getByRole('button', { name: /^Tables of this base/ })
+        await expect(picker).toBeInViewport({ ratio: 1 })
+        await picker.focus()
+        await page.keyboard.press('Enter')
+        await expect(page.getByRole('menuitemradio').first()).toBeFocused()
+        await page.keyboard.press('Escape')
+      } finally {
+        if (size) await page.setViewportSize(size)
+      }
+    })
+
     test('screen reader mode', async () => {
       await page.goto(`/bases/${base.baseId}/tables/${base.tableId}/views/${base.viewId}`)
       await expect(page.getByRole('grid')).toBeVisible()
@@ -405,6 +454,9 @@ test.describe
         await visitor.getByLabel('Code from your authenticator app').fill(totpCode(key, 1))
         await visitor.getByRole('button', { name: 'Verify' }).click()
         await expect(visitor.getByRole('heading', { name: 'Bases' })).toBeVisible()
+        // Off again: the page editor's flow signs in with the password alone.
+        const off = await visitor.request.delete('/api/v1/auth/two-factor/totp')
+        expect(off.status()).toBe(204)
       } finally {
         await fresh.close()
       }

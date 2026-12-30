@@ -131,7 +131,7 @@ DeskDB can hand out PostgreSQL logins of their own: read connections to a base, 
 |---|---|
 | `deskdb_c_<12 characters>` | A read connection. It reads the views in its own schema `c_<the same 12 characters>` and nothing else. |
 | `deskdb_a_<12 characters>` | The owner of one app database `app_<name>`. It cannot connect to DeskDB's own database. |
-| `deskdb_t_<12 characters>` | The login of one backup, restore or restore drill of an app database. It can do what the owner of that database can, for 13 hours at most, and is dropped at the end. |
+| `deskdb_t_<12 characters>` | The login of one backup, restore or restore drill of an app database. It can do what the owner of that database can, for 13 hours at most, and is dropped at the end. For some minutes there can also be one that takes back what the owner of an app database granted to a login that is being removed. |
 
 **Who makes them.** Only `deskdb maintain`, as `deskdb_owner`, which needs `CREATEROLE` for it. PostgreSQL lets such a role manage only the roles it made itself, and it cannot give them `SUPERUSER`, `REPLICATION` or `BYPASSRLS`. `deskdb serve` only writes down what is wanted. `deskdb migrate` with a superuser connection sets this up. On an install whose `deskdb_owner` does not have the right yet, DeskDB says that connections are not available. A superuser runs this once:
 
@@ -139,7 +139,8 @@ DeskDB can hand out PostgreSQL logins of their own: read connections to a base, 
 ALTER ROLE deskdb_owner CREATEROLE;
 -- In DeskDB's database, if maintain writes the include file of pg_hba.conf (POSTGRES.md).
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_reload_conf() TO deskdb_owner;
--- Optional: lets DeskDB limit the temporary files of each login (64 MB).
+-- Optional: lets DeskDB limit the temporary files of each login: 64 MB for a
+-- read connection, 4 GB or more for an app database (POSTGRES.md).
 GRANT SET ON PARAMETER temp_file_limit TO deskdb_owner;
 -- Optional, in DeskDB's database: lets the check read the rules of pg_hba.conf,
 -- for the scorecard row about the endpoint. Read-only. If your rules hold a
@@ -150,15 +151,19 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_hba_file_rules() TO deskdb_owner;
 -- call and that write (POSTGRES.md, "What a read connection can still do").
 REVOKE EXECUTE ON FUNCTION lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea),
   lo_put(oid, bigint, bytea), lowrite(integer, bytea) FROM PUBLIC;
+-- The same for messages in the write-ahead log. Its arguments differ between
+-- PostgreSQL versions, so the statements are built here.
+SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', oid::regprocedure)
+FROM pg_proc WHERE proname = 'pg_logical_emit_message' AND pronamespace = 'pg_catalog'::regnamespace \gexec
 ```
 
 An install with one role for everything cannot use the feature.
 
 **What changes in your database.** With the first login, DeskDB takes `CONNECT` and `TEMPORARY` on its database from `PUBLIC`, because every login would have them otherwise. DeskDB's own roles keep theirs. A role of your own that connects to this database, such as one for monitoring, then needs `GRANT CONNECT ON DATABASE deskdb TO <role>;`. The databases `postgres` and `template1` belong to the superuser and stay open to every role that `pg_hba.conf` lets in, so let the logins reach only their own database there.
 
-**Passwords.** A password is 32 random bytes, made by the server and shown once. PostgreSQL gets only its SCRAM verifier, so the password is in no log, table, job or backup. A new password ends the open sessions. A login can change its own password with `ALTER ROLE`, as every PostgreSQL role can.
+**Passwords.** A password is 32 random bytes, made by the server and shown once. PostgreSQL gets only its SCRAM verifier, so the password is in no log, table, job or backup. A new password ends the open sessions, also when `deskdb maintain` stops in between: it ends them when it runs again. A login can change its own password with `ALTER ROLE`, as every PostgreSQL role can.
 
-**The check.** When the maintenance process starts and every five minutes it compares every login with this design, from PostgreSQL's catalog: attributes, memberships, every object the role owns or has rights on in any database, and what `PUBLIC` may do. A login that has more than it should is switched off, its sessions end, and the alert `pgconn.logins` says what was found. The same happens to a role with one of the two prefixes that DeskDB does not know. A read login whose owner's account is closed is switched off too. A read login that takes PostgreSQL's advisory locks is switched off as well (`locks`), and a transaction of a read login that is open for more than five minutes is ended, because both can hold up DeskDB. A role that DeskDB may not change, because a superuser made it, is named in the alert: switch it off with `ALTER ROLE <role> NOLOGIN;`. After you took the extra right back, enable the login again; it is checked before it opens.
+**The check.** When the maintenance process starts and every five minutes it compares every login with this design, from PostgreSQL's catalog: attributes, memberships, every object the role owns or has rights on in any database, and what `PUBLIC` may do. A login that has more than it should is switched off, its sessions end, and the alert `pgconn.logins` says what was found. The same happens to a role with one of the two prefixes that DeskDB does not know. A read login whose owner's account is closed is switched off too. A read login that takes PostgreSQL's advisory locks is switched off as well (`locks`), and a transaction of a read login that is open for more than five minutes is ended, because both can hold up DeskDB. Every 15 seconds DeskDB also looks at [the queue for NOTIFY](POSTGRES.md#the-queue-for-notify). A role that DeskDB may not change, because a superuser made it, is named in the alert: switch it off with `ALTER ROLE <role> NOLOGIN;`. After you took the extra right back, enable the login again; it is checked before it opens.
 
 **After a restore.** Roles belong to the PostgreSQL server and are not in a DeskDB backup. After a restore on another server DeskDB makes the missing roles again, switched off and without a password. Set a new password to use a connection again. A copy restored next to the live database on the same server leaves the live logins alone.
 

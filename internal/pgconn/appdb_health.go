@@ -218,7 +218,7 @@ func (a *AppDatabases) measure(ctx context.Context, id uuid.UUID, diskLow bool) 
 		if err != nil || have != l.Role {
 			return err // not made yet, or gone: the check says so
 		}
-		if err := m.reopen(ctx, l); err != nil {
+		if err := m.openDatabase(ctx, l.Database, l.Role); err != nil {
 			return err
 		}
 		var limit *int64
@@ -247,9 +247,13 @@ func (a *AppDatabases) measure(ctx context.Context, id uuid.UUID, diskLow bool) 
 				return err
 			}
 		}
-		_, err = conn.Exec(ctx, `
-			UPDATE deskdb.app_databases SET size_bytes = $2, measured_at = now(), read_only_reason = $3 WHERE id = $1`, id, size, want)
-		return err
+		return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `
+				UPDATE deskdb.app_databases SET size_bytes = $2, measured_at = now(), read_only_reason = $3 WHERE id = $1`, id, size, want); err != nil {
+				return err
+			}
+			return m.repairSettings(ctx, tx, l) // the limit on temporary files follows the size
+		})
 	})
 	return err
 }

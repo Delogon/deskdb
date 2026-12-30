@@ -5,12 +5,14 @@ import (
 	"testing"
 )
 
-func TestGeneratedTypesAreCurrent(t *testing.T) {
-	got, err := os.ReadFile("../../" + target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != render() {
-		t.Fatalf("%s is stale: run `make gen-api`", target)
+func TestGeneratedFilesAreCurrent(t *testing.T) {
+	for target, make := range targets {
+		got, err := os.ReadFile("../../" + target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != make() {
+			t.Errorf("%s is stale: run `make gen-api`", target)
+		}
 	}
 }

@@ -72,6 +72,7 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/naming"
@@ -293,14 +294,24 @@ func (s *Service) expandConversion(ctx context.Context, tx pgx.Tx, actor auth.Ac
 	trigger := "CREATE TRIGGER " + triggerName(id) + " AFTER INSERT OR UPDATE OF " + sqlbuilder.New().Ident(field.PhysicalName).Text() +
 		" ON " + table + " FOR EACH ROW EXECUTE FUNCTION deskdb.conversion_note_write('" + id.String() + "')"
 
+	kept, err := plan.withReadAs() // M8-P18
+	if err != nil {
+		return api.Field{}, err
+	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO deskdb.field_conversions
 			(id, field_id, table_id, workspace_id, target_type, target_options, target_default, new_column, started_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		id, field.ID, t.ID, t.WorkspaceID, string(plan.to.ID()), plan.options, nullable(planDefault), newColumn, actor.UserID); err != nil {
+		id, field.ID, t.ID, t.WorkspaceID, string(plan.to.ID()), kept, nullable(planDefault), newColumn, actor.UserID); err != nil {
 		return api.Field{}, fmt.Errorf("tables: start field conversion: %w", err)
 	}
-	for _, stmt := range []string{add, trigger} {
+	stmts := []string{add, trigger}
+	if plan.to.Virtual() { // M8-P17: a link has no column
+		stmts = stmts[1:]
+	} else if err := s.lockTableOf(ctx, tx, t); err != nil {
+		return api.Field{}, err
+	}
+	for _, stmt := range stmts {
 		if _, err := tx.Exec(ctx, stmt); err != nil {
 			return api.Field{}, fmt.Errorf("tables: expand field conversion: %w", err)
 		}
@@ -403,14 +414,18 @@ func (s *Service) abandonTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, state,
 	if conv.State != conversionRunning {
 		return conv, errConversionEnded
 	}
+	var baseID uuid.UUID
 	var schema, physical, fieldName string
 	err = tx.QueryRow(ctx, `
-		SELECT b.schema_name, t.physical_name, coalesce(f.name, '')
+		SELECT b.id, b.schema_name, t.physical_name, coalesce(f.name, '')
 		FROM deskdb.tables t JOIN deskdb.bases b ON b.id = t.base_id
 		LEFT JOIN deskdb.fields f ON f.id = $2
-		WHERE t.id = $1`, conv.TableID, conv.FieldID).Scan(&schema, &physical, &fieldName)
+		WHERE t.id = $1`, conv.TableID, conv.FieldID).Scan(&baseID, &schema, &physical, &fieldName)
 	if err != nil {
 		return conversionRow{}, fmt.Errorf("tables: end field conversion: %w", err)
+	}
+	if err := s.lockTable(ctx, tx, baseID, schema, physical); err != nil {
+		return conversionRow{}, err
 	}
 	table := sqlbuilder.New().QualIdent(schema, physical).Text()
 	for _, stmt := range []string{
@@ -419,6 +434,11 @@ func (s *Service) abandonTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, state,
 		"DELETE FROM deskdb.field_conversion_dirty WHERE conversion_id = '" + conv.ID.String() + "'",
 	} {
 		if _, err := tx.Exec(ctx, stmt); err != nil {
+			return conversionRow{}, fmt.Errorf("tables: end field conversion: %w", err)
+		}
+	}
+	if conv.TargetType == string(fieldtypes.Link) { // M8-P17
+		if _, err := tx.Exec(ctx, `DELETE FROM deskdb.links WHERE field_id = $1`, conv.FieldID); err != nil {
 			return conversionRow{}, fmt.Errorf("tables: end field conversion: %w", err)
 		}
 	}
