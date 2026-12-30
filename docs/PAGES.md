@@ -69,8 +69,39 @@ and one `action`:
 | `set_variable` | `variable` and `value` |
 | `run_automation` | `automationId`, an automation with the [button trigger](AUTOMATIONS.md#the-button-trigger) |
 
-A `value` is fixed or `{"var": name}`. Only `run_automation` is pressed on the
-server; the other actions use the normal APIs with the viewer's rights.
+A `danger` button always asks before it acts, with `confirm` or a question of its own.
+
+A `value` is fixed or `{"var": name}`. A fixed value has the form the records API takes, and it
+is checked against its field (or the variable of `set_variable`): a select field takes option
+ids. A variable must fit the field:
+
+| Variable | Fields |
+| --- | --- |
+| `text` | text, long text, email, URL, phone |
+| `number` | number, rating |
+| `checkbox` | checkbox |
+| `date`, `today` | date |
+| `now` | date and time |
+| `select` | the select field the variable is about |
+| `person`, `me` | collaborator |
+| `record` | a link or reference to the variable's table |
+
+Without a `value` the field is emptied.
+
+The writes of `create_record` and `update_record` use the normal records API with the viewer's
+rights. Only `run_automation` is pressed on the server.
+
+The button is disabled, and says why, when pressing it could not work: the viewer may not change
+records or one of the fields it sets, a field is hidden or gone, no record is selected, a
+variable it writes is unset, or the automation is missing, not set up for the button or turned
+off. A button never writes part of its values. The [data of the block](#the-data-of-blocks) says
+what the server knows of this: `blocked` (`no_write`, `unavailable`, `read_only`, `invalid`,
+`automation`, `automation_off`), and to people who may edit the page the `automation`'s name and
+owner.
+
+Copies keep option ids. A template names no member: a fixed person is taken out. An import
+without records cannot keep a fixed record. Such a value has the problem `bad_value`, and the
+button is disabled until somebody chooses again.
 
 ## Checks
 
@@ -78,6 +109,8 @@ Every write of a document is checked against the base: the grid, the props of ea
 every id exists, that filters and orders work on their table, that every variable is declared and
 fits the field it is compared with, and that a variable's `default` is a value of its type. If anything is wrong, nothing is saved. The answer is 422 with **all** problems in
 `problems`, each with a `code`, the `blockId`, the `path` and a sentence that says what to do.
+
+A value that a block writes and that is not one of its field has the code `bad_value`.
 
 `?dryRun=true` checks and saves nothing. The answer is 200 with the page as it would be stored,
 and its `problems`.
@@ -182,6 +215,9 @@ Snapshots and forks hold the pages and their versions; in a fork every id is the
 Call `pages.Define` in an `init` function in `internal/pages/blocks`. Mark ids in the props
 struct with the tags `ref` and `of`, as described at `pages.WalkRefs`: checks, imports and
 narrowing find them there. Then run `make gen-api`.
+
+A block with fixed values in its props (a value for a field, typed `any`) lists them in
+`Values`, so that templates can clear people and give records their new ids.
 
 A block that shows data also has a `Data` function. The comment at the top of
 `internal/pages/data.go` shows how to write one. `Data` gets a `DataRequest`, and that is its only

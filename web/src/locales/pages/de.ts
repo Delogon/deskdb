@@ -23,6 +23,22 @@ export const de: PageMessages = {
   // M8-P08
 
   // M8-P09
+  buttonConfirm: '„{label}“: Möchten Sie das wirklich tun?',
+  buttonNoWrite: 'Sie dürfen diese Datensätze nicht ändern.',
+  buttonUnavailable: 'Diese Schaltfläche verwendet etwas, das für Sie nicht verfügbar ist.',
+  buttonReadOnly: 'Sie dürfen ein Feld nicht ändern, das diese Schaltfläche setzt.',
+  buttonBadValue: 'Ein Wert, den diese Schaltfläche setzt, passt nicht mehr zu seinem Feld.',
+  buttonBadAutomation: 'Die Automation dieser Schaltfläche ist nicht dafür eingerichtet.',
+  buttonAutomationOff: 'Die Automation dieser Schaltfläche ist ausgeschaltet.',
+  buttonSelectRecord: 'Wählen Sie zuerst einen Datensatz.',
+  buttonChooseValue: 'Wählen Sie zuerst einen Wert für „{name}“.',
+  buttonWorking: 'Wird ausgeführt …',
+  buttonQueued: 'Wartet auf Ausführung …',
+  buttonRunning: 'Läuft …',
+  buttonDone: 'Erledigt.',
+  buttonStillRunning: 'Läuft noch und wird im Hintergrund beendet.',
+  buttonFailed: 'Fehlgeschlagen: {message}',
+  buttonRuns: 'Startet die Automation „{name}“ von {owner}.',
 
   // M8-N02
 

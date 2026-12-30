@@ -25,6 +25,22 @@ export const en = {
   // M8-P08
 
   // M8-P09
+  buttonConfirm: '“{label}”: do you really want to do this?',
+  buttonNoWrite: 'You may not change these records.',
+  buttonUnavailable: 'This button uses something that is not available to you.',
+  buttonReadOnly: 'You may not change a field that this button sets.',
+  buttonBadValue: 'A value this button sets no longer fits its field.',
+  buttonBadAutomation: 'The automation of this button is not set up for it.',
+  buttonAutomationOff: 'The automation of this button is turned off.',
+  buttonSelectRecord: 'Select a record first.',
+  buttonChooseValue: 'Choose a value for “{name}” first.',
+  buttonWorking: 'Working…',
+  buttonQueued: 'Queued…',
+  buttonRunning: 'Running…',
+  buttonDone: 'Done.',
+  buttonStillRunning: 'Still running. It finishes in the background.',
+  buttonFailed: 'Failed: {message}',
+  buttonRuns: 'Runs the automation “{name}” of {owner}.',
 
   // M8-N02
 
