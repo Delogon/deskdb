@@ -20,6 +20,7 @@ const two = () => [
   block('b2', 'text', [0, 1, 6, 2], { markdown: 'Some words' }),
 ]
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name })
+const off = (name: string) => button(name).getAttribute('aria-disabled') === 'true'
 const click = (name: string | RegExp) => fireEvent.click(button(name))
 const handle = (name: string | RegExp) => screen.findByRole('button', { name })
 const panel = () => within(screen.getByRole('complementary', { name: 'Properties' }))
@@ -74,7 +75,7 @@ describe('the page editor', () => {
     fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })
     await handle('Move Overview (Heading)')
     // Back at what is saved, there is nothing to save.
-    expect(button('Save').disabled).toBe(true)
+    expect(off('Save')).toBe(true)
     // A text field keeps the undo of the browser.
     click('Redo')
     fireEvent.keyDown(panel().getByLabelText('Text'), { key: 'z', ctrlKey: true })
@@ -167,7 +168,7 @@ describe('the page editor', () => {
     await handle('Move Overview (Heading)')
     expect(server.page.version).toBe(3)
     expect(server.page.document.blocks).toHaveLength(2)
-    expect(button('Save').disabled).toBe(true)
+    expect(off('Save')).toBe(true)
   })
 
   it('takes over what others save while nothing is changed', async () => {
@@ -199,7 +200,7 @@ describe('the page editor', () => {
     await banner.findByText(/Grace/)
     banner.getByText('Theirs: changed')
     banner.getByText('Text: removed')
-    expect(button('Save').disabled).toBe(true)
+    expect(off('Save')).toBe(true)
     fireEvent.click(banner.getByRole('button', { name: 'Keep mine' }))
     click('Save')
     await waitFor(() => expect(server.page.version).toBe(3))
@@ -221,7 +222,7 @@ describe('the page editor', () => {
     const name = panel().getAllByLabelText('Name')[1] as HTMLElement
     fireEvent.change(name, { target: { value: 'owner' } })
     fireEvent.blur(name)
-    await waitFor(() => expect(button('Save').disabled).toBe(false))
+    await waitFor(() => expect(off('Save')).toBe(false))
     click('Save')
     await waitFor(() => expect(server.page.version).toBe(2))
     expect(server.page.name).toBe('Shop floor')
@@ -237,6 +238,107 @@ describe('the page editor', () => {
     expect(request.value).toContain('Page id: p1')
     expect(request.value).toContain('/bases/b1/pages/p1')
     button('Connect an AI agent')
+  })
+
+  it('applies a position when its field is left, not while it is typed', async () => {
+    startServer(two())
+    await openEditor()
+    fireEvent.click(await handle('Move Text (Text)'))
+    const row = panel().getByLabelText<HTMLInputElement>('Row')
+    fireEvent.change(row, { target: { value: '1' } })
+    fireEvent.change(row, { target: { value: '12' } })
+    expect(rect('b2')[1]).toBe('2 / span 2')
+    fireEvent.keyDown(row, { key: 'Enter' })
+    expect(rect('b2')[1]).toBe('12 / span 2')
+    expect(rect('b1')[1]).toBe('1 / span 1')
+    fireEvent.change(row, { target: { value: '' } })
+    fireEvent.blur(row)
+    expect(row.value).toBe('12')
+  })
+
+  it('keeps the names of blocks while they move, and says which one is removed', async () => {
+    startServer([
+      block('b1', 'text', [0, 0, 12, 1], { markdown: 'one' }),
+      block('b2', 'text', [0, 1, 12, 1], { markdown: 'two' }),
+    ])
+    await openEditor()
+    fireEvent.keyDown(await handle('Move Text 2 (Text)'), { key: 'ArrowUp' })
+    await screen.findByText('Text 2: column 1, row 1, 12 wide, 1 high.')
+    expect((await handle('Move Text 2 (Text)')).getAttribute('data-handle')).toBe('b2')
+    fireEvent.keyDown(await handle('Move Text 2 (Text)'), { key: 'Delete' })
+    await screen.findByText('Text 2 removed.')
+  })
+
+  it('keeps the focus on a control that is switched off', async () => {
+    startServer(two())
+    await openEditor()
+    // Nothing to do yet: off, but still in the tab order.
+    expect([button('Undo').disabled, off('Undo'), off('Save')]).toEqual([false, true, true])
+    fireEvent.keyDown(await handle('Move Text (Text)'), { key: 'ArrowRight' })
+    button('Undo').focus()
+    click('Undo')
+    expect(off('Undo')).toBe(true)
+    expect(document.activeElement).toBe(button('Undo'))
+  })
+
+  it('says why a variable name is not used, and keeps it in the field', async () => {
+    startServer([], [{ name: 'who', type: 'person' }])
+    await openEditor()
+    click('Page settings')
+    fireEvent.click(panel().getByText('who'))
+    const name = panel().getAllByLabelText<HTMLInputElement>('Name')[1] as HTMLInputElement
+    for (const [typed, why] of [
+      ['2nd', /a name begins with a letter/],
+      ['today', /there is a variable “today” already/],
+    ] as const) {
+      fireEvent.change(name, { target: { value: typed } })
+      fireEvent.blur(name)
+      expect(name.value).toBe(typed)
+      expect(name.getAttribute('aria-invalid')).toBe('true')
+      panel().getByText(why)
+    }
+    expect(off('Save')).toBe(true)
+  })
+
+  it('moves the focus on when an entry is removed', async () => {
+    startServer(
+      [],
+      [
+        { name: 'who', type: 'person' },
+        { name: 'when', type: 'date' },
+      ],
+    )
+    await openEditor()
+    click('Page settings')
+    fireEvent.click(panel().getByText('who'))
+    click('Remove who')
+    await waitFor(() => expect(document.activeElement?.textContent).toContain('when'))
+    expect(document.activeElement?.tagName).toBe('SUMMARY')
+  })
+
+  it('opens the properties over the page on a small screen', async () => {
+    // Narrower than the panel needs.
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    try {
+      startServer(two())
+      await openEditor()
+      expect(screen.queryByRole('complementary', { name: 'Properties' })).toBeNull()
+      const grip = await handle('Move Text (Text)')
+      fireEvent.keyDown(grip, { key: 'ArrowRight' })
+      expect(screen.queryByRole('dialog')).toBeNull()
+      fireEvent.click(await handle('Move Text (Text)'))
+      const sheet = within(await screen.findByRole('dialog', { name: 'Text' }))
+      expect(sheet.getByLabelText<HTMLInputElement>('Column').value).toBe('2')
+      click('More actions')
+      expect(screen.getByRole('menuitem', { name: 'Redo' })).toHaveProperty('disabled', true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('has no accessibility violations', async () => {

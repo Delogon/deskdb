@@ -1,9 +1,11 @@
 // The history of a page: its versions, newest first. Choosing one shows it.
-import { Button, focusRing } from '../../../components/ui'
+import { focusRing } from '../../../components/ui'
 import { describe as describeError } from '../../../lib/api/errors'
 import { fill, useI18n } from '../../../lib/i18n'
 import { type PageMessages, usePageText } from '../../../locales/pages'
 import { usePageVersions } from './api'
+import { keepInList } from './focus'
+import { SoftButton } from './SoftButton'
 
 export interface VersionLine {
   version: number
@@ -49,13 +51,14 @@ export function Versions({
   }
   if (query.isPending) return <p className="text-sm text-[var(--db-text-muted)]">{t.loading}</p>
   return (
-    <div className="space-y-3">
+    <div data-focus-scope className="space-y-3">
       <p className="text-xs text-[var(--db-text-muted)]">{text.editorHistoryHelp}</p>
       <ol className="space-y-1">
         {versions.map((version) => (
           <li key={version.version}>
             <button
               type="button"
+              data-list="version"
               aria-pressed={shown === version.version}
               onClick={() => onShow(shown === version.version ? undefined : version.version)}
               className={`w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-[var(--db-surface-hover)] aria-pressed:bg-[var(--db-accent-soft)] ${focusRing}`}
@@ -72,13 +75,20 @@ export function Versions({
         ))}
       </ol>
       {query.hasNextPage ? (
-        <Button
+        <SoftButton
           variant="quiet"
-          disabled={query.isFetchingNextPage}
-          onClick={() => void query.fetchNextPage()}
+          off={query.isFetchingNextPage}
+          onClick={(event) => {
+            const list = event.currentTarget.closest<HTMLElement>('[data-focus-scope]')
+            const before = versions.length
+            // The button goes with the last part: the first of it has the focus then.
+            void query.fetchNextPage().then((result) => {
+              if (!result.hasNextPage && list) keepInList(list, 'version', before)
+            })
+          }}
         >
           {text.editorOlder}
-        </Button>
+        </SoftButton>
       ) : null}
     </div>
   )

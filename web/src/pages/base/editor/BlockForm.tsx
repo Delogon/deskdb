@@ -1,6 +1,7 @@
 // The side panel of one block: its properties, and its place on the grid.
 import { useQueries, useQueryClient } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Button, TextInput } from '../../../components/ui'
 import type { Table } from '../../../lib/api/generated'
 import type { PageBlock, PageProblem, PageVariable } from '../../../lib/api/pages'
@@ -118,17 +119,12 @@ export function BlockForm({
 
   const place = (key: 'x' | 'y' | 'w' | 'h', label: string, shift: number, most: number) => (
     <Row label={label} problems={problems.filter((problem) => problem.path === key)}>
-      <TextInput
-        type="number"
-        min={1}
+      <NumberInput
+        value={block[key] + shift}
         max={most}
-        value={String(block[key] + shift)}
-        onChange={(event) => {
-          const value = event.target.valueAsNumber
-          if (Number.isInteger(value) && value >= 1 && value <= most) {
-            onPlace({ x: block.x, y: block.y, w: block.w, h: block.h, [key]: value - shift })
-          }
-        }}
+        onApply={(value) =>
+          onPlace({ x: block.x, y: block.y, w: block.w, h: block.h, [key]: value - shift })
+        }
       />
     </Row>
   )
@@ -177,6 +173,51 @@ export function BlockForm({
         </Group>
       </div>
     </BlockKitContext.Provider>
+  )
+}
+
+/**
+ * A whole number from 1. It is applied when the field is left or with Enter:
+ * the "1" of a "12" on the way would move the other blocks.
+ */
+function NumberInput({
+  value,
+  max,
+  onApply,
+  ...wiring
+}: {
+  value: number
+  max: number
+  onApply: (value: number) => void
+}) {
+  const [draft, setDraft] = useState<string>()
+  const apply = () => {
+    if (draft === undefined) return
+    setDraft(undefined)
+    const next = Math.min(max, Math.max(1, Math.round(Number(draft))))
+    if (draft.trim() !== '' && Number.isFinite(next) && next !== value) onApply(next)
+  }
+  return (
+    <TextInput
+      {...wiring}
+      type="number"
+      min={1}
+      max={max}
+      value={draft ?? String(value)}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={apply}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') apply()
+        // Saving takes what is typed along.
+        else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+          flushSync(apply)
+        } else if (event.key === 'Escape' && draft !== undefined) {
+          event.preventDefault()
+          event.stopPropagation()
+          setDraft(undefined)
+        }
+      }}
+    />
   )
 }
 

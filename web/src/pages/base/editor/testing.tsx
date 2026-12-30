@@ -141,7 +141,7 @@ export async function openEditor() {
   await screen.findByRole('toolbar', { name: 'Page editor' }, { timeout: 5000 })
   await vi.waitFor(() => {
     const add = screen.getByRole<HTMLButtonElement>('button', { name: 'Add block' })
-    if (add.disabled) throw new Error('the kinds of blocks are not there yet')
+    if (add.getAttribute('aria-disabled')) throw new Error('the kinds of blocks are not there yet')
   })
   return { router, client }
 }

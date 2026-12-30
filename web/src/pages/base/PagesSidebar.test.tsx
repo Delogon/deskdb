@@ -238,6 +238,9 @@ describe('who sees a page', () => {
     await show(<PageAccessPicker page={shown} />)
     expect(screen.queryByRole('option', { name: 'Only me (draft)' })).toBeNull()
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'roles' } })
+    // An arrow key on the list changes nothing by itself.
+    expect(save).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Change access' }))
     expect(save).toHaveBeenCalledWith({ access: 'roles', roles: ['editor'] })
   })
 

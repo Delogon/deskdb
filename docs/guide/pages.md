@@ -39,9 +39,14 @@ changes for others until you save.
 
 1. **Add block** lists the kinds of blocks with what each is for. Choose one, then its table. The
    block starts with fields and a title that fit the table.
-2. Select a block to see its properties on the right (on a phone, below). A problem is shown
-   beside the property that causes it.
+2. Select a block to see its properties on the right. A problem is shown beside the property
+   that causes it. On a small or zoomed window the properties open over the page: press Enter
+   on the block's handle, or select the block and choose **Properties** (on a phone, tap the
+   handle).
 3. **Save** writes everything as one version.
+
+On a phone, undo, redo, the page settings, the version history and the AI request are under
+**More actions**.
 
 ### Move and resize
 
@@ -58,7 +63,8 @@ handle. Other blocks make room. With the keyboard, go to the handle of a block:
 | Ctrl+S | Save |
 
 A screen reader says the new place after each step. On a narrow screen the blocks stand below each
-other; there you change the place with the numbers under **Position**.
+other; there you change the place with the numbers under **Position**. A number there applies
+when you leave the field or press Enter.
 
 ### Let people choose what they see
 
@@ -75,7 +81,10 @@ A list whose filter uses a field that is hidden from you says "Some filters do n
 can show more records. A number or a chart with such a filter is not shown to you.
 
 The page settings list the variables with the blocks that use them. A variable can start with a
-value.
+value. Its name has letters, digits and `_` and begins with a letter.
+
+**Who sees this page** is in the page settings too. Choose an entry, then **Change access**. This
+applies at once, without saving the page.
 
 The address of a page can carry such a choice, so that you can link a page as you see it. Before a
 button changes something with a value that came from the address, it asks you and names the record.

@@ -1,7 +1,7 @@
 // The page on its grid while it is edited: every block with an outline and a
 // handle, moved and resized with the pointer or the keyboard. Rows have a
 // fixed height here, so that what is dragged does not change where it goes.
-import { Copy, GripVertical, Trash2, TriangleAlert } from 'lucide-react'
+import { Copy, GripVertical, SlidersHorizontal, Trash2, TriangleAlert } from 'lucide-react'
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -18,9 +18,10 @@ import { fill } from '../../../lib/i18n'
 import { usePageText } from '../../../locales/pages'
 import { BlockHost } from '../BlockHost'
 import type { VariableValues } from '../blocks/types'
-import { blockNames, readingOrder } from '../PageBody'
+import { readingOrder } from '../PageBody'
 import { blockName } from './AddBlockDialog'
 import { bottom, COLUMNS, grow, place, step } from './grid'
+import { namesById } from './names'
 
 /** A row and the gap after it, in pixels, as BlockHost has them. */
 const ROW = 60
@@ -58,6 +59,8 @@ export interface CanvasProps {
   /** Only shows: an older version. */
   readOnly?: boolean
   onSelect: (id: string, open?: boolean) => void
+  /** Opens the properties, where the panel does not show by itself. */
+  onOpen?: (id: string) => void
   onBlocks: (blocks: PageBlock[], key?: string) => void
   onDuplicate: (id: string) => void
   onRemove: (id: string) => void
@@ -77,6 +80,7 @@ export function Canvas({
   stacked,
   readOnly = false,
   onSelect,
+  onOpen,
   onBlocks,
   onDuplicate,
   onRemove,
@@ -90,7 +94,7 @@ export function Canvas({
   const [live, setLive] = useState<PageBlock[]>()
   const [said, setSaid] = useState('')
   const shown = readingOrder(live ?? blocks)
-  const names = blockNames(shown, text)
+  const names = namesById(shown, text)
   const contents = useMemo(() => new Map(settled.map((block) => [block.id, block])), [settled])
 
   const say = (id: string, next: readonly PageBlock[]) => {
@@ -98,7 +102,7 @@ export function Canvas({
     if (!block) return
     setSaid(
       fill(text.editorPlaced, {
-        name: names[shown.findIndex((candidate) => candidate.id === id)] ?? id,
+        name: names.get(id) ?? id,
         column: block.x + 1,
         row: block.y + 1,
         width: block.w,
@@ -221,8 +225,8 @@ export function Canvas({
           stacked ? undefined : { gridTemplateRows: `repeat(${rows + (readOnly ? 0 : 3)}, 48px)` }
         }
       >
-        {shown.map((block, index) => {
-          const name = names[index] ?? block.id
+        {shown.map((block) => {
+          const name = names.get(block.id) ?? block.id
           const content = { ...(contents.get(block.id) ?? block), ...placeOf(block) }
           const result = resultOf(block.id)
           const mine = problems.filter((problem) => problem.blockId === block.id)
@@ -314,6 +318,11 @@ export function Canvas({
                     </button>
                     {isSelected ? (
                       <>
+                        {onOpen ? (
+                          <Tool label={text.editorPanel} onClick={() => onOpen(block.id)}>
+                            <SlidersHorizontal size={14} aria-hidden="true" />
+                          </Tool>
+                        ) : null}
                         <Tool label={text.editorDuplicate} onClick={() => onDuplicate(block.id)}>
                           <Copy size={14} aria-hidden="true" />
                         </Tool>

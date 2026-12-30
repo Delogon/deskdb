@@ -1,18 +1,18 @@
 // The settings of the page itself: its name, icon, variables and access.
 import { ChevronRight, Plus } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, TextInput } from '../../../components/ui'
 import type { Page, PageProblem, PageVariable } from '../../../lib/api/pages'
 import { fill } from '../../../lib/i18n'
 import { usePageText } from '../../../locales/pages'
 import { PageAccessPicker } from '../PageAccessPicker'
 import { useEditorKit } from './context'
+import { keepInList } from './focus'
 import type { Draft } from './history'
-import { NewVariable, useVariableTypes, VariableKind } from './pickers'
+import { NewVariable, useNameProblem, useVariableTypes, VariableKind } from './pickers'
 import { Group, Problems, Row } from './Row'
 import { problemsAt } from './schema'
 import { VariableValue } from './values'
-import { isBuiltin, namePattern } from './variables'
 
 const allTypes: readonly PageVariable['type'][] = [
   'select',
@@ -25,33 +25,38 @@ const allTypes: readonly PageVariable['type'][] = [
   'date',
 ]
 
-/** The name of a variable. It takes effect when it is left, because blocks follow it. */
+/**
+ * The name of a variable. It takes effect when it is left, because blocks
+ * follow it. One that cannot be used stays in the field, with the reason.
+ */
 function NameInput({
   variable,
-  taken,
   onRename,
-  ...wiring
 }: {
   variable: PageVariable
-  taken: (name: string) => boolean
   onRename: (name: string) => void
 }) {
+  const text = usePageText()
+  const problemOf = useNameProblem()
   const [draft, setDraft] = useState(variable.name)
-  const good = draft === variable.name || (namePattern.test(draft) && !taken(draft))
+  const problem = problemOf(draft, variable.name)
   const commit = () => {
-    if (!good) setDraft(variable.name)
-    else if (draft !== variable.name) onRename(draft)
+    if (!problem && draft !== variable.name) onRename(draft)
   }
   return (
-    <TextInput
-      {...wiring}
-      value={draft}
-      maxLength={32}
-      aria-invalid={good ? undefined : true}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => event.key === 'Enter' && commit()}
-    />
+    <Row
+      label={text.editorVariableName}
+      help={text.editorVariableNameHelp}
+      problems={problem ? [{ code: 'invalid', path: 'name', message: problem }] : []}
+    >
+      <TextInput
+        value={draft}
+        maxLength={32}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => event.key === 'Enter' && commit()}
+      />
+    </Row>
   )
 }
 
@@ -81,6 +86,15 @@ export function PageSettings({
   const types = useVariableTypes()
   const { variables } = useEditorKit()
   const [adding, setAdding] = useState(false)
+  const addArea = useRef<HTMLDivElement>(null)
+  /** What gets the focus after the button that was pressed is gone. */
+  const [wanted, setWanted] = useState<{ selector: string; last?: boolean }>()
+  useEffect(() => {
+    if (!wanted) return
+    const scope = addArea.current?.closest('fieldset')
+    const found = [...(scope?.querySelectorAll<HTMLElement>(wanted.selector) ?? [])]
+    found.at(wanted.last ? -1 : 0)?.focus()
+  }, [wanted])
   const change = (index: number, next: PageVariable) =>
     onVariables(
       variables.map((variable, place) => (place === index ? next : variable)),
@@ -117,11 +131,15 @@ export function PageSettings({
           const users = usedBy(variable.name)
           return (
             <details
-              key={`${variable.name}:${revision}`}
+              // biome-ignore lint/suspicious/noArrayIndexKey: stays when renamed; the count starts the rest anew
+              key={`${variables.length}:${index}:${revision}`}
               open={bad.length > 0 || undefined}
               className="group rounded-md border border-[var(--db-border)]"
             >
-              <summary className="flex min-h-8 cursor-pointer list-none items-center gap-1 px-2 text-sm">
+              <summary
+                data-list="variable"
+                className="flex min-h-8 cursor-pointer list-none items-center gap-1 px-2 text-sm"
+              >
                 <ChevronRight
                   size={14}
                   aria-hidden="true"
@@ -134,15 +152,7 @@ export function PageSettings({
               </summary>
               <div className="space-y-4 px-2 pt-1 pb-3">
                 <Problems list={bad} />
-                <Row label={text.editorVariableName} help={text.editorVariableNameHelp}>
-                  <NameInput
-                    variable={variable}
-                    taken={(name) =>
-                      isBuiltin(name) || variables.some((other) => other.name === name)
-                    }
-                    onRename={(name) => onRename(variable.name, name)}
-                  />
-                </Row>
+                <NameInput variable={variable} onRename={(name) => onRename(variable.name, name)} />
                 <VariableKind
                   value={variable}
                   types={allTypes}
@@ -166,7 +176,10 @@ export function PageSettings({
                 </p>
                 <Button
                   variant="quiet"
-                  onClick={() => onVariables(variables.filter((_, place) => place !== index))}
+                  onClick={(event) => {
+                    keepInList(event.currentTarget, 'variable', index)
+                    onVariables(variables.filter((_, place) => place !== index))
+                  }}
                 >
                   {fill(text.editorItemRemove, { name: variable.name })}
                 </Button>
@@ -174,21 +187,34 @@ export function PageSettings({
             </details>
           )
         })}
-        {adding ? (
-          <NewVariable
-            types={allTypes}
-            onCancel={() => setAdding(false)}
-            onCreate={(variable) => {
-              onVariables([...variables, variable])
-              setAdding(false)
-            }}
-          />
-        ) : (
-          <Button variant="quiet" onClick={() => setAdding(true)}>
-            <Plus size={14} aria-hidden="true" />
-            {text.editorAddVariable}
-          </Button>
-        )}
+        <div ref={addArea} data-add-variable>
+          {adding ? (
+            <NewVariable
+              types={allTypes}
+              onCancel={() => {
+                setAdding(false)
+                setWanted({ selector: '[data-list-add]' })
+              }}
+              onCreate={(variable) => {
+                onVariables([...variables, variable])
+                setAdding(false)
+                setWanted({ selector: '[data-list="variable"]', last: true })
+              }}
+            />
+          ) : (
+            <Button
+              data-list-add
+              variant="quiet"
+              onClick={() => {
+                setAdding(true)
+                setWanted({ selector: '[data-add-variable] select' })
+              }}
+            >
+              <Plus size={14} aria-hidden="true" />
+              {text.editorAddVariable}
+            </Button>
+          )}
+        </div>
       </Group>
     </div>
   )

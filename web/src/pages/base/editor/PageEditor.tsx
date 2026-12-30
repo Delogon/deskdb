@@ -5,6 +5,7 @@ import { useBlocker } from '@tanstack/react-router'
 import {
   History as HistoryIcon,
   type LucideIcon,
+  MoreHorizontal,
   Plus,
   Redo,
   Settings,
@@ -22,8 +23,10 @@ import {
   useRef,
   useState,
 } from 'react'
+import { MenuButton, MenuEntry } from '../../../components/MenuKit'
+import { Modal } from '../../../components/Modal'
 import { useToast } from '../../../components/Toast'
-import { Button } from '../../../components/ui'
+import { Button, focusRing } from '../../../components/ui'
 import { ApiError, describe as describeError } from '../../../lib/api/errors'
 import {
   type Page,
@@ -36,9 +39,10 @@ import {
 import { useBase, useTables, useWorkspaceMembers } from '../../../lib/api/queries'
 import { fill, plural, useI18n } from '../../../lib/i18n'
 import { useDebouncedValue } from '../../../lib/useDebouncedValue'
+import { useMediaQuery } from '../../../lib/useMediaQuery'
 import { usePageText } from '../../../locales/pages'
 import { BlockPageContext } from '../blocks/context'
-import { blockNames, readingOrder, useDocument } from '../PageBody'
+import { readingOrder, useDocument } from '../PageBody'
 import type { PageSearch } from '../pageVariables'
 import { usePageRealtime } from '../usePageRealtime'
 import { AddBlockDialog, blockName, type NewBlock } from './AddBlockDialog'
@@ -55,9 +59,12 @@ import { BlockActions, BlockForm } from './BlockForm'
 import { Canvas } from './Canvas'
 import { type EditorKit, EditorKitContext } from './context'
 import { sizeOf } from './defaults'
+import { useScrolls } from './focus'
 import { duplicate, freeId, freePlace, insertAbove, place } from './grid'
 import { type Draft, historyReducer, startHistory } from './history'
+import { namesById } from './names'
 import { PageSettings } from './PageSettings'
+import { SoftButton } from './SoftButton'
 import type { PropSchema } from './schema'
 import { useDraftData } from './useDraftData'
 import { Versions, versionLine } from './Versions'
@@ -75,6 +82,9 @@ const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.s
 const PAUSE = 400
 
 const none: readonly PageVariable[] = []
+
+/** Nothing has the focus, or the page itself. */
+const focusLost = () => !window.document.activeElement?.closest('body *')
 
 export interface PageEditorProps {
   page: Page
@@ -114,8 +124,16 @@ export function PageEditor({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string>()
   const scroller = useRef<HTMLDivElement>(null)
-  const panelRef = useRef<HTMLElement>(null)
+  const scrolled = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const toolbar = useRef<HTMLDivElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
+  /** Beside the page there is no room for the panel: it opens over it. */
+  const compact = !useMediaQuery('(min-width: 1024px)')
+  const [sheet, setSheet] = useState(false)
+  /** A version was chosen in the sheet, which made way for it. */
+  const toBanner = useRef(false)
+  const [removed, setRemoved] = useState({ name: '', count: 0 })
 
   const catalogue = useBlockCatalogue()
   const kinds = catalogue.data
@@ -160,26 +178,55 @@ export function PageEditor({
     [change],
   )
 
-  /** Which block's handle gets the focus; without an id, the button that adds one. */
-  const [toFocus, focusHandle] = useReducer(
-    (_: { id?: string } | undefined, id: string | undefined) => ({ id }),
+  /** What gets the focus next: what had it is gone. */
+  const [toFocus, focusOn] = useReducer(
+    (_: { find: () => Element | null } | undefined, find: () => Element | null) => ({ find }),
     undefined,
   )
   // A dialog gives the focus back when it closes, so this comes after that.
   useEffect(() => {
     if (!toFocus || adding) return
-    const handle = toFocus.id
-      ? scroller.current?.querySelector<HTMLElement>(`[data-handle="${toFocus.id}"]`)
-      : addButton.current
-    handle?.closest('[data-editor-block]')?.scrollIntoView?.({ block: 'nearest' })
-    handle?.focus({ preventScroll: true })
+    const target = toFocus.find() as HTMLElement | null
+    target?.closest('[data-editor-block]')?.scrollIntoView?.({ block: 'nearest' })
+    target?.focus({ preventScroll: true })
   }, [toFocus, adding])
+  /** A block's handle; without an id, the button that adds one. */
+  const focusHandle = useCallback(
+    (id: string | undefined) =>
+      focusOn(() =>
+        id ? (scroller.current?.querySelector(`[data-handle="${id}"]`) ?? null) : addButton.current,
+      ),
+    [],
+  )
+  const focusToolbar = (name: string) =>
+    focusOn(
+      () =>
+        toolbar.current?.querySelector(
+          // On a phone the history is in the menu.
+          name === 'save'
+            ? '[data-toolbar="save"]'
+            : `[data-toolbar="${name}"], [data-testid="editor-more"]`,
+        ) ?? null,
+    )
+
+  // The button that opened the editor is gone with the page it was on.
+  useEffect(() => {
+    if (focusLost()) addButton.current?.focus({ preventScroll: true })
+  }, [])
+  // An undo can take away what had the focus.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for every such change
+  useEffect(() => {
+    if (history.revision > 0 && focusLost()) focusHandle(selected)
+  }, [history.revision])
 
   const select = useCallback((id: string, open = false) => {
     setSelected(id)
     if (open) {
+      setSheet(true)
       requestAnimationFrame(() =>
-        panelRef.current?.querySelector<HTMLElement>('input, select, textarea, button')?.focus(),
+        panelRef.current
+          ?.querySelector<HTMLElement>('input, select, textarea, summary, button')
+          ?.focus(),
       )
     }
   }, [])
@@ -206,6 +253,7 @@ export function PageEditor({
       ...(variable && { variables: [...(current.variables ?? []), variable] }),
     }))
     setPanel(undefined)
+    setSheet(false)
     setSelected(id)
     focusHandle(id)
   }
@@ -214,7 +262,9 @@ export function PageEditor({
     const order = readingOrder(document.blocks)
     const at = order.findIndex((block) => block.id === id)
     const next = order[at + 1] ?? order[at - 1]
+    setRemoved(({ count }) => ({ name: nameOf(id), count: count + 1 }))
     setBlocks(document.blocks.filter((block) => block.id !== id))
+    setSheet(false)
     setSelected(undefined)
     focusHandle(next?.id)
   }
@@ -222,6 +272,7 @@ export function PageEditor({
   const copy = (id: string) => {
     const copyId = freeId(document.blocks)
     setBlocks(duplicate(document.blocks, id, copyId))
+    setSheet(false)
     setSelected(copyId)
     focusHandle(copyId)
   }
@@ -276,6 +327,7 @@ export function PageEditor({
     } else {
       setSelected(undefined)
       setPanel('settings')
+      setSheet(true)
     }
   }
 
@@ -313,6 +365,7 @@ export function PageEditor({
     if (!draft.name.trim()) {
       setSelected(undefined)
       setPanel('settings')
+      setSheet(true)
       setError(text.editorNeedsName)
       return
     }
@@ -356,6 +409,7 @@ export function PageEditor({
       dispatch({ type: 'replace', to: draftOf(next) })
       stored(next, draftOf(next))
       setVersion(undefined)
+      focusToolbar('history')
       notify(fill(text.editorRestored, { version: wanted }))
     } catch (problem) {
       setError(describeError(problem))
@@ -392,7 +446,9 @@ export function PageEditor({
       // Text being typed has an undo of its own.
       const target = event.target as HTMLElement | null
       const typing =
-        target?.closest?.('textarea, [contenteditable="true"], dialog') ||
+        target?.closest?.('textarea, [contenteditable="true"]') ||
+        // The panel is a dialog on a small screen; undo works there too.
+        (target?.closest?.('dialog') && !panelRef.current?.contains(target)) ||
         (target instanceof HTMLInputElement &&
           !['checkbox', 'radio', 'button'].includes(target.type))
       if (typing) return
@@ -449,264 +505,410 @@ export function PageEditor({
     [page.baseId, tables, members, variables, document.blocks, change],
   )
 
-  const inOrder = readingOrder(document.blocks)
-  const names = blockNames(inOrder, text)
-  const nameOf = (id: string) => names[inOrder.findIndex((block) => block.id === id)] ?? id
+  const names = namesById(document.blocks, text)
+  const nameOf = (id: string) => names.get(id) ?? id
   const block = document.blocks.find((candidate) => candidate.id === selected)
   const canvas = old ? readingOrder(old.document.blocks as PageBlock[]) : document.blocks
 
   const side = old ? 'history' : block ? 'block' : panel
+  const scrolls = useScrolls(scroller, scrolled)
   const closeSide = () => {
     const id = block?.id
     setSelected(undefined)
     setPanel(undefined)
     setVersion(undefined)
-    focusHandle(id)
+    if (id || !panel) focusHandle(id)
+    else focusToolbar(panel)
   }
+  /** The sheet closes; the block stays selected, and a shown version stays. */
+  const closeSheet = () => {
+    setSheet(false)
+    if (side === 'block') focusHandle(block?.id)
+    else setPanel(undefined)
+  }
+  const openPanel = (name: 'settings' | 'history') => {
+    setSelected(undefined)
+    if (!compact || name === 'settings') setVersion(undefined)
+    setPanel(!compact && panel === name && !block ? undefined : name)
+    setSheet(true)
+  }
+  const showVersion = (wanted: number | undefined) => {
+    setVersion(wanted)
+    if (compact && wanted !== undefined) {
+      setSheet(false)
+      toBanner.current = true
+    }
+  }
+  // The banner of the version is there once the version is read.
+  const shownOld = old?.version
+  useEffect(() => {
+    if (shownOld === undefined || !toBanner.current) return
+    toBanner.current = false
+    window.document.querySelector<HTMLElement>('[data-version-banner] button')?.focus()
+  }, [shownOld])
+  const undo = () => dispatch({ type: 'undo' })
+  const redo = () => dispatch({ type: 'redo' })
+  const noUndo = history.past.length === 0 || Boolean(old)
+  const noRedo = history.future.length === 0 || Boolean(old)
+
+  const title =
+    side === 'block' && block
+      ? blockName(text, block.type)
+      : side === 'history'
+        ? text.editorHistory
+        : text.editorSettings
+
+  const content =
+    side === 'block' && block ? (
+      <div className="space-y-5">
+        <BlockForm
+          key={`${block.id}:${history.revision}`}
+          block={block}
+          schema={schemas.get(block.type)}
+          revision={history.revision}
+          problems={problems.filter((problem) => problem.blockId === block.id)}
+          onProps={(props, key) => setBlock(block.id, props, key)}
+          onPlace={(rect) => setBlocks(place(document.blocks, block.id, rect), `place:${block.id}`)}
+        />
+        <BlockActions onDuplicate={() => copy(block.id)} onRemove={() => remove(block.id)} />
+      </div>
+    ) : side === 'settings' ? (
+      <PageSettings
+        page={page}
+        draft={draft}
+        problems={problems.filter((problem) => !problem.blockId)}
+        revision={history.revision}
+        usedBy={(name) => usersOf(document.blocks, schemas, name).map((user) => nameOf(user.id))}
+        onName={(name) =>
+          dispatch({ type: 'change', key: 'name', to: (now) => ({ ...now, name }) })
+        }
+        onIcon={(icon) =>
+          dispatch({ type: 'change', key: 'icon', to: (now) => ({ ...now, icon }) })
+        }
+        onVariables={(next, key) => change((current) => ({ ...current, variables: next }), key)}
+        onRename={(from, to) =>
+          change((current) => ({
+            ...current,
+            variables: (current.variables ?? []).map((variable) =>
+              variable.name === from ? { ...variable, name: to } : variable,
+            ),
+            blocks: renameVariable(current.blocks, schemas, from, to),
+          }))
+        }
+      />
+    ) : side === 'history' ? (
+      <Versions
+        pageId={page.id}
+        current={saved.page.version}
+        shown={version}
+        onShow={showVersion}
+      />
+    ) : (
+      <p className="text-sm text-[var(--db-text-muted)]">{text.editorNothingSelected}</p>
+    )
+
+  const banners = (
+    <>
+      {error ? (
+        <Banner tone="danger">
+          <p>{error}</p>
+        </Banner>
+      ) : null}
+      {general.length > 0 && !old ? (
+        <Banner tone="danger">
+          {general.map((problem) => (
+            <p key={`${problem.code}:${problem.message}`}>{problem.message}</p>
+          ))}
+        </Banner>
+      ) : null}
+      {newer && dirty ? (
+        <Conflict
+          mine={saved.page}
+          theirs={newer}
+          onTheirs={() => {
+            takeTheirs(newer)
+            focusHandle(undefined)
+          }}
+          onMine={() => {
+            setSaved({ page: newer, draft: draftOf(newer) })
+            focusToolbar('save')
+          }}
+        />
+      ) : null}
+      {old ? (
+        <Banner tone="info">
+          <p>
+            <strong>{fill(text.editorVersion, { version: old.version })}</strong>{' '}
+            {versionLine(old, text, locale)}
+          </p>
+          <div data-version-banner className="mt-2 flex flex-wrap gap-2">
+            {old.version === saved.page.version ? null : (
+              <SoftButton off={saving} onClick={() => void restore(old.version)}>
+                {text.editorRestore}
+              </SoftButton>
+            )}
+            <Button
+              variant="quiet"
+              onClick={() => {
+                setVersion(undefined)
+                focusToolbar('history')
+              }}
+            >
+              {text.editorBackToDraft}
+            </Button>
+          </div>
+        </Banner>
+      ) : null}
+    </>
+  )
 
   return (
     <EditorKitContext.Provider value={kit}>
       <div className="flex min-h-0 flex-1 flex-col">
         <div
+          ref={toolbar}
           role="toolbar"
           aria-label={text.editorToolbar}
-          className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--db-border)] bg-[var(--db-surface)] px-3 py-2"
+          className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--db-border)] bg-[var(--db-surface)] px-3 py-2 max-sm:px-2 max-sm:py-1.5"
         >
-          <Button ref={addButton} disabled={!kinds || Boolean(old)} onClick={() => setAdding(true)}>
+          <SoftButton
+            ref={addButton}
+            off={!kinds || Boolean(old)}
+            title={text.editorAddBlock}
+            className="max-sm:!size-11 max-sm:justify-center max-sm:!px-0"
+            onClick={() => setAdding(true)}
+          >
             <Plus size={15} aria-hidden="true" />
-            {text.editorAddBlock}
-          </Button>
-          <IconAction
-            Icon={Undo}
-            label={text.editorUndo}
-            shortcut="Control+Z"
-            disabled={history.past.length === 0 || Boolean(old)}
-            onClick={() => dispatch({ type: 'undo' })}
-          />
-          <IconAction
-            Icon={Redo}
-            label={text.editorRedo}
-            shortcut="Control+Shift+Z"
-            disabled={history.future.length === 0 || Boolean(old)}
-            onClick={() => dispatch({ type: 'redo' })}
-          />
-          <IconAction
-            Icon={Settings}
-            label={text.editorSettings}
-            pressed={side === 'settings'}
-            onClick={() => {
-              setSelected(undefined)
-              setVersion(undefined)
-              setPanel(panel === 'settings' && !block ? undefined : 'settings')
-            }}
-          />
-          <IconAction
-            Icon={HistoryIcon}
-            label={text.editorHistory}
-            pressed={side === 'history'}
-            onClick={() => {
-              setSelected(undefined)
-              setVersion(undefined)
-              setPanel(panel === 'history' && !block ? undefined : 'history')
-            }}
-          />
-          <Button variant="quiet" aria-label={text.editorAsk} onClick={() => setAsking(true)}>
-            <Sparkles size={15} aria-hidden="true" />
-            <span className="max-lg:hidden">{text.editorAsk}</span>
-          </Button>
+            <span className="max-sm:sr-only">{text.editorAddBlock}</span>
+          </SoftButton>
+          {stacked ? (
+            <MenuButton
+              label={text.editorMore}
+              align="start"
+              triggerProps={{
+                'aria-label': text.editorMore,
+                title: text.editorMore,
+                'data-testid': 'editor-more',
+                className: `inline-flex size-11 items-center justify-center rounded-md text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] ${focusRing}`,
+              }}
+              trigger={<MoreHorizontal size={18} aria-hidden="true" />}
+              panelClassName="z-50 max-h-[40dvh] min-w-52 overflow-y-auto rounded-lg border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-1 shadow-lg"
+            >
+              {(close) => {
+                const entry = (
+                  Icon: LucideIcon,
+                  label: string,
+                  run: () => void,
+                  disabled = false,
+                ) => (
+                  <MenuEntry
+                    disabled={disabled}
+                    className={`flex min-h-11 w-full items-center gap-2 rounded px-2 text-left text-sm hover:bg-[var(--db-surface-hover)] disabled:opacity-50 ${focusRing}`}
+                    onClick={() => {
+                      close()
+                      run()
+                    }}
+                  >
+                    <Icon size={16} aria-hidden="true" />
+                    {label}
+                  </MenuEntry>
+                )
+                return (
+                  <>
+                    {entry(Undo, text.editorUndo, undo, noUndo)}
+                    {entry(Redo, text.editorRedo, redo, noRedo)}
+                    {entry(Settings, text.editorSettings, () => openPanel('settings'))}
+                    {entry(HistoryIcon, text.editorHistory, () => openPanel('history'))}
+                    {entry(Sparkles, text.editorAsk, () => setAsking(true))}
+                  </>
+                )
+              }}
+            </MenuButton>
+          ) : (
+            <>
+              <IconAction
+                Icon={Undo}
+                label={text.editorUndo}
+                shortcut="Control+Z"
+                off={noUndo}
+                onClick={undo}
+              />
+              <IconAction
+                Icon={Redo}
+                label={text.editorRedo}
+                shortcut="Control+Shift+Z"
+                off={noRedo}
+                onClick={redo}
+              />
+              <IconAction
+                Icon={Settings}
+                label={text.editorSettings}
+                name="settings"
+                pressed={compact ? undefined : side === 'settings'}
+                onClick={() => openPanel('settings')}
+              />
+              <IconAction
+                Icon={HistoryIcon}
+                label={text.editorHistory}
+                name="history"
+                pressed={compact ? undefined : side === 'history'}
+                onClick={() => openPanel('history')}
+              />
+              <Button variant="quiet" aria-label={text.editorAsk} onClick={() => setAsking(true)}>
+                <Sparkles size={15} aria-hidden="true" />
+                <span className="max-lg:hidden">{text.editorAsk}</span>
+              </Button>
+            </>
+          )}
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
             {problems.length > 0 && !old ? (
               <Button variant="quiet" className="!text-[var(--db-danger)]" onClick={showProblem}>
                 <TriangleAlert size={14} aria-hidden="true" />
-                {fill(plural(locale, problems.length, text.editorProblems), {
-                  count: problems.length,
-                })}
+                <span aria-hidden="true" className="sm:hidden">
+                  {problems.length}
+                </span>
+                <span className="max-sm:sr-only">
+                  {fill(plural(locale, problems.length, text.editorProblems), {
+                    count: problems.length,
+                  })}
+                </span>
               </Button>
             ) : null}
-            <span role="status" className="text-xs text-[var(--db-text-muted)]">
+            <span role="status" className="text-xs text-[var(--db-text-muted)] max-lg:sr-only">
               {saving ? text.editorSaving : dirty ? text.editorUnsaved : ''}
             </span>
-            <Button variant="quiet" onClick={onClose}>
-              {text.editorDone}
-            </Button>
             <Button
-              disabled={!dirty || saving || Boolean(newer) || Boolean(old)}
+              variant="quiet"
+              title={text.editorDone}
+              className="max-sm:!size-11 max-sm:justify-center max-sm:!px-0"
+              onClick={onClose}
+            >
+              <X size={15} aria-hidden="true" className="sm:hidden" />
+              <span className="max-sm:sr-only">{text.editorDone}</span>
+            </Button>
+            <SoftButton
+              data-toolbar="save"
+              off={!dirty || saving || Boolean(newer) || Boolean(old)}
               aria-keyshortcuts="Control+S"
+              className="max-sm:!min-h-11"
               onClick={() => void save()}
             >
               {t.save}
-            </Button>
+            </SoftButton>
           </div>
         </div>
-        {error ? (
-          <Banner tone="danger">
-            <p>{error}</p>
-          </Banner>
-        ) : null}
-        {general.length > 0 && !old ? (
-          <Banner tone="danger">
-            {general.map((problem) => (
-              <p key={`${problem.code}:${problem.message}`}>{problem.message}</p>
-            ))}
-          </Banner>
-        ) : null}
-        {newer && dirty ? (
-          <Conflict
-            mine={saved.page}
-            theirs={newer}
-            onTheirs={() => takeTheirs(newer)}
-            onMine={() => setSaved({ page: newer, draft: draftOf(newer) })}
-          />
-        ) : null}
-        {old ? (
-          <Banner tone="info">
-            <p>
-              <strong>{fill(text.editorVersion, { version: old.version })}</strong>{' '}
-              {versionLine(old, text, locale)}
-            </p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {old.version === saved.page.version ? null : (
-                <Button disabled={saving} onClick={() => void restore(old.version)}>
-                  {text.editorRestore}
-                </Button>
-              )}
-              <Button variant="quiet" onClick={() => setVersion(undefined)}>
-                {text.editorBackToDraft}
-              </Button>
+        <p role="status" className="sr-only">
+          {removed.count > 0
+            ? `${fill(text.editorRemoved, { name: removed.name })}${removed.count % 2 ? '' : '\u00a0'}`
+            : ''}
+        </p>
+        {/* Never more than a part of the height, so that the page stays in sight. */}
+        <div className="max-h-[75%] shrink-0 overflow-y-auto">{banners}</div>
+        <div className="flex min-h-0 flex-1">
+          {/* An old version or an empty page has nothing to tab to, so the area itself is. */}
+          <section
+            ref={scroller}
+            aria-label={text.editorCanvas}
+            tabIndex={scrolls && (old || canvas.length === 0) ? 0 : undefined}
+            className={`min-h-0 min-w-0 flex-1 overflow-auto ${focusRing} focus-visible:!-outline-offset-2`}
+          >
+            <div ref={scrolled}>
+              <div className="mx-auto w-full max-w-6xl px-3 py-4 md:px-6 md:py-6">
+                <h1 className="mb-4 flex items-center gap-2 break-words text-xl font-semibold">
+                  {(old ?? draft).icon ? (
+                    <span aria-hidden="true">{(old ?? draft).icon}</span>
+                  ) : null}
+                  <span className="min-w-0">{(old ?? draft).name}</span>
+                </h1>
+                {catalogue.isError ? (
+                  <div role="alert" className="space-y-2 text-sm">
+                    <p>{describeError(catalogue.error)}</p>
+                    <Button variant="quiet" onClick={() => void catalogue.refetch()}>
+                      {text.pageBlockRetry}
+                    </Button>
+                  </div>
+                ) : canvas.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-[var(--db-control-border)] p-8 text-center text-sm">
+                    <p className="font-medium">{text.pageEmpty}</p>
+                    {old ? null : (
+                      <p className="mt-1 text-[var(--db-text-muted)]">{text.editorEmptyHelp}</p>
+                    )}
+                  </div>
+                ) : (
+                  <BlockPageContext.Provider value={visit.context}>
+                    <Canvas
+                      blocks={canvas}
+                      settled={old ? canvas : settled.blocks}
+                      selected={old ? undefined : block?.id}
+                      problems={problems}
+                      resultOf={data.resultOf}
+                      failed={data.failed}
+                      variables={visit.variables}
+                      setVariable={visit.setVariable}
+                      refresh={data.refresh}
+                      scroller={scroller}
+                      stacked={stacked}
+                      readOnly={Boolean(old)}
+                      onSelect={select}
+                      onOpen={compact ? (id) => select(id, true) : undefined}
+                      onBlocks={setBlocks}
+                      onDuplicate={copy}
+                      onRemove={remove}
+                    />
+                  </BlockPageContext.Provider>
+                )}
+              </div>
             </div>
-          </Banner>
-        ) : null}
-        <div className="flex min-h-0 flex-1 max-lg:flex-col">
-          <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-auto">
-            <div className="mx-auto w-full max-w-6xl px-3 py-4 md:px-6 md:py-6">
-              <h1 className="mb-4 flex items-center gap-2 break-words text-xl font-semibold">
-                {(old ?? draft).icon ? <span aria-hidden="true">{(old ?? draft).icon}</span> : null}
-                <span className="min-w-0">{(old ?? draft).name}</span>
-              </h1>
-              {catalogue.isError ? (
-                <div role="alert" className="space-y-2 text-sm">
-                  <p>{describeError(catalogue.error)}</p>
-                  <Button variant="quiet" onClick={() => void catalogue.refetch()}>
-                    {text.pageBlockRetry}
+          </section>
+          {compact ? null : (
+            <aside
+              aria-label={text.editorPanel}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && side && !event.defaultPrevented) closeSide()
+              }}
+              className="w-88 shrink-0 overflow-auto border-l border-[var(--db-border)] bg-[var(--db-surface)] p-4"
+            >
+              {side ? (
+                <div className="mb-4 flex items-start justify-between gap-2">
+                  <h2 className="min-w-0 text-sm font-semibold">
+                    {title}
+                    {side === 'block' && block ? (
+                      <span className="ml-1.5 text-xs font-normal text-[var(--db-text-muted)]">
+                        {block.id}
+                      </span>
+                    ) : null}
+                  </h2>
+                  <Button variant="icon" aria-label={text.editorClosePanel} onClick={closeSide}>
+                    <X size={15} aria-hidden="true" />
                   </Button>
                 </div>
-              ) : canvas.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-[var(--db-control-border)] p-8 text-center text-sm">
-                  <p className="font-medium">{text.pageEmpty}</p>
-                  {old ? null : (
-                    <p className="mt-1 text-[var(--db-text-muted)]">{text.editorEmptyHelp}</p>
-                  )}
-                </div>
-              ) : (
-                <BlockPageContext.Provider value={visit.context}>
-                  <Canvas
-                    blocks={canvas}
-                    settled={old ? canvas : settled.blocks}
-                    selected={old ? undefined : block?.id}
-                    problems={problems}
-                    resultOf={data.resultOf}
-                    failed={data.failed}
-                    variables={visit.variables}
-                    setVariable={visit.setVariable}
-                    refresh={data.refresh}
-                    scroller={scroller}
-                    stacked={stacked}
-                    readOnly={Boolean(old)}
-                    onSelect={select}
-                    onBlocks={setBlocks}
-                    onDuplicate={copy}
-                    onRemove={remove}
-                  />
-                </BlockPageContext.Provider>
-              )}
-            </div>
-          </div>
-          <aside
-            ref={panelRef}
-            aria-label={text.editorPanel}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && side && !event.defaultPrevented) closeSide()
-            }}
-            className={`shrink-0 overflow-auto border-[var(--db-border)] bg-[var(--db-surface)] p-4 max-lg:h-[45%] max-lg:border-t lg:w-88 lg:border-l ${side ? '' : 'max-lg:hidden'}`}
-          >
-            {side ? (
-              <div className="mb-4 flex items-start justify-between gap-2">
-                <h2 className="min-w-0 text-sm font-semibold">
-                  {side === 'block' && block
-                    ? blockName(text, block.type)
-                    : side === 'history'
-                      ? text.editorHistory
-                      : text.editorSettings}
-                  {side === 'block' && block ? (
-                    <span className="ml-1.5 text-xs font-normal text-[var(--db-text-muted)]">
-                      {block.id}
-                    </span>
-                  ) : null}
-                </h2>
-                <Button variant="icon" aria-label={text.editorClosePanel} onClick={closeSide}>
-                  <X size={15} aria-hidden="true" />
-                </Button>
-              </div>
-            ) : null}
-            {side === 'block' && block ? (
-              <div className="space-y-5">
-                <BlockForm
-                  key={`${block.id}:${history.revision}`}
-                  block={block}
-                  schema={schemas.get(block.type)}
-                  revision={history.revision}
-                  problems={problems.filter((problem) => problem.blockId === block.id)}
-                  onProps={(props, key) => setBlock(block.id, props, key)}
-                  onPlace={(rect) =>
-                    setBlocks(place(document.blocks, block.id, rect), `place:${block.id}`)
-                  }
-                />
-                <BlockActions
-                  onDuplicate={() => copy(block.id)}
-                  onRemove={() => remove(block.id)}
-                />
-              </div>
-            ) : side === 'settings' ? (
-              <PageSettings
-                page={page}
-                draft={draft}
-                problems={problems.filter((problem) => !problem.blockId)}
-                revision={history.revision}
-                usedBy={(name) =>
-                  usersOf(document.blocks, schemas, name).map((user) => nameOf(user.id))
-                }
-                onName={(name) =>
-                  dispatch({ type: 'change', key: 'name', to: (now) => ({ ...now, name }) })
-                }
-                onIcon={(icon) =>
-                  dispatch({ type: 'change', key: 'icon', to: (now) => ({ ...now, icon }) })
-                }
-                onVariables={(next, key) =>
-                  change((current) => ({ ...current, variables: next }), key)
-                }
-                onRename={(from, to) =>
-                  change((current) => ({
-                    ...current,
-                    variables: (current.variables ?? []).map((variable) =>
-                      variable.name === from ? { ...variable, name: to } : variable,
-                    ),
-                    blocks: renameVariable(current.blocks, schemas, from, to),
-                  }))
-                }
-              />
-            ) : side === 'history' ? (
-              <Versions
-                pageId={page.id}
-                current={saved.page.version}
-                shown={version}
-                onShow={setVersion}
-              />
-            ) : (
-              <p className="text-sm text-[var(--db-text-muted)]">{text.editorNothingSelected}</p>
-            )}
-          </aside>
+              ) : null}
+              <div ref={panelRef}>{content}</div>
+            </aside>
+          )}
         </div>
       </div>
+      {compact ? (
+        <Modal
+          open={sheet && Boolean(side)}
+          // It also says so after it was closed from here.
+          onClose={() => sheet && closeSheet()}
+          title={side === 'block' && block ? nameOf(block.id) : title}
+          closeLabel={text.editorClosePanel}
+          placement="right"
+        >
+          {sheet && side ? (
+            <div ref={panelRef}>
+              {error ? (
+                <p role="alert" className="mb-3 text-sm text-[var(--db-danger)]">
+                  {error}
+                </p>
+              ) : null}
+              {content}
+            </div>
+          ) : null}
+        </Modal>
+      ) : null}
       <AddBlockDialog
         open={adding}
         catalogue={kinds ?? []}
@@ -727,31 +929,35 @@ export function PageEditor({
 function IconAction({
   Icon,
   label,
+  name,
   shortcut,
   pressed,
-  disabled,
+  off,
   onClick,
 }: {
   Icon: LucideIcon
   label: string
+  /** By which the focus comes back to it. */
+  name?: string
   shortcut?: string
   pressed?: boolean
-  disabled?: boolean
+  off?: boolean
   onClick: () => void
 }) {
   return (
-    <Button
+    <SoftButton
       variant="icon"
+      data-toolbar={name}
       aria-label={label}
       title={label}
       aria-keyshortcuts={shortcut}
       aria-pressed={pressed}
-      disabled={disabled}
+      off={off}
       className="!size-8 aria-pressed:bg-[var(--db-accent-soft)] max-md:!size-11"
       onClick={onClick}
     >
       <Icon size={16} aria-hidden="true" />
-    </Button>
+    </SoftButton>
   )
 }
 
@@ -818,8 +1024,8 @@ export function changesOf(
 ): string[] {
   const named = (page: Page) => {
     const blocks = readingOrder(page.document.blocks)
-    const names = blockNames(blocks, text)
-    return new Map(blocks.map((block, index) => [block.id, { block, name: names[index] ?? '' }]))
+    const names = namesById(blocks, text)
+    return new Map(blocks.map((block) => [block.id, { block, name: names.get(block.id) ?? '' }]))
   }
   const old = named(before)
   const now = named(after)

@@ -582,6 +582,7 @@ function ListProperty({
       {byField ? (
         free.length > 0 ? (
           <Select
+            data-list-add
             aria-label={`${label}: ${text.editorAddField}`}
             value=""
             onChange={(event) => event.target.value && add({ fieldId: event.target.value })}
@@ -595,7 +596,11 @@ function ListProperty({
           </Select>
         ) : null
       ) : (
-        <Button variant="quiet" onClick={() => add(emptyItem(items, hint, tables[0]?.id, text))}>
+        <Button
+          data-list-add
+          variant="quiet"
+          onClick={() => add(emptyItem(items, hint, tables[0]?.id, text))}
+        >
           <Plus size={14} aria-hidden="true" />
           {text.editorAddItem}
         </Button>
@@ -697,7 +702,7 @@ function SortInput({
   const text = usePageText()
   const left = fields.filter((field) => !value.some((item) => item.fieldId === field.id))
   return (
-    <div className="space-y-1.5">
+    <div data-focus-scope className="space-y-1.5">
       {value.map((item, index) => {
         const name = fields.find((field) => field.id === item.fieldId)?.name ?? text.editorGone
         return (
@@ -730,6 +735,7 @@ function SortInput({
       })}
       {left.length > 0 ? (
         <Select
+          data-list-add
           aria-label={`${label}: ${text.editorAddField}`}
           value=""
           onChange={(event) =>
