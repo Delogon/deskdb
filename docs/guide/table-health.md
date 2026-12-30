@@ -37,6 +37,7 @@ Other parts of DeskDB add findings of their own. Each has a page that explains i
 | **Partitions and the lock budget** (`partitions.lock_budget`) | A backup would lock more relations than PostgreSQL has room for. | [Operations](../OPERATIONS.md#the-lock-budget) |
 | **Vectors behind, paused, or searched without an index** (`embedding.behind`, `embedding.paused`, `embedding.index`) | On a field that is searchable by meaning. | [Search by meaning](search-by-meaning.md) |
 | **A link that could be a hierarchy**, **A text that could be searched by meaning**, **A field that may hold personal data** (`links.hierarchy_candidate`, `embedding.candidate`, `personal.candidate`) | Advice from looking at the shape of a table. | [Data shape suggestions](data-shape-suggestions.md) |
+| **A text field that could have another type** (`field.type_candidate`) | Every value of a text field fits a checkbox, date, number, e-mail, URL, phone or select. Choose the suggestion in the field’s menu to preview the change. | [Suggested types](../TABLES.md#suggested-types) |
 
 Each finding names the fields it is about. A field you cannot see (hidden by a rule, or personal data you may not see) leaves the finding out for you entirely: you get neither its name nor its numbers.
 

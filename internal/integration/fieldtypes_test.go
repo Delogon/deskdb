@@ -106,6 +106,11 @@ func TestFieldTypeSuggestionsAreOfferedAndAccepted(t *testing.T) {
 	addRecordsWith(admin, table.ID, []api.RecordInput{{Values: map[string]any{day.ID.String(): "next week"}}})
 	for id, typ := range want {
 		p, got := acceptFieldType(admin, found[id])
+		for _, sample := range p.Samples {
+			if (typ == "singleSelect" || typ == "multiSelect") && (sample.After == nil || *sample.After == "") {
+				t.Fatalf("%s: the preview shows no option name: %+v", typ, sample)
+			}
+		}
 		lost := int64(0)
 		if id == day.ID {
 			lost = 1
@@ -165,9 +170,10 @@ func TestFieldTypeConversionInTheBackground(t *testing.T) {
 			state.ID.String(): []string{"a", "b"}[i%2],
 			day.ID.String():   fmt.Sprintf("%02d.03.2026", i%28+1),
 		}
-		if i%3 == 0 {
+		switch i % 3 {
+		case 0:
 			values[active.ID.String()] = "ja"
-		} else if i%3 == 1 {
+		case 1:
 			values[active.ID.String()] = "nein"
 		}
 		inputs = append(inputs, api.RecordInput{Values: values})

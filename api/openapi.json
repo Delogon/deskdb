@@ -9740,7 +9740,9 @@
       "PreviewFieldConversionInputBody": {
         "additionalProperties": false,
         "properties": {
-          "options": {},
+          "options": {
+            "description": "The options of the new type. A select without options takes the field's values. From text, readAs {dateOrder: dmy|mdy, decimalSeparator} reads numbers and dates as the import does."
+          },
           "type": {
             "minLength": 1,
             "type": "string"

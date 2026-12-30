@@ -366,7 +366,7 @@ type previewFieldConversionInput struct {
 	FieldID uuid.UUID `path:"fieldId"`
 	Body    struct {
 		Type    string `json:"type" minLength:"1"`
-		Options any    `json:"options,omitempty"`
+		Options any    `json:"options,omitempty" doc:"The options of the new type. A select without options takes the field's values. From text, readAs {dateOrder: dmy|mdy, decimalSeparator} reads numbers and dates as the import does."`
 	}
 }
 

@@ -1,6 +1,7 @@
 import { type GridColumn, type GridUser, getSelectOptions, type SelectOption } from '@deskdb/grid'
 import { useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
+import type { FieldConversionSpec } from '../../components/FieldConversion'
 import { FieldHeaderMenu, type FieldHeaderMenuField } from '../../components/FieldHeaderMenu'
 import type { FieldModalSubmit } from '../../components/FieldModal'
 import { FieldTrashDialog } from '../../components/FieldTrashDialog'
@@ -28,6 +29,8 @@ import type { ViewConfig } from '../../lib/viewConfig'
 const FieldModal = lazy(() =>
   import('../../components/FieldModal').then((module) => ({ default: module.FieldModal })),
 )
+
+const FieldTypeHint = lazy(() => import('../../components/FieldTypeHint'))
 
 /**
  * Everything the page does to the table's fields: the header menu, the add
@@ -72,9 +75,9 @@ export function useFieldEditing({
   const mergeSelectOptions = useMergeSelectOptions(owner)
   const fieldConversion = useFieldConversion(owner)
 
-  const [modal, setModal] = useState<{ mode: 'create' } | { mode: 'edit'; field: Field } | null>(
-    null,
-  )
+  const [modal, setModal] = useState<
+    { mode: 'create' } | { mode: 'edit'; field: Field; suggested?: FieldConversionSpec } | null
+  >(null)
   const [headerMenu, setHeaderMenu] = useState<{
     field: FieldHeaderMenuField
     anchorRect: DOMRect
@@ -237,6 +240,21 @@ export function useFieldEditing({
         field={headerMenu?.field ?? null}
         anchorRect={headerMenu?.anchorRect ?? null}
         onClose={() => setHeaderMenu(null)}
+        hint={
+          canEditSchema && tableId && /^(text|longText)$/.test(headerMenu?.field.type ?? '') ? (
+            <Suspense fallback={null}>
+              <FieldTypeHint
+                tableId={tableId}
+                fieldId={headerMenu?.field.id ?? ''}
+                onReview={(suggested) => {
+                  const field = fields?.find((f) => f.id === headerMenu?.field.id)
+                  setHeaderMenu(null)
+                  if (field) setModal({ mode: 'edit', field, suggested })
+                }}
+              />
+            </Suspense>
+          ) : null
+        }
         onEdit={
           canEditSchema
             ? (menuField) => {
@@ -292,6 +310,7 @@ export function useFieldEditing({
           open={modal !== null}
           mode={modal?.mode ?? 'create'}
           initialField={initialField}
+          suggested={modal?.mode === 'edit' ? modal.suggested : undefined}
           linkFields={lookupLinks}
           loadTargetFields={loadLookupFields}
           onMerge={editingField && canManageOptions ? mergeOptions : undefined}

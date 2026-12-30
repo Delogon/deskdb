@@ -1,6 +1,7 @@
 import { CircleAlert, CircleCheck, Info } from 'lucide-react'
 import type { FindingView, HeavyStatus } from '../lib/api/tableHealth'
 import { fill, useI18n } from '../lib/i18n'
+import { describeSuggestion } from './tableHealthSuggestions'
 import { describeFinding, jobKindLabel } from './tableHealthText'
 
 const smallButton =
@@ -28,7 +29,8 @@ export function FindingItem({
   onDismiss?: (f: FindingView) => void
 }) {
   const { t, locale } = useI18n()
-  const text = describeFinding(finding, t, locale)
+  // Suggestions have their words in a catalogue that only this list loads.
+  const text = describeSuggestion(finding, t, locale) ?? describeFinding(finding, t, locale)
   const Icon = severityIcon[finding.severity]
   const severity = {
     info: t.healthSeverityInfo,

@@ -101,6 +101,12 @@ func (s *Service) newConversion(field Field, target fieldtypes.ID, options json.
 		if plan.choices, err = fieldtypes.SelectOptionsOf(validated); err != nil {
 			return conversion{}, fmt.Errorf("tables: read options for conversion: %w", err)
 		}
+		if fromText(field.Type) { // the preview shows the options' names
+			plan.names = make(map[string]string, len(plan.choices))
+			for _, option := range plan.choices {
+				plan.names[option.ID] = option.Name
+			}
+		}
 	}
 	return plan, nil
 }
