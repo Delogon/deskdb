@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
@@ -39,12 +40,33 @@ type FormBlockField struct {
 	Default  any       `json:"default,omitempty" of:"fieldId" desc:"What the field starts with: a fixed value as the records API takes it (a select field takes option ids), or {\"var\": name}, such as a record variable for a link to it. A link takes only a variable."`
 }
 
+// FormData is the answer of a form block.
+type FormData struct {
+	// Defaults counts the fields of the stored form that start with a value. A
+	// narrowed reader gets the form without the fields they do not see, and
+	// must not send it without those values.
+	Defaults int `json:"defaults"`
+}
+
+func formData(ctx context.Context, r pages.DataRequest, p FormProps) (any, error) {
+	if _, err := r.Table(ctx, p.TableID); err != nil {
+		return nil, err
+	}
+	var out FormData
+	for _, field := range p.Fields {
+		if field.Default != nil {
+			out.Defaults++
+		}
+	}
+	return out, nil
+}
+
 func init() {
 	pages.Define(pages.Def[FormProps]{
 		Name: "form", Summary: "A form that adds a record to a table, with chosen fields and default values.",
 		Example: FormProps{TableID: exampleID(1), Fields: []FormBlockField{{FieldID: exampleID(3), Required: true}},
 			SubmitLabel: "Add", After: formAfterMessage},
-		Validate: validateForm, Values: formValues,
+		Validate: validateForm, Values: formValues, Data: formData,
 	})
 }
 

@@ -115,6 +115,34 @@ describe('form block', () => {
   })
 })
 
+describe('a form with a value of its own that the viewer lost', () => {
+  // The server counts two such fields in the stored form; the viewer's form has one.
+  const narrowed = {
+    tableId: 'log',
+    fields: [{ fieldId: 'entry' }, { fieldId: 'task', default: { var: 'task' } }],
+  }
+  const block = (defaults: number) => (
+    <FormBlock
+      {...common}
+      result={{ ok: true, defaults }}
+      props={narrowed}
+      variables={{ task: 'r1' }}
+      setVariable={() => {}}
+    />
+  )
+
+  it('cannot be sent, and says so', async () => {
+    show(() => block(2))
+    expect(await screen.findByText(/You cannot use this form/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Add record' })).toBeNull()
+  })
+
+  it('works when every such field is there', async () => {
+    show(() => block(1))
+    expect(await screen.findByRole('button', { name: 'Add record' })).toBeTruthy()
+  })
+})
+
 describe('filter block', () => {
   it('offers Any, Me and the members', () => {
     const set = show((setVariable) => (

@@ -80,6 +80,8 @@ export const en = {
   pageFormSubmit: 'Add record',
   pageFormDone: 'Record added.',
   pageFormReadOnly: 'You cannot add records here.',
+  pageFormUnavailable:
+    'You cannot use this form: it fills in a value that you may not see or change.',
   pageFormRemove: 'Remove {name}',
 
   // M8-P09
@@ -90,6 +92,11 @@ export const en = {
   buttonBadValue: 'A value this button sets no longer fits its field.',
   buttonBadAutomation: 'The automation of this button is not set up for it.',
   buttonAutomationOff: 'The automation of this button is turned off.',
+  buttonIgnoredValue: 'The value of “{name}” cannot be used. Choose another one.',
+  buttonConfirmRecord: 'Record: {title}',
+  buttonConfirmValue: '{field}: {value}',
+  buttonConfirmEmpty: 'empty',
+  buttonConfirmFromAddress: 'The address of this page chose some of this, not you.',
   buttonSelectRecord: 'Select a record first.',
   buttonChooseValue: 'Choose a value for “{name}” first.',
   buttonWorking: 'Working…',

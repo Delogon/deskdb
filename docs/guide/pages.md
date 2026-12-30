@@ -77,6 +77,9 @@ can show more records. A number or a chart with such a filter is not shown to yo
 The page settings list the variables with the blocks that use them. A variable can start with a
 value.
 
+The address of a page can carry such a choice, so that you can link a page as you see it. Before a
+button changes something with a value that came from the address, it asks you and names the record.
+
 ## When somebody else saves
 
 If the page changes while you edit it, you see who saved and which blocks changed. You can use

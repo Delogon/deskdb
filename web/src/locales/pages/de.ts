@@ -78,6 +78,8 @@ export const de: PageMessages = {
   pageFormSubmit: 'Datensatz hinzufügen',
   pageFormDone: 'Datensatz hinzugefügt.',
   pageFormReadOnly: 'Sie können hier keine Datensätze anlegen.',
+  pageFormUnavailable:
+    'Sie können dieses Formular nicht verwenden: Es füllt einen Wert aus, den Sie nicht sehen oder ändern dürfen.',
   pageFormRemove: '{name} entfernen',
 
   // M8-P09
@@ -88,6 +90,12 @@ export const de: PageMessages = {
   buttonBadValue: 'Ein Wert, den diese Schaltfläche setzt, passt nicht mehr zu seinem Feld.',
   buttonBadAutomation: 'Die Automation dieser Schaltfläche ist nicht dafür eingerichtet.',
   buttonAutomationOff: 'Die Automation dieser Schaltfläche ist ausgeschaltet.',
+  buttonIgnoredValue:
+    'Der Wert von „{name}“ kann nicht verwendet werden. Wählen Sie einen anderen.',
+  buttonConfirmRecord: 'Datensatz: {title}',
+  buttonConfirmValue: '{field}: {value}',
+  buttonConfirmEmpty: 'leer',
+  buttonConfirmFromAddress: 'Die Adresse dieser Seite hat einen Teil davon vorgegeben, nicht Sie.',
   buttonSelectRecord: 'Wählen Sie zuerst einen Datensatz.',
   buttonChooseValue: 'Wählen Sie zuerst einen Wert für „{name}“.',
   buttonWorking: 'Wird ausgeführt …',

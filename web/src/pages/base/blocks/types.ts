@@ -10,8 +10,11 @@ export interface BlockComponentProps<T extends BlockType | string = string> {
   props: T extends BlockType ? BlockProps[T] : Record<string, unknown>
   result: BlockResult | undefined
   variables: VariableValues
-  /** Sets a declared variable; undefined unsets it. */
-  setVariable: (name: string, value: unknown) => void
+  /**
+   * Sets a declared variable; undefined unsets it. A value copied from one that
+   * the person did not pick (BlockPage.unpicked) does not count as picked.
+   */
+  setVariable: (name: string, value: unknown, copied?: boolean) => void
   /** Reads this block's data again. */
   refresh: () => void
   canEdit: boolean

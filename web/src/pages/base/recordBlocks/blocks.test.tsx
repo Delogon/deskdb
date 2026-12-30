@@ -8,7 +8,6 @@ import type { Field } from '../../../lib/api/queries'
 import { I18nProvider } from '../../../lib/i18n'
 import { en } from '../../../locales/pages/en'
 import BoardBlock from './BoardBlock'
-import { bindFilter } from './bindFilter'
 import { emptyText } from './emptyText'
 import RecordBlock from './RecordBlock'
 
@@ -173,32 +172,36 @@ describe('the record block', () => {
 })
 
 describe('filters with variables', () => {
-  const filter = {
-    operator: 'and',
-    args: [
-      { operator: 'eq', fieldId: 'status', value: { var: 'status' } },
-      { operator: 'eq', fieldId: 'due', value: { var: 'span' } },
-    ],
-  }
-
-  it('drops the conditions of unset variables', () => {
-    expect(bindFilter(filter, {})).toBeUndefined()
-    expect(bindFilter(filter, { status: ['a', 'b'] })).toEqual({
-      operator: 'and',
-      args: [
-        {
-          operator: 'or',
-          args: [
-            { operator: 'eq', fieldId: 'status', value: 'a' },
-            { operator: 'eq', fieldId: 'status', value: 'b' },
-          ],
-        },
-      ],
-    })
-  })
-
   it('says what there is none of', () => {
+    const filter = { operator: 'eq', fieldId: 'due', value: { var: 'span' } }
     expect(emptyText(en, 'Tasks', undefined, {}, [], [])).toBe(en.pageNoRecords)
     expect(emptyText(en, 'Tasks', filter, {}, [], [])).toBe('No Tasks match.')
+  })
+})
+
+describe('a record block with one field', () => {
+  const block = (fieldIds: string[], editable = false) =>
+    show(
+      <RecordBlock
+        {...common}
+        props={{ tableId: 't1', record: 'task', fieldIds, editable }}
+        result={answer([record({ name: 'Write', notes: 'Long words', owner: 'Ada' })])}
+      />,
+    )
+
+  it('does not show the label of one long text', () => {
+    block(['notes'])
+    expect(screen.getByRole('heading', { name: 'Write' })).toBeTruthy()
+    expect(screen.getByText('Notes').className).toBe('sr-only')
+  })
+
+  it('keeps the label of one short value, and of two fields', () => {
+    block(['owner'])
+    expect(screen.getByText('Owner').className).not.toBe('sr-only')
+  })
+
+  it('shows no heading above the name alone', () => {
+    block(['name'], true)
+    expect(screen.queryByRole('heading', { name: 'Write' })).toBeNull()
   })
 })

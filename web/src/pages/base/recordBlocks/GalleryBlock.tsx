@@ -8,6 +8,7 @@ import { usePageText } from '../../../locales/pages'
 import type { BlockComponentProps } from '../blocks/types'
 import { BlockFrame, Empty, LoadMore } from './BlockFrame'
 import { emptyText } from './emptyText'
+import { wrapCards } from './narrow'
 import { RecordPeek } from './RecordPeek'
 import { pick, recordsResult, useBlockRecords, useBlockTable } from './records'
 
@@ -57,7 +58,7 @@ export default function GalleryBlock({
           {emptyText(text, table.table.name, props.filter, variables, table.columns, table.users)}
         </Empty>
       ) : (
-        <div className="min-h-0 flex-1">
+        <div className={`min-h-0 flex-1 ${wrapCards}`}>
           <GalleryView
             bare
             name={props.title || table.table.name}

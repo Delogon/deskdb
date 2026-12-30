@@ -53,7 +53,7 @@ export interface BlockHostProps {
   /** The page's data could not be read at all. */
   dataFailed: boolean
   variables: VariableValues
-  setVariable: (name: string, value: unknown) => void
+  setVariable: (name: string, value: unknown, copied?: boolean) => void
   refresh: (blockIds: string[]) => void
   canEdit: boolean
   problems: readonly PageProblem[]

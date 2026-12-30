@@ -450,6 +450,8 @@ export const en = {
   gridGroupExpandAll: 'Expand all',
   gridGroupCollapseAll: 'Collapse all',
   gridGroupCount: '{count} records',
+  gridFieldCountOne: '1 field',
+  gridFieldCount: '{count} fields',
   gridGroupLoadedCount: '{count} loaded records',
   gridGroupAddRecord: 'Add record to {field} group {value}',
   gridColor: 'Color',
