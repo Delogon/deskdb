@@ -64,6 +64,7 @@ export default defineConfig({
             'reference/snapshots',
             'reference/upgrading',
             'reference/security',
+            'reference/threat-model',
             'reference/sso',
             'reference/two-factor',
             'reference/invitations',

@@ -44,7 +44,7 @@ The [admin guide](admin/README.md) is the map. It links these pages.
 | Backups | [BACKUP.md](BACKUP.md), [backup checklist](admin/backup-checklist.md) |
 | Upgrades | [UPGRADING.md](UPGRADING.md) |
 | PostgreSQL for other programs: app databases, read connections, the network port | [POSTGRES.md](POSTGRES.md) |
-| Security | [What is protected](admin/protection.md), [SECURITY.md](SECURITY.md), [security checklist](admin/security-checklist.md) |
+| Security | [What is protected](admin/protection.md), [SECURITY.md](SECURITY.md), [threat model](THREAT_MODEL.md), [security checklist](admin/security-checklist.md) |
 | AI agents | [MCP.md](MCP.md), [OAUTH.md](OAUTH.md) (hosted apps), [SQL.md](SQL.md) (read-only SQL), [AI.md](AI.md), [a public HTTPS address](admin/public-address.md) |
 | Audit log | [AUDIT.md](AUDIT.md) |
 | Permissions | [PERMISSIONS.md](PERMISSIONS.md) |
@@ -61,7 +61,7 @@ The [admin guide](admin/README.md) is the map. It links these pages.
 
 ## I work on DeskDB
 
-[CONTRIBUTING.md](../CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md). Design notes:
+[CONTRIBUTING.md](../CONTRIBUTING.md), [GOVERNANCE.md](../GOVERNANCE.md) and [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md). Design notes:
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): stack, dependency policy, core design, security baseline, budgets.
 - [DEPENDENCIES.md](DEPENDENCIES.md), [TABLES.md](TABLES.md), [LINKS.md](LINKS.md), [FORMS.md](FORMS.md), [TEMPLATES.md](TEMPLATES.md), [COMMENTS.md](COMMENTS.md), [NOTIFICATIONS.md](NOTIFICATIONS.md), [SNAPSHOTS.md](SNAPSHOTS.md), [ACCESSIBILITY.md](ACCESSIBILITY.md).

@@ -1,7 +1,7 @@
 # Security
 
 How to report a vulnerability, which versions get fixes, and how each item of the security baseline
-([`ARCHITECTURE.md`](ARCHITECTURE.md) section 6) is tested. Nothing here is a promise that a test
+([`ARCHITECTURE.md`](ARCHITECTURE.md) section 6) is tested. The [threat model](THREAT_MODEL.md) says what it defends against. Nothing here is a promise that a test
 cannot keep: where the baseline is not a test, the CI check that holds it is named. For what operators get without doing anything, what needs one step and what is not possible yet, see [What is protected](admin/protection.md).
 
 ## Reporting a vulnerability
@@ -33,6 +33,47 @@ problems only from reports, the CI scans below and our own review.
 Within a major version migrations only move forward and the API only grows
 ([`API.md`](API.md#versioning)), so upgrading to the latest minor release is always possible and is
 the supported way to get a fix. The images are rebuilt on every Go security release.
+
+Before 1.0 the same rule holds for the `0.x` series: fixes go into the newest release only, and an
+older one stops getting them the day the next one is out. The end of support of a version is written in the notes
+of the release that ends it.
+
+## How findings are handled
+
+This applies to what our own scans find ([CI gates](#ci-gates)) as well as to what people report.
+
+**Vulnerable dependencies.** A pull request that brings in a dependency with a known vulnerability of
+moderate or higher severity, or malware, is not merged. A new advisory for something we already use is fixed by an update or by
+removing the dependency: critical and high within 14 days, everything else within 60. A finding that
+does not affect DeskDB may be waived for at most 90 days, with the reason, in the files named under CI gates.
+
+**Licences.** A dependency outside the [allow-list](ARCHITECTURE.md#4-dependency-policy) is not
+merged. There is no grace period.
+
+**Weaknesses in our own code.** A CodeQL finding of medium or higher severity is fixed, or
+dismissed on GitHub with a reason, before the pull request is merged. If one appears on `main`, the same
+time limits as for dependencies apply. Low findings are fixed when the code is next changed.
+
+**Releases.** No release is made while a finding above these limits is open. The release workflow
+runs `govulncheck` again before it builds anything.
+
+**Publication.** A vulnerability in DeskDB itself is published as a
+[GitHub security advisory](https://github.com/Delogon/deskdb/security/advisories) with the affected
+versions, the fix and any workaround, and is named in the release notes.
+
+## Secrets of the project
+
+- **Where they live.** Only in GitHub Actions secrets. Never in the repository, an issue, a log or a chat. Local
+  settings go into `.env`, which git ignores.
+- **As few as possible.** Releases are signed without a stored key (Sigstore, with GitHub's identity), and workflows use the
+  short-lived token GitHub gives each run. The only stored secret is the key of the AI provider for the agent evaluation, which a
+  maintainer starts by hand.
+- **Who can reach them.** The maintainers ([GOVERNANCE.md](../GOVERNANCE.md)). Pull requests from forks get none.
+- **Rotation.** Once a year, when somebody with access leaves, and at once when a secret may have leaked. A leaked
+  secret is revoked first and removed from the code second.
+- **Checks.** GitHub blocks pushes that contain known kinds of secrets, and `gitleaks` scans the whole history in CI.
+
+How DeskDB stores the secrets of its users is under [Stored secrets](#stored-secrets).
 
 ## What the baseline is made of
 
