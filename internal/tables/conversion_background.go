@@ -293,11 +293,15 @@ func (s *Service) expandConversion(ctx context.Context, tx pgx.Tx, actor auth.Ac
 	trigger := "CREATE TRIGGER " + triggerName(id) + " AFTER INSERT OR UPDATE OF " + sqlbuilder.New().Ident(field.PhysicalName).Text() +
 		" ON " + table + " FOR EACH ROW EXECUTE FUNCTION deskdb.conversion_note_write('" + id.String() + "')"
 
+	kept, err := plan.withReadAs() // M8-P18
+	if err != nil {
+		return api.Field{}, err
+	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO deskdb.field_conversions
 			(id, field_id, table_id, workspace_id, target_type, target_options, target_default, new_column, started_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		id, field.ID, t.ID, t.WorkspaceID, string(plan.to.ID()), plan.options, nullable(planDefault), newColumn, actor.UserID); err != nil {
+		id, field.ID, t.ID, t.WorkspaceID, string(plan.to.ID()), kept, nullable(planDefault), newColumn, actor.UserID); err != nil {
 		return api.Field{}, fmt.Errorf("tables: start field conversion: %w", err)
 	}
 	for _, stmt := range []string{add, trigger} {

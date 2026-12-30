@@ -47,6 +47,7 @@ func (a *App) wireDataShapes(opts Options, module moduleLogger) error {
 		// M8-P17
 
 		// M8-P18
+		func() error { a.wireFieldTypes(opts.Pool); return nil },
 
 		// M8-P19
 

@@ -22,6 +22,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/detect"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/outbox"
@@ -35,7 +36,8 @@ func conversionTargets(from fieldtypes.ID) []fieldtypes.ID {
 	switch from {
 	case fieldtypes.Text, fieldtypes.LongText, fieldtypes.Email, fieldtypes.URL, fieldtypes.Phone:
 		targets = []fieldtypes.ID{fieldtypes.Text, fieldtypes.LongText, fieldtypes.Email, fieldtypes.URL,
-			fieldtypes.Phone, fieldtypes.Number, fieldtypes.Date, fieldtypes.DateTime}
+			fieldtypes.Phone, fieldtypes.Number, fieldtypes.Date, fieldtypes.DateTime,
+			fieldtypes.Checkbox, fieldtypes.SingleSelect, fieldtypes.MultiSelect}
 	case fieldtypes.Number, fieldtypes.Rating, fieldtypes.Checkbox, fieldtypes.Date, fieldtypes.DateTime:
 		targets = []fieldtypes.ID{fieldtypes.Text, fieldtypes.LongText}
 	case fieldtypes.SingleSelect:
@@ -52,6 +54,10 @@ type conversion struct {
 	to      fieldtypes.Type
 	options json.RawMessage
 	names   map[string]string
+	// M8-P18: how text is read, and the options a select target offers.
+	reader  detect.FieldTypeReader
+	readAs  *readAs
+	choices fieldtypes.SelectOptions
 }
 
 func (s *Service) newConversion(field Field, target fieldtypes.ID, options json.RawMessage) (conversion, error) {
@@ -73,11 +79,29 @@ func (s *Service) newConversion(field Field, target fieldtypes.ID, options json.
 			options = field.Options
 		}
 	}
+	plan.reader = s.reader
+	if fromText(field.Type) {
+		var err error
+		if options, plan.readAs, err = splitReadAs(options); err != nil {
+			return conversion{}, err
+		}
+		if (plan.readAs != nil || target == fieldtypes.Checkbox) && plan.reader == nil {
+			return conversion{}, kernel.Invalid("This field type conversion is unavailable.")
+		}
+		if isSelect(target) {
+			options = numberSelectOptions(field, options)
+		}
+	}
 	validated, err := plan.to.ValidateOptions(options)
 	if err != nil {
 		return conversion{}, err
 	}
 	plan.options = validated
+	if isSelect(target) {
+		if plan.choices, err = fieldtypes.SelectOptionsOf(validated); err != nil {
+			return conversion{}, fmt.Errorf("tables: read options for conversion: %w", err)
+		}
+	}
 	return plan, nil
 }
 
@@ -91,7 +115,18 @@ func (c conversion) convert(raw json.RawMessage) (json.RawMessage, error) {
 	}
 	target := c.to.ID()
 	value := raw
+	read, handled, err := c.readText(raw)
+	if err != nil {
+		return nil, err
+	}
+	if handled {
+		if fieldtypes.IsNull(read) {
+			return conversionNull, nil
+		}
+		value = read
+	}
 	switch {
+	case handled:
 	case c.field.Type == fieldtypes.MultiSelect:
 		var ids []json.RawMessage
 		if err := json.Unmarshal(raw, &ids); err != nil {
@@ -215,9 +250,18 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 		if err := refuseStorageField(t, field.ID); err != nil { // M7-D07
 			return err
 		}
+		options, err := deriveSelectOptions(ctx, tx, t, field, target, options) // M8-P18
+		if err != nil {
+			return err
+		}
 		plan, err := s.newConversion(field, target, options)
 		if err != nil {
 			return err
+		}
+		if plan.readAs != nil { // M8-P18
+			if err := tx.QueryRow(ctx, `SELECT time_zone FROM deskdb.workspaces WHERE id = $1`, t.WorkspaceID).Scan(&plan.readAs.TimeZone); err != nil {
+				return fmt.Errorf("tables: read time zone: %w", err)
+			}
 		}
 		// What reads this field must keep computing with the new type. The
 		// preview reports the readers and is blocked when one cannot, and the
@@ -358,7 +402,7 @@ func (c conversion) fingerprint(impact api.Impact) (hash.Hash, error) {
 	digest := sha256.New()
 	encoder := json.NewEncoder(digest)
 	if err := encoder.Encode([]any{c.field.ID, c.field.Type, c.field.Options, c.field.Required,
-		c.field.Unique, c.field.DefaultValue, c.to.ID(), c.options}); err != nil {
+		c.field.Unique, c.field.DefaultValue, c.to.ID(), c.options, c.readAs}); err != nil {
 		return nil, fmt.Errorf("tables: fingerprint field conversion: %w", err)
 	}
 	// The readers are part of the fingerprint: a preview is only good for the
