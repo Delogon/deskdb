@@ -184,7 +184,7 @@ function RangeControl({ id, label, value, today, set }: ControlProps) {
     <TextInput
       type="date"
       aria-label={`${label}: ${name}`}
-      className="!w-auto min-w-0 flex-1"
+      className="!w-auto min-w-36 flex-1"
       value={range[key] ?? ''}
       onChange={(event) => {
         const next = { ...range, [key]: event.target.value || undefined }
