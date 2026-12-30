@@ -14,8 +14,7 @@ import (
 type RecordProps struct {
 	TableID      uuid.UUID   `json:"tableId" ref:"table" desc:"The table of the record."`
 	Title        string      `json:"title,omitempty" desc:"A title above the record, at most 100 characters."`
-	Record       string      `json:"record,omitempty" ref:"variable" desc:"A record variable of the table: the record it holds is shown. Give record or recordId."`
-	RecordID     *uuid.UUID  `json:"recordId,omitempty" desc:"Always this record. Give record or recordId."`
+	Record       string      `json:"record" ref:"variable" desc:"A record variable of the table: the record it holds is shown. For a fixed record, declare a variable with a default."`
 	FieldIDs     []uuid.UUID `json:"fieldIds" ref:"field" of:"tableId" desc:"The fields, in order: 1 to 50."`
 	ImageFieldID *uuid.UUID  `json:"imageFieldId,omitempty" ref:"field" of:"tableId" desc:"An attachment field whose images are shown large."`
 	Layout       string      `json:"layout,omitempty" enum:"top,side" default:"top" desc:"Where the image stands: above the fields, or beside them on a wide screen."`
@@ -37,12 +36,9 @@ const maxRecordFields = 50
 func init() {
 	pages.Define(pages.Def[RecordProps]{
 		Name: "record", Summary: "One record with a large picture and its fields, like the page of an item.",
-		Example: RecordProps{TableID: exampleID(1), RecordID: new(exampleID(2)), FieldIDs: []uuid.UUID{exampleID(3)}, Columns: 2},
+		Example: RecordProps{TableID: exampleID(1), Record: "item", FieldIDs: []uuid.UUID{exampleID(3)}, Columns: 2},
 		Validate: func(c *pages.Check, p RecordProps) {
 			checkTitle(c, p.Title)
-			if (p.Record == "") == (p.RecordID == nil) {
-				c.Add("record", pages.CodeInvalid, "it needs record, a record variable, or recordId, and not both.")
-			}
 			checkRecordVariable(c, "record", p.Record, p.TableID)
 			checkFields(c, p.FieldIDs, 1, maxRecordFields)
 			checkFieldType(c, "imageFieldId", p.TableID, p.ImageFieldID, "an attachment", fieldtypes.Attachment)
@@ -63,12 +59,8 @@ func recordData(ctx context.Context, r pages.DataRequest, p RecordProps) (any, e
 		return nil, err
 	}
 	out := RecordData{TableID: t.ID(), FieldIDs: []uuid.UUID{}, Records: []api.Record{}}
-	var id uuid.UUID
-	if p.RecordID != nil {
-		id = *p.RecordID
-	} else if chosen, ok := r.RecordID(p.Record); ok {
-		id = chosen
-	} else {
+	id, ok := r.RecordID(p.Record)
+	if !ok {
 		return out, nil
 	}
 	fields := recordFields(t, p.FieldIDs, p.ImageFieldID)

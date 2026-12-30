@@ -47,8 +47,7 @@ func TestTheBlocksOfRecordsAreChecked(t *testing.T) {
 	wantProblems(t, send("board", map[string]any{"groupFieldId": f.title.ID, "coverFieldId": f.count.ID}), pages.CodeFieldType)
 	wantProblems(t, send("gallery", map[string]any{"imageFieldId": f.title.ID}), pages.CodeFieldType)
 	wantProblems(t, send("gallery", map[string]any{"fieldIds": five, "fit": "stretch"}), pages.CodeInvalid)
-	wantProblems(t, send("record", map[string]any{"fieldIds": title}), pages.CodeInvalid)
-	wantProblems(t, send("record", map[string]any{"fieldIds": title, "record": "pick", "recordId": uuid.New()}), pages.CodeInvalid)
+	wantProblems(t, send("record", map[string]any{"fieldIds": title}), pages.CodeProps)
 	wantProblems(t, send("record", map[string]any{"fieldIds": title, "record": "other", "columns": 3, "layout": "below"}),
 		pages.CodeInvalid, pages.CodeVarType)
 
@@ -65,13 +64,14 @@ func TestTheDataOfTheBlocksOfRecords(t *testing.T) {
 	})
 	// The primary field is read also when it is not chosen: it names a record.
 	chosen := []uuid.UUID{f.count.ID}
-	page := createPageWith(f.ada, f.base.ID, []pages.Variable{{Name: "pick", Type: pages.VarRecord, TableID: &f.tasks.ID}},
+	page := createPageWith(f.ada, f.base.ID, []pages.Variable{{Name: "pick", Type: pages.VarRecord, TableID: &f.tasks.ID},
+		{Name: "second", Type: pages.VarRecord, TableID: &f.tasks.ID, Default: json.RawMessage(`"` + made[1].ID.String() + `"`)}},
 		pageBlock("list", "list", 0, map[string]any{"tableId": f.tasks.ID, "fieldIds": chosen, "pageSize": 2,
 			"sort": []api.Sort{{FieldID: f.count.ID, Direction: api.Descending}}}),
 		pageBlock("board", "board", 1, map[string]any{"tableId": f.tasks.ID, "groupFieldId": phase.ID}),
 		pageBlock("gallery", "gallery", 2, map[string]any{"tableId": f.tasks.ID, "filter": fieldIs(f.count, "gt", 2)}),
 		pageBlock("record", "record", 3, map[string]any{"tableId": f.tasks.ID, "record": "pick", "fieldIds": chosen}),
-		pageBlock("fixed", "record", 4, map[string]any{"tableId": f.tasks.ID, "recordId": made[1].ID, "fieldIds": chosen}),
+		pageBlock("fixed", "record", 4, map[string]any{"tableId": f.tasks.ID, "record": "second", "fieldIds": chosen}),
 	)
 
 	got := pageData(f.ada, page.ID, nil)
@@ -97,7 +97,7 @@ func TestTheDataOfTheBlocksOfRecords(t *testing.T) {
 		t.Errorf("the chosen record: %+v", picked)
 	}
 	deleteRecords(f.ada, f.tasks.ID, made[1].ID)
-	if fixed := pageData(f.ada, page.ID, nil, "fixed").block(t, "fixed"); fixed.Code != "not_available" {
+	if fixed := pageData(f.ada, page.ID, nil, "fixed").block(t, "fixed"); !fixed.OK || len(fixed.Records) != 0 {
 		t.Errorf("a record that is gone: %+v", fixed)
 	}
 }
@@ -157,9 +157,10 @@ func TestABoardDoesNotLetAViewerMoveCards(t *testing.T) {
 // somebody who may edit the page hears that it is missing.
 func TestABlockLeavesOutAHiddenField(t *testing.T) {
 	h := newHRBase(t)
-	page := createPageWith(h.ada, h.base.ID, nil,
+	page := createPageWith(h.ada, h.base.ID, []pages.Variable{{Name: "person", Type: pages.VarRecord, TableID: &h.people.ID,
+		Default: json.RawMessage(`"` + h.person.ID.String() + `"`)}},
 		pageBlock("list", "list", 0, map[string]any{"tableId": h.people.ID, "fieldIds": []uuid.UUID{h.salary.ID, h.email.ID}}),
-		pageBlock("record", "record", 1, map[string]any{"tableId": h.people.ID, "recordId": h.person.ID,
+		pageBlock("record", "record", 1, map[string]any{"tableId": h.people.ID, "record": "person",
 			"fieldIds": []uuid.UUID{h.salary.ID, h.email.ID}}),
 		pageBlock("board", "gallery", 2, map[string]any{"tableId": h.people.ID, "titleFieldId": h.salary.ID}),
 	)

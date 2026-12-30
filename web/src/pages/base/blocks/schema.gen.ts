@@ -253,10 +253,8 @@ export interface BlockProps {
     imageFieldId?: string
     /** Where the image stands: above the fields, or beside them on a wide screen. */
     layout?: 'top' | 'side'
-    /** A record variable of the table: the record it holds is shown. Give record or recordId. */
-    record?: string
-    /** Always this record. Give record or recordId. */
-    recordId?: string
+    /** A record variable of the table: the record it holds is shown. For a fixed record, declare a variable with a default. */
+    record: string
     /** The table of the record. */
     tableId: string
     /** A title above the record, at most 100 characters. */

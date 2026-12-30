@@ -307,7 +307,7 @@ record variable that a click on a row or card sets.
 | `list` | `fieldIds` (the columns, 1 to 30), `editable` |
 | `board` | `groupFieldId` (a single select or collaborator field), `fieldIds`, `coverFieldId`, `editable` |
 | `gallery` | `titleFieldId`, `imageFieldId`, `fieldIds` (at most 4), `fit` |
-| `record` | `record` (a record variable) or `recordId`, `fieldIds` (1 to 50, in order), `imageFieldId`, `layout` (`top`, `side`), `columns` (1, 2), `hideEmpty`, `editable` |
+| `record` | `record` (a record variable; for a fixed record, one with a `default`), `fieldIds` (1 to 50, in order), `imageFieldId`, `layout` (`top`, `side`), `columns` (1, 2), `hideEmpty`, `editable` |
 
 - The answer has `tableId`, `fieldIds` (those you see), `records` and `next`. The primary field
   is always read, because it names a record.
