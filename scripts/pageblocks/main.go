@@ -1,9 +1,11 @@
 // Command pageblocks writes the TypeScript types of the page blocks' props to
-// web/src/pages/base/blocks/schema.gen.ts, from the Go structs. `make gen-api`
-// runs it; a test fails when the file is stale.
+// web/src/pages/base/blocks/schema.gen.ts, from the Go structs, and the
+// catalogue that the page editor's tests read. `make gen-api` runs it; a test
+// fails when a file is stale.
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
@@ -13,13 +15,34 @@ import (
 	_ "github.com/Delogon/deskdb/internal/pages/blocks"
 )
 
-const target = "web/src/pages/base/blocks/schema.gen.ts"
+// targets are the generated files with what makes them.
+var targets = map[string]func() string{
+	"web/src/pages/base/blocks/schema.gen.ts":       render,
+	"web/src/pages/base/editor/catalogue.gen.jsonl": catalogue,
+}
 
 func main() {
-	if err := os.WriteFile(target, []byte(render()), 0o644); err != nil { // #nosec G306 -- a source file
-		fmt.Fprintln(os.Stderr, "pageblocks:", err)
-		os.Exit(1)
+	for target, make := range targets {
+		if err := os.WriteFile(target, []byte(make()), 0o644); err != nil { // #nosec G306 -- a source file
+			fmt.Fprintln(os.Stderr, "pageblocks:", err)
+			os.Exit(1)
+		}
 	}
+}
+
+// catalogue lists the kinds of blocks as the API answers them, one on a line.
+func catalogue() string {
+	var b strings.Builder
+	for _, t := range pages.Types() {
+		line, err := json.Marshal(map[string]any{
+			"name": t.Name, "summary": t.Summary, "hasData": t.HasData(), "example": t.Example, "schema": t.Schema,
+		})
+		if err != nil {
+			panic(err)
+		}
+		b.Write(append(line, '\n'))
+	}
+	return b.String()
 }
 
 func render() string {

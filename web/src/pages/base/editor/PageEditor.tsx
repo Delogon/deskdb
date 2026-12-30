@@ -160,17 +160,20 @@ export function PageEditor({
     [change],
   )
 
-  const focusHandle = useCallback((id: string | undefined) => {
-    // After the change is on screen.
-    requestAnimationFrame(() => {
-      const handle = id
-        ? scroller.current?.querySelector<HTMLElement>(`[data-handle="${id}"]`)
-        : addButton.current
-      const block = handle?.closest('[data-editor-block]')
-      block?.scrollIntoView?.({ block: 'nearest' })
-      handle?.focus({ preventScroll: true })
-    })
-  }, [])
+  /** Which block's handle gets the focus; without an id, the button that adds one. */
+  const [toFocus, focusHandle] = useReducer(
+    (_: { id?: string } | undefined, id: string | undefined) => ({ id }),
+    undefined,
+  )
+  // A dialog gives the focus back when it closes, so this comes after that.
+  useEffect(() => {
+    if (!toFocus || adding) return
+    const handle = toFocus.id
+      ? scroller.current?.querySelector<HTMLElement>(`[data-handle="${toFocus.id}"]`)
+      : addButton.current
+    handle?.closest('[data-editor-block]')?.scrollIntoView?.({ block: 'nearest' })
+    handle?.focus({ preventScroll: true })
+  }, [toFocus, adding])
 
   const select = useCallback((id: string, open = false) => {
     setSelected(id)

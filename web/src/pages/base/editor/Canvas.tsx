@@ -243,7 +243,7 @@ export function Canvas({
               aria-label={name}
               data-editor-block={block.id}
               style={style}
-              className={`group/block relative min-w-0 rounded-lg outline-offset-2 ${
+              className={`group/block relative min-w-0 rounded-lg outline-offset-2 focus-within:z-20 ${
                 readOnly
                   ? ''
                   : isSelected
@@ -257,8 +257,9 @@ export function Canvas({
               <div
                 {...(readOnly || works ? {} : pointer(block.id, 'move', false))}
                 onClick={readOnly ? undefined : () => onSelect(block.id)}
-                className={`flex h-full min-h-[inherit] flex-col overflow-hidden rounded-lg ${
-                  readOnly || works ? '' : 'cursor-grab'
+                className={`flex h-full min-h-[inherit] flex-col rounded-lg ${
+                  // The choices of a filter open over the blocks below.
+                  works ? '' : readOnly ? 'overflow-hidden' : 'cursor-grab overflow-hidden'
                 }`}
               >
                 <div inert={!works} className="flex min-h-0 flex-1 flex-col *:flex-1">

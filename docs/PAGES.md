@@ -171,7 +171,9 @@ document changes, its problems have to be fixed.
 { "variables": { "status": "optOpen" }, "blocks": ["b2"], "cursors": { "b2": "…" } }
 ```
 
-Every part may be left out. Without `blocks`, all of them are answered. The answer has one entry
+Every part may be left out. Without `blocks`, all of them are answered. People who may edit the
+page can also send a `document` that is not saved: the answer is then about its blocks, which is
+how the editor shows a change before it is saved. A block of it with problems is `invalid`. The answer has one entry
 for each block, and `ok` says whether it has data:
 
 ```json
@@ -341,6 +343,24 @@ back only the parts the change touched. When one of those was changed again sinc
 refused with 409, and restoring a version is the way back. An undo and a restored version are
 new versions themselves. Neither is refused because the base has changed: the page then has
 problems.
+
+## The editor
+
+"Edit page" opens the editor, for people who may edit the page; its address has `edit=1`. The
+[guide](guide/pages.md) says how to use it. The code is in `web/src/pages/base/editor` and is
+loaded only when it is opened.
+
+- The editor holds the document until "Save", which writes one version with `baseVersion`. After
+  a pause in typing it sends a dry run and shows each problem beside its property.
+- When somebody else saves in between, a page without changes follows. With changes, the editor
+  shows what the other version changed, and you take it or keep yours. Nothing is merged.
+- The forms are made from the JSON Schema of the props: `x-ref` gives a picker, `x-of` says which
+  table a field is from. A new kind of block therefore has a form at once. Its name, its purpose
+  and the names of new properties are texts in `web/src/locales/pages`, and a test asks for them.
+- `hints.ts` holds what a schema cannot say, such as which fields a chart can group by, and
+  `defaults.ts` what a new block starts with. Both may be left out.
+- In the editor only filters react. A button does nothing there, and nothing can be edited in a
+  block.
 
 ## Copies
 
