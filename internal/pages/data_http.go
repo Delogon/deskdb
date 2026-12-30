@@ -28,7 +28,7 @@ type pageDataInput struct {
 }
 
 type pageDataOutput struct {
-	Body api.PageData
+	Body PageData
 }
 
 func (d *DataService) dataHTTP(ctx context.Context, in *pageDataInput, actor auth.Actor) (*pageDataOutput, error) {

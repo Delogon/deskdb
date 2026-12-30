@@ -350,7 +350,7 @@ func TestPageVariablesAreChecked(t *testing.T) {
 	}
 	open, done := options.Options[0].ID, options.Options[1].ID
 	owner := addField(f.ada, f.tasks.ID, "Owner", "collaborator", nil)
-	created := addField(f.ada, f.tasks.ID, "Made", "createdTime", nil)
+	created := tableField(t, getTable(f.ada, f.tasks.ID), "Created")
 	bob := f.s.member(f.ws.ID, "bob@example.org", "Bob", authz.RoleViewer)
 	bobID, adaID := userID(f.s, "bob@example.org"), f.ada.session().User.ID
 	tasks := addRecordsWith(f.ada, f.tasks.ID, []api.RecordInput{

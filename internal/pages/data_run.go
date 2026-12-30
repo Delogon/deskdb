@@ -93,7 +93,7 @@ type snapshot struct {
 }
 
 // Data resolves the data blocks of a page for the actor.
-func (d *DataService) Data(ctx context.Context, actor auth.Actor, pageID uuid.UUID, in api.PageDataRequest) (api.PageData, error) {
+func (d *DataService) Data(ctx context.Context, actor auth.Actor, pageID uuid.UUID, in api.PageDataRequest) (PageData, error) {
 	started := time.Now()
 	defer func() { d.metrics.request(time.Since(started)) }()
 	deadline := started.Add(d.limits.Total)
@@ -102,7 +102,7 @@ func (d *DataService) Data(ctx context.Context, actor auth.Actor, pageID uuid.UU
 
 	snap, err := d.look(ctx, actor, pageID, in.Variables, deadline)
 	if err != nil {
-		return api.PageData{}, err
+		return PageData{}, err
 	}
 	var blocks []Block
 	for _, b := range snap.page.Document.Blocks {
@@ -111,8 +111,8 @@ func (d *DataService) Data(ctx context.Context, actor auth.Actor, pageID uuid.UU
 		}
 	}
 
-	out := api.PageData{Blocks: make(map[string]api.PageBlockData, len(blocks)), IgnoredVariables: snap.ignored}
-	results := make([]api.PageBlockData, len(blocks))
+	out := PageData{Blocks: make(map[string]PageBlockData, len(blocks)), IgnoredVariables: snap.ignored}
+	results := make([]PageBlockData, len(blocks))
 	next := make(chan int)
 	var workers sync.WaitGroup
 	for range min(d.limits.Concurrency, len(blocks)) {
@@ -295,17 +295,17 @@ func (s *snapshot) readDays(ctx context.Context, r *reader) error {
 }
 
 // block resolves one block. Whatever goes wrong stays in its own answer.
-func (d *DataService) block(ctx context.Context, snap *snapshot, b Block, cursor string, deadline time.Time) (out api.PageBlockData) {
+func (d *DataService) block(ctx context.Context, snap *snapshot, b Block, cursor string, deadline time.Time) (out PageBlockData) {
 	r := &reader{data: d, snap: snap}
 	defer func() {
 		if cause := recover(); cause != nil {
 			d.log.Error("a page block panicked", "page", snap.page.ID, "block", b.Type, "cause", cause, "stack", string(debug.Stack()))
-			out = api.PageBlockData{Code: DataFailed}
+			out = PageBlockData{Code: DataFailed}
 		}
 		r.close(ctx)
 		if snap.canEdit {
 			for _, part := range r.dropped {
-				out.Dropped = append(out.Dropped, api.PageDroppedPart(part))
+				out.Dropped = append(out.Dropped, PageDroppedPart(part))
 			}
 		}
 		outcome := out.Code
@@ -321,7 +321,7 @@ func (d *DataService) block(ctx context.Context, snap *snapshot, b Block, cursor
 	case d.slots <- struct{}{}:
 		defer func() { <-d.slots }()
 	case <-wait.Done():
-		return api.PageBlockData{Code: DataTimeout}
+		return PageBlockData{Code: DataTimeout}
 	}
 	r.deadline = time.Now().Add(d.limits.Block)
 	if deadline.Before(r.deadline) {
@@ -334,7 +334,7 @@ func (d *DataService) block(ctx context.Context, snap *snapshot, b Block, cursor
 	if err != nil {
 		return d.failure(blockCtx, snap, b, err)
 	}
-	return api.PageBlockData{OK: true, Data: data}
+	return PageBlockData{OK: true, Data: data}
 }
 
 // resolve runs the block's own function and writes its answer as JSON.
@@ -361,21 +361,21 @@ func (d *DataService) resolve(ctx context.Context, r *reader, b Block, cursor st
 
 // failure is the answer of a block that could not be read. Why it does not
 // fit its table is told only to people who may edit the page.
-func (d *DataService) failure(ctx context.Context, snap *snapshot, b Block, err error) api.PageBlockData {
+func (d *DataService) failure(ctx context.Context, snap *snapshot, b Block, err error) PageBlockData {
 	var slow *records.SlowListError
 	switch {
 	case errors.Is(err, ErrNotAvailable), kernel.AsNotFound(err), kernel.AsForbidden(err):
-		return api.PageBlockData{Code: DataNotAvailable}
+		return PageBlockData{Code: DataNotAvailable}
 	case errors.As(err, &slow), errors.Is(err, context.DeadlineExceeded), ctx.Err() != nil, db.IsStatementTimeout(err):
-		return api.PageBlockData{Code: DataTimeout}
+		return PageBlockData{Code: DataTimeout}
 	}
 	if reason, ok := kernel.Refusal(err); ok {
-		out := api.PageBlockData{Code: DataInvalid}
+		out := PageBlockData{Code: DataInvalid}
 		if snap.canEdit {
 			out.Message = reason
 		}
 		return out
 	}
 	d.log.Error("a page block could not be read", "page", snap.page.ID, "block", b.Type, "cause", err)
-	return api.PageBlockData{Code: DataFailed}
+	return PageBlockData{Code: DataFailed}
 }
