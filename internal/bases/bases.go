@@ -409,14 +409,16 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, baseID uuid.UUID) (
 	if err != nil {
 		return api.Base{}, err
 	}
-	rules, err := s.authz.RulesIn(ctx, baseID, m.Role)
-	if err != nil {
+	// Whoever may not act on the base as a whole may not change its structure.
+	err = refuseNarrowed(ctx, s.authz, m, baseID)
+	if err != nil && !kernel.AsForbidden(err) {
 		return api.Base{}, err
 	}
+	narrowed := err != nil
 	out := r.Base
 	out.Role = string(m.Role)
 	for _, c := range authz.CapabilitiesInBase(ctx, r.WorkspaceID, baseID, m.Role) {
-		if !rules.Empty() && authz.Structural(authz.Action(c)) {
+		if narrowed && authz.Structural(authz.Action(c)) {
 			continue
 		}
 		out.Capabilities = append(out.Capabilities, c)
@@ -426,14 +428,20 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, baseID uuid.UUID) (
 
 // requireWhole checks an action on the base as a whole, such as exporting
 // it as a template or moving it to the trash: the member's role in the base
-// must allow it, and no granular permission may narrow that role in the base
+// must allow it, and nothing may narrow that role in the base
 // (docs/PERMISSIONS.md), because the action reaches every table and field.
 func (s *Service) requireWhole(ctx context.Context, az *authz.Service, actor auth.Actor, b api.Base, action authz.Action) error {
 	m, err := az.RequireIn(ctx, actor.UserID, b.WorkspaceID, b.ID, action)
 	if err != nil {
 		return err
 	}
-	rules, err := az.RulesIn(ctx, b.ID, m.Role)
+	return refuseNarrowed(ctx, az, m, b.ID)
+}
+
+// refuseNarrowed is the refusal for a member whom a granular permission or
+// personal data narrows in the base, or nil.
+func refuseNarrowed(ctx context.Context, az *authz.Service, m authz.Membership, baseID uuid.UUID) error {
+	rules, err := az.RulesIn(ctx, baseID, m.Role)
 	if err != nil {
 		return err
 	}
@@ -443,7 +451,7 @@ func (s *Service) requireWhole(ctx context.Context, az *authz.Service, actor aut
 	// A template or any other whole-base action holds every personal field,
 	// so it is for those who see them (M6-A19).
 	if !authz.SeesPersonal(ctx, m) {
-		flagged, err := az.PersonalFlagged(ctx, b.ID)
+		flagged, err := az.PersonalFlagged(ctx, baseID)
 		if err != nil {
 			return err
 		}

@@ -1,6 +1,6 @@
 // The built-in pages of a base. Only the lazily loaded dialog imports this.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { unwrap } from './errors'
+import { ApiError, unwrap } from './errors'
 import {
   type Choice,
   createPageFromTemplate as requestCreate,
@@ -18,6 +18,9 @@ export function usePageTemplates(baseId: string, language: string) {
     queryFn: () => unwrap(requestList({ path: { baseId }, query: { language } })),
     // The tables change under it: read them again each time it is opened.
     gcTime: 0,
+    // A refusal stays one: show it at once.
+    retry: (failures, error) =>
+      failures < 2 && !(error instanceof ApiError && error.status >= 400 && error.status < 500),
   })
 }
 

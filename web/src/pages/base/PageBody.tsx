@@ -60,7 +60,7 @@ export function useDocument(
   document: PageDocument,
   timeZone: string | undefined,
   search: PageSearch,
-  onSearch: (change: (search: PageSearch) => PageSearch) => void,
+  onSearch: (change: (search: PageSearch) => PageSearch, push?: boolean) => void,
 ) {
   const { session } = useSession()
   const declared = useMemo(() => document.variables ?? [], [document.variables])
@@ -72,13 +72,13 @@ export function useDocument(
   }
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set())
   const setVariable = useCallback(
-    (name: string, value: unknown, copied = false) => {
+    (name: string, value: unknown, copied = false, typing = false) => {
       const type = declared.find((variable) => variable.name === name)?.type
       if (type && !copied) {
         const key = pickKey(page.id, name, coerceVariable(type, value))
         setPicked((old) => new Set(old).add(key))
       }
-      onSearch((current) => writeVariable(declared, current, name, value))
+      onSearch((current) => writeVariable(declared, current, name, value), !typing)
     },
     [onSearch, declared, page.id],
   )
@@ -110,7 +110,7 @@ export function PageBody({
   page: Page
   timeZone: string | undefined
   search: PageSearch
-  onSearch: (change: (search: PageSearch) => PageSearch) => void
+  onSearch: (change: (search: PageSearch) => PageSearch, push?: boolean) => void
 }) {
   const text = usePageText()
   const { set, variables, setVariable, context } = useDocument(

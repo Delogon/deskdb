@@ -995,6 +995,19 @@ func TestStructureRefusalsNameWhatIsMissing(t *testing.T) {
 		"share a view": func(c *client) response {
 			return c.send(http.MethodPost, urlPathView(view.ID.String())+"/link", map[string]any{})
 		},
+		"create a page": func(c *client) response {
+			return c.send(http.MethodPost, url("bases", h.base.ID.String(), "pages"), map[string]any{"name": "Overview"})
+		},
+	}
+	// So the app offers none of it.
+	for who, c := range map[string]*client{"a token without personal": token, "an editor without the permission": editor} {
+		var base api.Base
+		c.ok(http.MethodGet, url("bases", h.base.ID.String()), nil, &base)
+		for _, capability := range base.Capabilities {
+			if authz.Structural(authz.Action(capability)) {
+				t.Errorf("%s is told it may %s", who, capability)
+			}
+		}
 	}
 	for what, change := range changes {
 		r := change(token)

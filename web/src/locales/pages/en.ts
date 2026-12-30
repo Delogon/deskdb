@@ -8,6 +8,8 @@ export const en = {
   pageGone: 'This page does not exist or is not available to you.',
   pageToBase: 'Back to the base',
   pageEmpty: 'This page has no blocks yet.',
+  pageEditNarrowed: 'You cannot change this page: parts of this base are hidden from you.',
+  pageRecordsOf: 'Records: {name}',
   pageBlockBroken: 'This block could not be shown.',
   pageBlockUnknown: 'This kind of block is not available in this version.',
   pageBlockTimeout: 'This block took too long to load.',

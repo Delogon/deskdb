@@ -8,18 +8,22 @@ import {
   Plus,
   TriangleAlert,
 } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useId, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import type { PaletteCommand } from '../../components/CommandPalette'
 import { ShellMenu } from '../../components/ShellMenu'
 import { useToast } from '../../components/Toast'
 import { Button, focusRing } from '../../components/ui'
 import { describe as describeError } from '../../lib/api/errors'
-import {
-  type PageSummary,
-  useCreatePage,
-  usePageList,
-  useReorderPages,
-} from '../../lib/api/pageList'
+import { type PageSummary, usePageList, useReorderPages } from '../../lib/api/pageList'
 import { fill } from '../../lib/i18n'
 import { type PageMessages, usePageText } from '../../locales/pages'
 
@@ -48,33 +52,12 @@ const NewPageDialog = lazy(() => import('./NewPageDialog'))
  * in the editor. The dialog belongs where `dialog` is rendered.
  */
 export function useNewPage(baseId: string) {
-  const text = usePageText()
-  const navigate = useNavigate()
-  const { notify } = useToast()
-  const create = useCreatePage(baseId)
   // The template the dialog is opened with, "" for none, undefined when shut.
   const [asking, setAsking] = useState<string>()
-  const blank = () =>
-    create.mutate(text.pagesNewName, {
-      onSuccess: (page) =>
-        void navigate({
-          to: '/bases/$baseId/pages/$pageId',
-          params: { baseId, pageId: page.id },
-          // The editor opens with edit=1.
-          search: { edit: 1 } as never,
-        }),
-      onError: (error) => notify(describeError(error), 'error'),
-    })
   const dialog =
     asking !== undefined ? (
       <Suspense fallback={null}>
-        <NewPageDialog
-          baseId={baseId}
-          busy={create.isPending}
-          chosen={asking}
-          onBlank={blank}
-          onClose={() => setAsking(undefined)}
-        />
+        <NewPageDialog baseId={baseId} chosen={asking} onClose={() => setAsking(undefined)} />
       </Suspense>
     ) : null
   return { start: (template = '') => setAsking(template), dialog }
@@ -171,8 +154,24 @@ export function PagesSection({ baseId, canWrite }: { baseId: string; canWrite: b
   const [said, setSaid] = useState('')
   const pages = query.data ?? []
   const drifted = pages.filter((page) => page.problems?.length)
-  if (!pages.length && !canWrite) return null
   const sortable = canWrite && pages.length > 1 && pages.every((page) => page.canEdit)
+
+  // A row that moves takes its arrow out of the document for a moment, and the
+  // focus with it: put it back once the new order stands.
+  const list = useRef<HTMLOListElement>(null)
+  const pressed = useRef<string>(undefined)
+  const order = pages.map((page) => page.id).join()
+  useLayoutEffect(() => {
+    if (!pressed.current || !order) return
+    list.current?.querySelector<HTMLElement>(`[data-move="${pressed.current}"]`)?.focus()
+    pressed.current = undefined
+  }, [order])
+  if (!pages.length && !canWrite) return null
+  const press = (id: string, to: number, arrow: 'up' | 'down') => {
+    if (to < 0 || to >= pages.length) return
+    pressed.current = `${arrow}:${id}`
+    moveTo(id, to)
+  }
 
   const moveTo = (id: string, to: number) => {
     const page = pages.find((p) => p.id === id)
@@ -236,7 +235,10 @@ export function PagesSection({ baseId, canWrite }: { baseId: string; canWrite: b
           <p className="text-sm text-[var(--db-text-muted)]">{text.pagesNone}</p>
         )
       ) : (
-        <ol className="divide-y divide-[var(--db-border-subtle)] rounded-xl border border-[var(--db-border)] bg-[var(--db-surface)]">
+        <ol
+          ref={list}
+          className="divide-y divide-[var(--db-border-subtle)] rounded-xl border border-[var(--db-border)] bg-[var(--db-surface)]"
+        >
           {pages.map((page, index) => {
             const note = accessNote(page, text)
             return (
@@ -282,16 +284,20 @@ export function PagesSection({ baseId, canWrite }: { baseId: string; canWrite: b
                     <Button
                       variant="icon"
                       aria-label={fill(text.pagesMoveUp, { name: page.name })}
-                      disabled={index === 0}
-                      onClick={() => moveTo(page.id, index - 1)}
+                      data-move={`up:${page.id}`}
+                      aria-disabled={index === 0}
+                      className="aria-disabled:opacity-40"
+                      onClick={() => press(page.id, index - 1, 'up')}
                     >
                       <ArrowUp aria-hidden="true" className="h-4 w-4" />
                     </Button>
                     <Button
                       variant="icon"
                       aria-label={fill(text.pagesMoveDown, { name: page.name })}
-                      disabled={index === pages.length - 1}
-                      onClick={() => moveTo(page.id, index + 1)}
+                      data-move={`down:${page.id}`}
+                      aria-disabled={index === pages.length - 1}
+                      className="aria-disabled:opacity-40"
+                      onClick={() => press(page.id, index + 1, 'down')}
                     >
                       <ArrowDown aria-hidden="true" className="h-4 w-4" />
                     </Button>
