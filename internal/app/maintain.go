@@ -113,6 +113,7 @@ func (a *App) StartMaintenance(parent context.Context) error {
 		return err
 	}
 	a.startPgConn(ctx)
+	a.watchNotifyQueue(ctx)
 	a.startAppDatabases(ctx, a.log)
 	a.wg.Add(1)
 	go func() {

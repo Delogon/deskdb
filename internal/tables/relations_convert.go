@@ -684,7 +684,7 @@ func (s *Service) confirmRelation(ctx context.Context, actor auth.Actor, fieldID
 				return err
 			}
 		}
-		if err := s.dropFieldIndexes(ctx, tx, p.field.ID); err != nil {
+		if err := s.dropFieldIndexes(ctx, tx, t, p.field.ID); err != nil {
 			return err
 		}
 		field := p.field

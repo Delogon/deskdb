@@ -429,8 +429,9 @@ func byWho(by *uuid.UUID) string {
 
 // DropForField drops the managed indexes that cover a field, inside the
 // transaction that deletes the field, converts its type or swaps its column.
-// The advisor proposes them again if they are still wanted.
-func (s *Service) DropForField(ctx context.Context, tx pgx.Tx, fieldID uuid.UUID) error {
+// The advisor proposes them again if they are still wanted. lock takes the
+// table; it is called when there is an index to drop.
+func (s *Service) DropForField(ctx context.Context, tx pgx.Tx, fieldID uuid.UUID, lock func() error) error {
 	rows, err := tx.Query(ctx, `SELECT `+indexColumns+` FROM deskdb.managed_indexes WHERE field_ids @> ARRAY[$1]::uuid[] FOR UPDATE`, fieldID)
 	if err != nil {
 		return err
@@ -439,8 +440,14 @@ func (s *Service) DropForField(ctx context.Context, tx pgx.Tx, fieldID uuid.UUID
 	if err != nil {
 		return err
 	}
+	if len(list) == 0 {
+		return nil
+	}
+	s.cancelBuild(ctx, list[0].TableID)
+	if err := lock(); err != nil {
+		return err
+	}
 	for _, x := range list {
-		s.cancelBuild(ctx, x.TableID)
 		if _, err := tx.Exec(ctx, "DROP INDEX IF EXISTS "+sqlbuilder.New().QualIdent(x.schema, x.Name).Text()); err != nil {
 			return fmt.Errorf("advisor: drop index of a changed field: %w", err)
 		}

@@ -312,10 +312,10 @@ func TestUUIDv7KeyAndIndexes(t *testing.T) {
 
 	// An index built partition by partition ends valid and attached; a
 	// partition made afterwards gets it too; a second run changes nothing.
-	if err := e.CreateIndex(ctx, s, "series_v_idx", "(v)"); err != nil {
+	if err := e.CreateIndex(ctx, s, "series_v_idx", "(v)", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.CreateIndex(ctx, s, "series_v_idx", "(v)"); err != nil {
+	if err := e.CreateIndex(ctx, s, "series_v_idx", "(v)", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.Ensure(ctx, s, now, now.AddDate(0, 2, 0)); err != nil {
@@ -349,7 +349,7 @@ func TestSpecsAreChecked(t *testing.T) {
 			t.Errorf("spec %+v was accepted", s)
 		}
 	}
-	if err := e.CreateIndex(ctx, partition.History, "x", "(id)"); err == nil {
+	if err := e.CreateIndex(ctx, partition.History, "x", "(id)", nil); err == nil {
 		t.Error("an index on deskdb.record_history was accepted")
 	}
 }

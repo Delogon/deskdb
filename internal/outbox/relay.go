@@ -27,7 +27,8 @@ type subscription struct {
 // Relay delivers recorded events to its handlers.
 //
 // PostgreSQL notifies it of each new event. It then reads the oldest events,
-// hands them to the handlers, and removes them. Because an event is only
+// hands them to the handlers, and removes them. It also looks by itself every
+// few seconds, so an event without a notification is only late. Because an event is only
 // removed after delivery, a crash costs at most a repeat, never a loss.
 // Handlers therefore treat a repeat as harmless. A durable handler may also
 // fail: the batch then stays and is delivered again after a pause.
@@ -49,6 +50,9 @@ const (
 	retryMin = 500 * time.Millisecond
 	retryMax = 30 * time.Second
 )
+
+// pollEvery is how often the relay looks for events nobody told it about.
+const pollEvery = 5 * time.Second
 
 // NewRelay creates a relay for the pool.
 func NewRelay(pool *pgxpool.Pool) *Relay {
@@ -132,6 +136,10 @@ func (r *Relay) Run(ctx context.Context) error {
 	// Whatever an earlier run left behind is delivered first.
 	r.Flush(ctx)
 
+	pollCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	go r.poll(pollCtx)
+
 	for {
 		if _, err := conn.Conn().WaitForNotification(ctx); err != nil {
 			if ctx.Err() != nil {
@@ -140,6 +148,23 @@ func (r *Relay) Run(ctx context.Context) error {
 			return err
 		}
 		r.Flush(ctx)
+	}
+}
+
+// poll flushes on a timer until ctx ends. A batch that waits for its retry is
+// left to that.
+func (r *Relay) poll(ctx context.Context) {
+	tick := time.NewTicker(pollEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if !r.retry.Load() {
+				r.Flush(ctx)
+			}
+		}
 	}
 }
 

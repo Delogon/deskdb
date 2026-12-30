@@ -427,7 +427,7 @@ func (s *Service) swapConversion(ctx context.Context, r *run) error {
 			}
 		}
 		if field.Unique {
-			if err := dropUniqueIndex(ctx, tx, t.SchemaName, field.ID); err != nil {
+			if err := s.dropUniqueIndex(ctx, tx, t, field.ID); err != nil {
 				return err
 			}
 			if err := createUniqueIndex(ctx, tx, t, field.ID, conv.NewColumn); err != nil {
@@ -438,10 +438,13 @@ func (s *Service) swapConversion(ctx context.Context, r *run) error {
 				return err
 			}
 		}
+		if err := s.lockTableOf(ctx, tx, t); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, "DROP TRIGGER IF EXISTS "+triggerName(conv.ID)+" ON "+table); err != nil {
 			return fmt.Errorf("tables: swap: %w", err)
 		}
-		if err := s.dropFieldIndexes(ctx, tx, field.ID); err != nil { // M7-D02
+		if err := s.dropFieldIndexes(ctx, tx, t, field.ID); err != nil { // M7-D02
 			return err
 		}
 

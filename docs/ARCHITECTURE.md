@@ -223,7 +223,7 @@ A type change that can rewrite values safely is instant. One that cannot runs in
 
 ### 5.5 Change events
 
-Every write also inserts an event into an outbox table, in the same transaction. A trigger notifies the relay, which is delivered only when the transaction commits, so an event is never announced before it exists or for a change that was rolled back. The relay reads the outbox and feeds the WebSocket hub, and later automations, webhooks and record history. An event is removed only after it was handed on, so a crash costs a repeat, never a loss, and handlers treat a repeat as harmless.
+Every write also inserts an event into an outbox table, in the same transaction. A trigger notifies the relay, which is delivered only when the transaction commits, so an event is never announced before it exists or for a change that was rolled back. The relay also looks at the outbox every five seconds, so an event without a notification is only late. The relay reads the outbox and feeds the WebSocket hub, and later automations, webhooks and record history. An event is removed only after it was handed on, so a crash costs a repeat, never a loss, and handlers treat a repeat as harmless.
 
 The hub is in memory. Postgres is the source of truth, so nothing is lost across a restart; a client that reconnects fetches fresh data first, because what was sent while it was away is gone. If PostgreSQL drops its connection, the relay starts again with increasing pauses instead of waiting for the app to restart.
 

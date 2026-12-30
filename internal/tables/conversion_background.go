@@ -308,6 +308,8 @@ func (s *Service) expandConversion(ctx context.Context, tx pgx.Tx, actor auth.Ac
 	stmts := []string{add, trigger}
 	if plan.to.Virtual() { // M8-P17: a link has no column
 		stmts = stmts[1:]
+	} else if err := s.lockTableOf(ctx, tx, t); err != nil {
+		return api.Field{}, err
 	}
 	for _, stmt := range stmts {
 		if _, err := tx.Exec(ctx, stmt); err != nil {
@@ -412,14 +414,18 @@ func (s *Service) abandonTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, state,
 	if conv.State != conversionRunning {
 		return conv, errConversionEnded
 	}
+	var baseID uuid.UUID
 	var schema, physical, fieldName string
 	err = tx.QueryRow(ctx, `
-		SELECT b.schema_name, t.physical_name, coalesce(f.name, '')
+		SELECT b.id, b.schema_name, t.physical_name, coalesce(f.name, '')
 		FROM deskdb.tables t JOIN deskdb.bases b ON b.id = t.base_id
 		LEFT JOIN deskdb.fields f ON f.id = $2
-		WHERE t.id = $1`, conv.TableID, conv.FieldID).Scan(&schema, &physical, &fieldName)
+		WHERE t.id = $1`, conv.TableID, conv.FieldID).Scan(&baseID, &schema, &physical, &fieldName)
 	if err != nil {
 		return conversionRow{}, fmt.Errorf("tables: end field conversion: %w", err)
+	}
+	if err := s.lockTable(ctx, tx, baseID, schema, physical); err != nil {
+		return conversionRow{}, err
 	}
 	table := sqlbuilder.New().QualIdent(schema, physical).Text()
 	for _, stmt := range []string{

@@ -290,20 +290,21 @@ func ensureError(s Spec, err error) error {
 func (e *Engine) DropBefore(ctx context.Context, s Spec, cutoff time.Time) ([]Partition, error) {
 	var out []Partition
 	err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
-		var err error
+		err := db.SetLocalTimeouts(ctx, tx, db.KeepTimeout, lockTimeout)
+		if err != nil {
+			return err
+		}
 		out, err = e.DropBeforeTx(ctx, tx, s, cutoff)
 		return err
 	})
 	return out, err
 }
 
-// DropBeforeTx is DropBefore in the caller's transaction. A partition with an
+// DropBeforeTx is DropBefore in the caller's transaction, under the caller's
+// lock_timeout: the drop needs the whole parent for itself. A partition with an
 // open start is never dropped.
 func (e *Engine) DropBeforeTx(ctx context.Context, tx pgx.Tx, s Spec, cutoff time.Time) ([]Partition, error) {
 	if err := s.validate(); err != nil {
-		return nil, err
-	}
-	if err := db.SetLocalTimeouts(ctx, tx, db.KeepTimeout, lockTimeout); err != nil {
 		return nil, err
 	}
 	var rows pgx.Rows
@@ -443,7 +444,11 @@ func PartitionIndexName(index, partition string) string {
 // invalid is built again. Partitions created later get the index when they
 // are attached. Base parents only; the history's indexes come from migrations.
 // Callers run it as heavy work (jobs.Runner.Heavy).
-func (e *Engine) CreateIndex(ctx context.Context, s Spec, name, definition string) error {
+//
+// attach runs the statement that attaches the index of a partition. It needs
+// that index for itself, and every reader of the partition holds it, so the
+// caller says how to wait. Nil runs it as it is.
+func (e *Engine) CreateIndex(ctx context.Context, s Spec, name, definition string, attach func(stmt string) error) error {
 	if err := s.validate(); err != nil {
 		return err
 	}
@@ -469,6 +474,9 @@ func (e *Engine) CreateIndex(ctx context.Context, s Spec, name, definition strin
 		return err
 	}
 	defer conn.Release()
+	if attach == nil {
+		attach = func(stmt string) error { _, err := conn.Exec(ctx, stmt); return err }
+	}
 	for _, p := range parts {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -496,7 +504,7 @@ func (e *Engine) CreateIndex(ctx context.Context, s Spec, name, definition strin
 			}
 		}
 		if !attached {
-			if _, err := conn.Exec(ctx, "ALTER INDEX "+parentIdx+" ATTACH PARTITION "+sqlbuilder.Ident(s.Schema, idx)); err != nil {
+			if err := attach("ALTER INDEX " + parentIdx + " ATTACH PARTITION " + sqlbuilder.Ident(s.Schema, idx)); err != nil {
 				return fmt.Errorf("partition: attach index %s: %w", idx, err)
 			}
 		}

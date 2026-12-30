@@ -405,6 +405,9 @@ func (a *App) Start(parent context.Context) error {
 		defer a.wg.Done()
 		a.Backups.StartVerify(ctx, a.process != ProcessServe) // M5 review S1: the cleanup needs the owner
 	}()
+	if a.process != ProcessServe {
+		a.watchNotifyQueue(ctx)
+	}
 	a.startPITR(ctx) // M5-S12
 
 	a.startHeavy(ctx) // M7 heavy lane

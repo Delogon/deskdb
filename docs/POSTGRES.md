@@ -31,6 +31,8 @@ A new database has `statement_timeout` 10 minutes, `lock_timeout` 1 minute and `
 
 The same happens to every app database when the [disk guard](OPERATIONS.md#disk-full) reaches its warning line, before DeskDB itself stops taking changes. These are defaults: a program that sets `default_transaction_read_only = off` itself can still write.
 
+**The server is shared.** The login can use processor time, disk and the write-ahead log like any program on the server. It can also use the server's one [queue for NOTIFY](#the-queue-for-notify), which DeskDB watches.
+
 **Dropping** takes two steps. Switching a database off stops the login and ends its sessions. The database is kept for 7 days, and you can restore it. Then DeskDB drops it. You can also drop it at once; you type its name for that. DeskDB writes a [last backup](BACKUP.md#the-last-backup-before-a-drop) first. While that fails, the database stays, and the page offers to delete it without one.
 
 **Backups.** Every backup of DeskDB holds the app databases too, and one is backed up a last time before it is dropped. You can restore one alone. [BACKUP.md](BACKUP.md#app-databases) describes it. After a restore of DeskDB on another server the databases are back with it; set a new password for each login.
@@ -150,7 +152,7 @@ When a workspace starts to require two factors, connections made in a session wi
 
 A program that keeps prepared statements can get PostgreSQL's error `cached plan must not change result type` once after a change. Connect again.
 
-DeskDB ends a session that is in the way when it builds the views or changes a table. Keep transactions short.
+DeskDB ends a session that is in the way when it builds the views or changes a table, such as when a field is added. A change waits for the table for two seconds at a time, so that others can go on using it, and says after about 30 seconds that the table is in use. When `deskdb maintain` does not run, nobody ends the session, and such a change can fail. Keep transactions short.
 
 A restore over a base, and a restore of the whole instance, build the views again. Before you restore the instance, close the programs that are connected: DeskDB is stopped then and cannot end their sessions, and an open transaction makes the restore wait.
 
@@ -158,8 +160,23 @@ A restore over a base, and a restore of the whole instance, build the views agai
 
 - **See names in PostgreSQL's catalog.** Every role can read it. It holds the names of schemas, tables and columns, and the definitions of the views of other connections and of read-only SQL. These contain names of tables and fields of other bases and names of select options, but no records. Give connections only to people who may know these names.
 - **Use the server.** Its settings limit time, memory and the number of sessions, but a login can lift some of them. DeskDB ends its transactions after five minutes.
+- **Notify.** Every role may use `LISTEN` and `NOTIFY`, in their one [queue](#the-queue-for-notify) for the whole server.
 - **Make large objects**, on a server where no superuser closed that. PostgreSQL lets every role call `lo_create`, `lo_from_bytea` and similar functions, and only a superuser can take that away. `deskdb migrate` with a superuser connection does it in DeskDB's database, and [INSTALL.md](INSTALL.md#roles-for-postgres-connections) has the statement for you to run. Without it, a login can store data, but it reads nothing more. The check every five minutes finds the object and switches the login off.
 - **Write into the write-ahead log** with `pg_logical_emit_message`, on a server where no superuser closed that either. It leaves no object, so the check does not see it. The images take this function away; for your own PostgreSQL the statement is in [INSTALL.md](INSTALL.md#roles-for-postgres-connections).
+
+## The queue for NOTIFY
+
+PostgreSQL has one queue for `NOTIFY` for the whole server, and no right that closes it. Taking `pg_notify()` away does not help, because the statement `NOTIFY` does not need it. The queue keeps what a listening session has not read yet, and a session does not read while it is in a transaction. So a session that listens and keeps a transaction open, while another one notifies all the time, fills the queue. In a full queue, every transaction that notifies fails, and DeskDB's own changes do that.
+
+`deskdb maintain` reads every 15 seconds how full the queue is. From 10 % on it does this:
+
+1. It ends the sessions of database logins that are notifying at that moment.
+2. It ends the sessions of database logins with a transaction older than 15 seconds, one login after the other, until the queue is below 10 %. DeskDB cannot see which session listens, so this can end a long transaction that has nothing to do with it.
+3. It raises the alert `pgconn.notify_queue`, which names the logins. The alert goes after an hour below 10 %.
+
+The logins stay on. If one comes back with it, switch it off. Programs that use `LISTEN` should do it on a connection of their own, outside a transaction.
+
+DeskDB ends only sessions of its database logins. If another program on the server holds the queue, the alert stays, and is critical. `SELECT pg_notification_queue_usage()` shows how full it is, from 0 to 1, and PostgreSQL's log names the process that holds it once the queue is half full.
 
 ## The certificate
 
