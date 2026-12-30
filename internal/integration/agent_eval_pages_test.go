@@ -12,6 +12,7 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/evalagent"
 	"github.com/Delogon/deskdb/internal/pages"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 // M8-P14: what the page tasks of the evaluation set add to the demo base
@@ -183,6 +184,7 @@ func TestAgentEvalPageRefusals(t *testing.T) {
 // The checks of the page tasks bite: a page that was not fixed, and a page
 // with a button that nobody asked for, do not count as solved.
 func TestAgentEvalPageChecksCatchWhatIsWrong(t *testing.T) {
+	testutil.SkipOtherShards(t) // the subtests skip themselves, and this reads what they say
 	run := func(id string, change func(*evalagent.Task)) string {
 		var task evalagent.Task
 		for _, candidate := range loadEvalTasks(t) {

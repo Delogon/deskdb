@@ -133,27 +133,11 @@ func (s *relationsSource) refresh(ctx context.Context, t tables.Table) {
 
 // others loads the tables of the base of t, without t.
 func (s *relationsSource) others(ctx context.Context, t tables.Table) ([]tables.Table, error) {
-	rows, err := s.d.Pool.Query(ctx,
-		`SELECT id FROM deskdb.tables WHERE base_id = $1 AND id <> $2 AND deleted_at IS NULL ORDER BY ordinal, id`, t.BaseID, t.ID)
+	list, err := s.d.Tables.TablesWithFields(ctx, s.d.Pool, t.BaseID)
 	if err != nil {
-		return nil, fmt.Errorf("list tables: %w", err)
+		return nil, err
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-	if err != nil {
-		return nil, fmt.Errorf("list tables: %w", err)
-	}
-	out := make([]tables.Table, 0, len(ids))
-	for _, id := range ids {
-		other, err := s.d.Tables.Load(ctx, id)
-		if kernel.AsNotFound(err) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, other)
-	}
-	return out, nil
+	return slices.DeleteFunc(list, func(o tables.Table) bool { return o.ID == t.ID }), nil
 }
 
 func relationSources(t tables.Table) []tables.Field {
@@ -188,10 +172,6 @@ func (a referenceChoice) better(b referenceChoice) bool {
 }
 
 func (s *relationsSource) find(ctx context.Context, t tables.Table) ([]tablehealth.Finding, error) {
-	others, err := s.others(ctx, t)
-	if err != nil {
-		return nil, err
-	}
 	out := []tablehealth.Finding{}
 	sources := relationSources(t)
 	sample := min(relationSample, s.d.MaxRecords)
@@ -205,6 +185,15 @@ func (s *relationsSource) find(ctx context.Context, t tables.Table) ([]tableheal
 		if c.Candidate() {
 			columns[f.ID] = c
 		}
+	}
+	// Most tables of a large base have nothing to compare: the rest of the base
+	// is not read for them.
+	if len(columns) == 0 && !slices.ContainsFunc(t.Fields, func(f tables.Field) bool { return f.Type == fieldtypes.Link }) {
+		return out, nil
+	}
+	others, err := s.others(ctx, t)
+	if err != nil {
+		return nil, err
 	}
 	best := map[uuid.UUID]referenceChoice{}
 	for _, other := range others {

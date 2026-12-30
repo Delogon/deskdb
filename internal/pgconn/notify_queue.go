@@ -188,10 +188,10 @@ func queueUsage(ctx context.Context, q db.Querier) (float64, error) {
 // notifying returns the sessions of logins that are committing a NOTIFY. Such
 // a commit holds or waits for the lock of "database 0" that keeps the queue
 // in order; every role may see that, unlike the statement. The lock is held
-// shortly, so this looks a few times.
+// shortly, so this looks many times.
 func (w *QueueWatch) notifying(ctx context.Context) ([]int32, error) {
 	var pids []int32
-	for range 20 {
+	for range 80 {
 		now, err := collect[int32](ctx, w.m.pool, `
 			SELECT a.pid FROM pg_locks k JOIN pg_stat_activity a ON a.pid = k.pid
 			WHERE k.locktype = 'object' AND k.database = 0 AND k.classid = 'pg_database'::regclass AND k.objid = 0
@@ -203,7 +203,7 @@ func (w *QueueWatch) notifying(ctx context.Context) ([]int32, error) {
 		select {
 		case <-ctx.Done():
 			return pids, ctx.Err()
-		case <-time.After(20 * time.Millisecond):
+		case <-time.After(5 * time.Millisecond):
 		}
 	}
 	slices.Sort(pids)

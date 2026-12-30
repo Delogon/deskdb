@@ -33,7 +33,9 @@ func TestLoginsCannotFillTheNotificationQueue(t *testing.T) {
 	holder := f.mustConnect(reader, "")
 	idle := f.mustConnect(reader, "")
 	young := f.mustConnect(writer, writer.Database)
-	flood := f.mustConnect(writer, writer.Database)
+	// In the holder's database: since PostgreSQL 19, a session is only behind on
+	// notifications of a channel of its own database that it listens to.
+	flood := f.mustConnect(reader, "")
 	for _, sql := range []string{`SET statement_timeout = 0`, `SET idle_in_transaction_session_timeout = 0`, `LISTEN x`, `BEGIN`, `SELECT 1`} {
 		if err := run(holder, sql); err != nil {
 			t.Fatalf("%s: %v", sql, err)
@@ -54,7 +56,10 @@ func TestLoginsCannotFillTheNotificationQueue(t *testing.T) {
 		t.Errorf("sessions are ended from %v on", w.Threshold)
 	}
 	w.Threshold, w.MinAge = 5e-5, 700*time.Millisecond
-	for usage() < 2*w.Threshold {
+	for round := 0; usage() < 2*w.Threshold; round++ {
+		if round == 100 {
+			t.Fatalf("the queue does not fill: %g", usage())
+		}
 		if err := notify(flood); err != nil {
 			t.Fatal(err)
 		}
@@ -68,7 +73,7 @@ func TestLoginsCannotFillTheNotificationQueue(t *testing.T) {
 	go func() {
 		defer close(flooded)
 		// Bounded, whatever happens: 400 kB in each round.
-		for range 200 {
+		for range 400 {
 			if stop.Load() || notify(flood) != nil {
 				return
 			}
@@ -108,7 +113,7 @@ func TestLoginsCannotFillTheNotificationQueue(t *testing.T) {
 			said = fmt.Sprint(a.Severity, a.Args["logins"])
 		}
 	}
-	if !strings.Contains(said, "warning") || !strings.Contains(said, reader.Role) || !strings.Contains(said, writer.Database) {
+	if !strings.Contains(said, "warning") || !strings.Contains(said, reader.Role) {
 		t.Errorf("the alert says %q", said)
 	}
 }

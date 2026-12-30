@@ -3,6 +3,7 @@ export {
   encodeTSV,
   formatClipboardCell,
   isOwnCopy,
+  numberText,
   ownNumberPaste,
   parseClipboardCell,
   parseClipboardHTML,

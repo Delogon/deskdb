@@ -255,8 +255,11 @@ describe('numbers in German', () => {
     await waitFor(() => expect(document.activeElement).toBe(input))
     expect(input.getAttribute('aria-invalid')).toBe('true')
     expect(input.className).toContain('border-[var(--db-danger)]')
-    expect(document.getElementById(input.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
-      'Bitte geben Sie eine Zahl ein, zum Beispiel 1,5.',
+    // The German texts load on their own.
+    await waitFor(() =>
+      expect(
+        document.getElementById(input.getAttribute('aria-describedby') ?? '')?.textContent,
+      ).toBe('Bitte geben Sie eine Zahl ein, zum Beispiel 1,5.'),
     )
     const tags = screen.getByRole('group', { name: /Tags/ })
     expect(tags.getAttribute('aria-invalid')).toBe('true')

@@ -166,7 +166,7 @@ function decimalCell(coefficient: bigint, scale: number): number | string {
   return String(number) === text ? number : `\u0000${text}`
 }
 
-function numberText(value: unknown): string {
+export function numberText(value: unknown): string {
   const text = String(value)
   return text.charCodeAt(0) === 0 ? text.slice(1) : text
 }

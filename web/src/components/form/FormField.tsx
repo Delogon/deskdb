@@ -5,6 +5,7 @@ import {
   getSelectOptions,
   inputNumberText,
   numberLocale,
+  numberText,
   ownNumberPaste,
   parseClipboardCell,
 } from '@deskdb/grid'
@@ -56,7 +57,7 @@ export function initialValue(field: GridColumn): DraftValue {
 export function conditionValue(field: GridColumn, value: DraftValue): unknown {
   if (field.type !== 'number' || typeof value !== 'string' || !value.trim()) return value
   try {
-    return formatClipboardCell(parseClipboardCell(value, field), field)
+    return numberText(parseClipboardCell(value, field))
   } catch {
     return value
   }
