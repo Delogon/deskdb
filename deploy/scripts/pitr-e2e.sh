@@ -5,11 +5,12 @@
 #   1. start, migrate, serve; the first base backup is taken and verified by itself;
 #   2. chaos: SIGKILL the app and then PostgreSQL while WAL is written and shipped; the chain must
 #      stay unbroken (no gap, every segment shipped);
-#   3. write mark 1, take the moment T, write mark 2, let the WAL be shipped;
+#   3. make an app database (docs/POSTGRES.md), so after the base backup; write mark 1, take the
+#      moment T, write mark 2, let the WAL be shipped;
 #   4. destroy PostgreSQL's data volume (a lost disk), start a new empty one;
 #   5. `deskdb restore --to T --kit` (planned from the archive listing alone: the catalogue is
 #      gone), restore-apply.sh in the postgres container, start: mark 1 is there, mark 2 is not,
-#      the server runs on a new timeline and the app is healthy again.
+#      in the app database too, the server runs on a new timeline and the app is healthy again.
 # all-in-one (the aio image): the same writes, then maintenance mode, `deskdb restore --to T`,
 #   a normal start applies the stage; mark 1 only.
 #
@@ -55,6 +56,8 @@ dc() { docker compose -p "$P" -f "$deploy_dir/compose.yml" "$@"; }
 # SQL as the bootstrap superuser over the postgres container's socket (checks only).
 sql() { dc exec -T postgres psql -XAtq -v ON_ERROR_STOP=1 -U deskdb -d deskdb -c "$1"; }
 is() { [ "$(sql "$2" 2>/dev/null)" = "$1" ]; }
+# The same in the app database that step 3 makes.
+appsql() { dc exec -T postgres psql -XAtq -v ON_ERROR_STOP=1 -U deskdb -d app_e2e -c "$1"; }
 healthy() { dc exec -T deskdb /deskdb healthcheck; }
 
 cleanup() {
@@ -127,12 +130,27 @@ missing=$(sql "with b as (select ('x' || substr(start_segment, 9, 8))::bit(32)::
 [ "$missing" = 0 ] || die "$missing segments are missing from the chain"
 echo "chain unbroken after the kills"
 
+say "compose: an app database, made after the base backup"
+# What the admin API writes, but an hour old: the check at the start of the maintenance process
+# queues the work for a login that waits so long. Nobody signs in as it, so any verifier will do.
+app_role=deskdb_a_pitretoetest
+sql "insert into deskdb.pg_logins (id, kind, role_name, database_name, conn_limit, pending_verifier, created_at, updated_at)
+	values ('00000000-0000-4000-8000-000000000001', 'app', '$app_role', 'app_e2e', 5,
+		'SCRAM-SHA-256\$4096:' || encode(substr(sha256('salt'), 1, 16), 'base64') || '\$' || encode(sha256('a'), 'base64') || ':' || encode(sha256('b'), 'base64'),
+		now() - interval '1 hour', now() - interval '1 hour');
+	insert into deskdb.app_databases (id, slug, login_id) values ('00000000-0000-4000-8000-000000000002', 'e2e', '00000000-0000-4000-8000-000000000001')"
+dc restart deskdb-maintain
+wait_until 120 "the app database made" is active "select state from deskdb.pg_logins where role_name = '$app_role'"
+appsql "create table marks (id int primary key)"
+
 say "compose: mark 1, the moment T, mark 2"
 sql "insert into public.marks (id) values (1)"
+appsql "insert into marks values (1)"
 sleep 2
 T=$(sql "select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US')")
 sleep 2
 sql "insert into public.marks (id) values (2)"
+appsql "insert into marks values (2)"
 churn
 shipped_up_to_now
 sysid=$(sql "select system_identifier from pg_control_system()")
@@ -154,6 +172,9 @@ dc up -d --no-build postgres
 wait_until 300 "recovery finished" is f "select pg_is_in_recovery()"
 got=$(sql "select string_agg(id::text, ',' order by id) from public.marks")
 [ "$got" = 1 ] || die "marks after the restore: '$got', want '1'"
+got=$(appsql "select string_agg(id::text, ',' order by id) from marks")
+[ "$got" = 1 ] || die "marks in the app database after the restore: '$got', want '1'"
+[ "$(sql "select pg_get_userbyid(datdba) from pg_database where datname = 'app_e2e'")" = "$app_role" ] || die "the app database lost its owner"
 tl=$(sql "select timeline_id from pg_control_checkpoint()")
 [ "$tl" -gt 1 ] || die "the restored server is still on timeline $tl"
 echo "restored: marks = $got, timeline $tl"
@@ -175,6 +196,8 @@ aio_run() {
 		-e AIO_POSTGRES_ARGS="-c archive_timeout=5s" "$@" "$aio_image" >/dev/null
 }
 asql() { docker exec "$aio" sh -c '. /data/roles.env && psql "$DESKDB_OWNER_DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 -c "$1"' sh "$1"; }
+# aapp <sql>: the same in the database app_e2e.
+aapp() { docker exec "$aio" sh -c '. /data/roles.env && psql "$DESKDB_OWNER_DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 -c "\connect app_e2e" -c "$1"' sh "$1"; }
 ais() { [ "$(asql "$2" 2>/dev/null)" = "$1" ]; }
 aio_healthy() { docker exec "$aio" /usr/local/bin/deskdb healthcheck; }
 aio_run
@@ -182,10 +205,14 @@ wait_until 180 "aio healthy" aio_healthy
 ais on "show archive_mode" || die "aio: archive_mode is not on"
 asql "create table public.marks (id int primary key)"
 wait_until 300 "aio: a verified base backup" ais t "select exists (select from deskdb.pitr_base_backups where status = 'done' and verify = 'ok')"
+asql "create database app_e2e" # after the base backup; as good as one that DeskDB makes
+aapp "create table marks (id int primary key)"
 asql "insert into public.marks values (1)"
+aapp "insert into marks values (1)"
 sleep 2
 T=$(asql "select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US')")
 sleep 2
+aapp "insert into marks values (2)"
 seg=$(asql "insert into public.marks values (2); select pg_walfile_name(pg_current_wal_insert_lsn())" | tail -n 1)
 # archive_timeout (5 s) finishes the segment; the shipper takes it from there.
 wait_until 120 "aio: $seg shipped" ais t "select exists (select from deskdb.pitr_segments where name >= '$seg' and shipped_at is not null)"
@@ -200,5 +227,7 @@ aio_run
 wait_until 300 "aio healthy after the restore" aio_healthy
 got=$(asql "select string_agg(id::text, ',' order by id) from public.marks")
 [ "$got" = 1 ] || die "aio: marks after the restore: '$got', want '1'"
+got=$(aapp "select string_agg(id::text, ',' order by id) from marks")
+[ "$got" = 1 ] || die "aio: marks in the app database after the restore: '$got', want '1'"
 echo "all-in-one restored: marks = $got"
 say "point-in-time recovery end to end: passed"

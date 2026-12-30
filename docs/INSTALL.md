@@ -131,6 +131,7 @@ DeskDB can hand out PostgreSQL logins of their own: read connections to a base, 
 |---|---|
 | `deskdb_c_<12 characters>` | A read connection. It reads the views in its own schema `c_<the same 12 characters>` and nothing else. |
 | `deskdb_a_<12 characters>` | The owner of one app database `app_<name>`. It cannot connect to DeskDB's own database. |
+| `deskdb_t_<12 characters>` | The login of one backup, restore or restore drill of an app database. It can do what the owner of that database can, for 13 hours at most, and is dropped at the end. |
 
 **Who makes them.** Only `deskdb maintain`, as `deskdb_owner`, which needs `CREATEROLE` for it. PostgreSQL lets such a role manage only the roles it made itself, and it cannot give them `SUPERUSER`, `REPLICATION` or `BYPASSRLS`. `deskdb serve` only writes down what is wanted. `deskdb migrate` with a superuser connection sets this up. On an install whose `deskdb_owner` does not have the right yet, DeskDB says that connections are not available. A superuser runs this once:
 

@@ -94,6 +94,9 @@ func (a *Apps) runDumpLogin(ctx context.Context, job jobs.Job[dumpLoginArgs]) er
 	if err := a.m.ready(ctx); err != nil {
 		return err
 	}
+	if job.Args.Role == "" {
+		return jobs.Skip("no login is asked for")
+	}
 	if !tempRE.MatchString(job.Args.Role) {
 		return jobs.Permanent(errors.New("pgconn: not the name of a temporary login"))
 	}

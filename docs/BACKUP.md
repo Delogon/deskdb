@@ -9,8 +9,9 @@ The database part of the archive is written by `pg_dump` and read back by `pg_re
 ```
 deskdb backup [--output <file>|-] [--base <base id>] [--plain]
 deskdb restore [--yes] [--force-replace] [--skip-attachments]
-               [--target-schema <name>] [--with-metadata]
+               [--target-schema <name>] [--with-metadata] [--skip-app-databases]
                [--passphrase-file <file> | --kit <file> | --recovery-key-file <file>] <archive>
+deskdb restore --app-database <name> [--yes] [--kit <file> | ...] <archive>
 ```
 
 Both read the usual `DESKDB_*` configuration (`DESKDB_DATABASE_URL`, `DESKDB_DATA_DIR`, the attachment settings).
@@ -24,6 +25,7 @@ Both read the usual `DESKDB_*` configuration (`DESKDB_DATABASE_URL`, `DESKDB_DAT
 | Part | How |
 | --- | --- |
 | Database | `pg_dump` of the whole database in custom format, uncompressed (`-Fc -Z0`: the archive is compressed already): the `deskdb` schema with `schema_migrations`, every base schema (`b_*`), and the extensions the database has. |
+| [App databases](#app-databases) | `pg_dump -Fc -Z0` of each `app_…` database. |
 | Attachments, local backend | Every file under `DESKDB_DATA_DIR/attachments`, including files only the trash still refers to. |
 | Attachments, S3 backend | `attachments-s3.json`: bucket, endpoint, region and the object keys that rows refer to. **The objects are not in the archive.** Back the bucket up with the means of the storage provider (versioning, replication). |
 
@@ -37,7 +39,8 @@ A gzip-compressed tar stream. Entries, in order:
 2. `db/database.dump/<NNNNNN>`: the output of `pg_dump -Fc -Z0`, cut into chunks of about 4 MiB (a tar entry needs its size up front, and pg_dump's is not known until it ends). Concatenating the chunks gives the dump that `pg_restore` reads.
 3. Base archives only: `data/deskdb/<table>/<NNNNNN>.copy`, the `COPY` text-format stream of the base's rows of one `deskdb` table, cut into chunks the same way.
 4. `attachments/<workspace id>/<file id>[.png]` (local backend), or `attachments-s3.json`.
-5. `trailer.json`: for each entry above its size, SHA-256 and, for data chunks, row count; the row count of each table, counted in the backup's snapshot; for a base archive the value of every sequence owned by a column of the `deskdb` tables it holds (the dump has those of its own tables); attachment keys that rows referenced but storage did not have.
+5. `app-databases/<database>.dump/<NNNNNN>`: the `pg_dump` output of each app database, cut into chunks like the main dump. The manifest lists the databases with their size on the server (`appDatabases`).
+6. `trailer.json`: for each entry above its size, SHA-256 and, for data chunks, row count; the row count of each table, counted in the backup's snapshot; for a base archive the value of every sequence owned by a column of the `deskdb` tables it holds (the dump has those of its own tables); attachment keys that rows referenced but storage did not have; for each app database the size and SHA-256 of its dump, or why it could not be made.
 
 Checksums cannot be known before an entry is streamed, so the manifest cannot carry them. The trailer does, and a reader verifies every entry against it. An archive without a trailer is incomplete and is refused.
 
@@ -87,6 +90,8 @@ If the process dies between steps 2 and 4, the old contents are still in the `*_
 
 `--skip-attachments` restores the database only. A restore of files into an S3-backed instance is not supported; use `--skip-attachments` and upload the files of `attachments/` yourself.
 
+After that, the [app databases](#app-databases) in the archive are restored one by one. One that fails does not undo the rest: the command names it and ends with an error, and you can try it again with `--app-database`.
+
 ### The server must not run
 
 A running server holds a shared advisory lock on a connection of its own (`backup.HoldServerLock`); restore takes the lock exclusively and refuses if it cannot. As a second line, restore refuses while another session named `deskdb` is connected to the database, which also catches a running `deskdb migrate`. Stop the server, restore, start the server.
@@ -111,6 +116,56 @@ Put the archive on the volume (for example `/data/restore.tar.gz`) if `/tmp` is 
 ### Older data layouts
 
 The database stores a data layout version (`deskdb.instance_meta`, key `layout_version`), separate from the migration number, and every archive records it in the manifest (`layoutVersion`). A restore of an instance archive from an older layout (or from before the layout was recorded) shows a warning in its plan, and after the commit and the newer migrations it upgrades the data to the layout of the running build. A restore of a base archive runs the layout steps on that base inside its transaction. An archive with a newer layout than the build is refused. See [`UPGRADING.md`](UPGRADING.md).
+
+## App databases
+
+Status: PC05. Code: `internal/backup/appdb.go`, `internal/backup/backupops/appdb.go`, `internal/pgconn/appdb_copy.go`, `internal/pgconn/appdb_backup.go`, migration 0103.
+
+A backup of the instance (scheduled, "Back up now", `deskdb backup`) also dumps every [app database](POSTGRES.md#app-databases) into the same archive, with the same encryption. The copies on further targets, the read-back after each run and `deskdb backup verify` cover them; a damaged dump is reported with the name of its database. The backup before an upgrade leaves them out, because an upgrade does not touch them.
+
+- Each app database is dumped in a snapshot of its own, some time after DeskDB's. The archive does not hold one moment of all databases. [Point-in-time recovery](PITR.md) does.
+- An app database that cannot be dumped does not fail the backup: another program must not be able to stop DeskDB's backups. The run's warning names it, and the alert `backup.appdb_failed` stays until a run has all of them.
+
+### Whose rights are used
+
+The content of an app database belongs to another program, which can put code into it. So `pg_dump` and `pg_restore` never sign in as DeskDB's owner role. For each run `deskdb maintain`, or the command, makes a login `deskdb_t_…` that is a member of the app's role and has no other right. It is dropped when the run ends, and stops working after 13 hours in any case. `SET ROLE` from the owner role would not be enough: code in the database could undo it.
+
+On PostgreSQL that you configure yourself, `pg_hba.conf` must let these logins in from DeskDB's addresses; see [POSTGRES.md](POSTGRES.md#binary-systemd-and-external-postgresql).
+
+### Restore one
+
+`POST /api/v1/admin/app-databases/{id}/restore-backup`, or on the command line, while DeskDB runs:
+
+```sh
+deskdb restore --app-database shop deskdb-backup-….tar.gz.enc
+docker compose -f deploy/compose.yml run --rm deskdb-maintain restore --app-database shop /data/backups/…
+```
+
+The dump goes into a new database. When the whole archive was read, every checksum was right and `pg_restore` succeeded, the sessions on the app database end and the new one takes its name, in one transaction. Then the old one is dropped. Until that moment nothing changes, so a failed restore keeps the old database. There must be room on the disk for both.
+
+The login keeps its password. Settings of the database (`ALTER DATABASE … SET`) are kept as they are now. The app database must exist in DeskDB. For one that was dropped, make a new one with the same name first.
+
+### Restore with the instance
+
+`deskdb restore` restores the app databases after DeskDB's own data, and replaces those of the same name. `--skip-app-databases` leaves them out. An app database made after the backup stays on the server, but DeskDB no longer knows it.
+
+On another server the databases come back with their content. Their logins are made again without a password, so set a new one for each. If an app database could not be restored, or was skipped, DeskDB shows it as missing. It then refuses a new password, so that no empty database appears in its place. Restore it, or say that you want to start with an empty one (`…/start-empty`).
+
+A copy of DeskDB on the *same* server cannot restore the app databases: they belong to the first one.
+
+### The last backup before a drop
+
+Before DeskDB drops an app database, it writes an archive of this database alone, `deskdb-backup-app-<name>-<UTC time>-<id>.tar.gz`, to the primary target and to every further target, and reads it back. Without a good archive on the primary target nothing is dropped, and DeskDB tries again: eight times over some hours, then again with the next check. The app database shows the error. To drop it without a last backup, send `skipBackup: true` with the drop.
+
+This is a job of its own (`pgconn.final_backup`), so a large database does not hold up the work on other logins.
+
+These archives are kept as long as a backup of the same moment could be: while fewer than `keep_last` backups are newer, or for `keep_daily` days, `keep_weekly` weeks or `keep_monthly` months of 31 days, whichever is longest. `GET /api/v1/admin/app-databases/backups?name=shop` lists every stored archive that holds a database, also after it was dropped.
+
+### Limits
+
+- What the owner of the database may not read is not in the dump. A table with `FORCE ROW LEVEL SECURITY` makes the dump fail.
+- Grants to other roles, publications and subscriptions do not come back.
+- An extension that a superuser made (pgvector, for example) cannot be made by the restore, which then fails. DeskDB does not offer such extensions to app databases.
 
 ## Scheduled backups
 
@@ -286,7 +341,8 @@ Every Sunday at 04:30 UTC (job `backups.verify_restore`, priority below everythi
 2. the archive is streamed from its target into `pg_restore --single-transaction --exit-on-error --no-owner --no-privileges` while the same pass checks its checksums (so the drill does not need space for a copy of the archive);
 3. the row count of every table is compared with the trailer's (counted in the backup's snapshot); any difference fails the drill;
 4. `pg_amcheck --heapallindexed` checks every heap and B-tree index of the copy (the `amcheck` extension is installed in the scratch database only). `pg_amcheck` is found like `pg_dump`: beside the program `DESKDB_PG_DUMP` names, else in `PATH`. When it is missing, or the role may not install the extension, this step is skipped (it is, in the shipped compose and all-in-one setups: the app image has no `pg_amcheck`, and `deskdb_owner` is not a superuser, so it cannot create `amcheck`) and the drill says why (`amcheck_status = skipped`); corruption fails the drill;
-5. the scratch database is dropped, also when the drill failed or was canceled.
+5. the largest [app database](#app-databases) under 1 GB is restored into a scratch database of its own, `deskdb_appdrill_…`, by a login with no other rights, and opened. When none can be restored, the drill says why; when its dump does not restore, the drill fails and names it;
+6. the scratch databases are dropped, also when the drill failed or was canceled.
 
 The drill is **skipped, with a visible reason**, when the role may not create databases (`CREATEDB` or superuser), when less than **2.5 times the database's size** is free on the PostgreSQL server's disk (measured where this process can see the data directory; with PostgreSQL in another container it cannot, and the drill runs), when another drill holds the lock (one at a time across processes), or when no backup exists yet. A skipped drill is recorded in `deskdb.restore_drills` and shown in the scorecard row; it is not an alarm. A failed drill raises the critical alert **`backup.restore_drill_failed`** until a drill succeeds. The setting `verify.restore_drill` (default on) switches the weekly drill off.
 
@@ -342,7 +398,7 @@ Restoring a base archive works on a running instance, in **one transaction** of 
 - A dump restores to the moment of an archive. To reach a moment in between, use [point-in-time recovery](#point-in-time-recovery) (compose and all-in-one out of the box; a self-managed external PostgreSQL with `DESKDB_PITR_SPOOL` too, see [PITR.md](PITR.md#external-postgresql); not a managed database service).
 - Archives are signed (hybrid Ed25519 and ML-DSA-65, see [Signed archives](#signed-archives)) when the instance has a signing key; one written before signing existed, or before `deskdb maintain` made the key, is not, and `restore` warns about it. Checksums alone find damage, not tampering. Whether an archive came from your instance is proved only by comparing its signing key with the kit, which `restore --kit` and `backup verify --kit` do.
 - Attachment objects in S3 are not in the archive.
-- [App databases](POSTGRES.md#app-databases) are not in the archive.
+- [App databases](#app-databases) have limits of their own.
 - Restore needs the archive as a seekable file. A base restore reads it once per section of the dump.
 - Backup, restore and snapshots need `pg_dump` and `pg_restore` of the server's major version or newer ([INSTALL.md](INSTALL.md)). An archive written by a newer pg_dump may need an equally new pg_restore.
 - The restore target is an empty database; merging into a live instance exists only for base archives.

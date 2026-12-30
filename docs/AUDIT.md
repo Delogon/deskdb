@@ -516,7 +516,9 @@ What an instance admin does to [app databases](POSTGRES.md#app-databases). The o
 | `app_database.limit_change` | app database | The new `sizeLimitBytes` or `connectionLimit`. |
 | `app_database.disable` | app database | Switched off, to be deleted after seven days. |
 | `app_database.restore` | app database | Kept after all, or its login switched on again. |
-| `app_database.drop` | app database | The drop was asked for. No actor: the seven days were over. |
+| `app_database.drop` | app database | The drop was asked for. `finalBackup`: whether a last backup is made first. No actor: the seven days were over. |
+| `app_database.restore_backup` | app database | Its content is to be replaced from a backup: `backupId`, `archive`. |
+| `app_database.start_empty` | app database | A missing database was given up, and an empty one is made. |
 
 <!-- M8-P01 -->
 
