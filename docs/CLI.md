@@ -4,7 +4,7 @@
 text instead of a tool catalogue, and bulk work without a round trip per
 record: a coding agent or a script can read the structure of a base, query
 records, and import and export tables with one command each. People use it
-for imports, exports and schema files in version control.
+for imports, exports, and schema and page files in version control.
 
 The commands are part of the `deskdb` binary. For a laptop there is also
 `deskdb-cli`, a build that contains only the client (no server, no web app,
@@ -138,6 +138,36 @@ type changes, removals). The new fields and hierarchy marks of a table go to
 the server in one batch, applied all or nothing: a refused batch lists each
 of its steps and leaves that table as it was. --dry-run shows the plan and
 changes nothing.
+```
+
+### `deskdb pages list, pages pull, pages diff and pages push`
+
+`deskdb help pages` prints this text. The files are described in
+[Page files](#page-files).
+
+```text
+deskdb pages list <base> [--json]
+deskdb pages pull <base> [page...] [-o dir] [--json]
+deskdb pages diff <base> <file|dir>... [--json]
+deskdb pages push <base> <file|dir>... [--dry-run] [--force] [--json]
+
+list shows the pages of a base that you see. pull writes each of them, or the
+ones named by name or id, to a JSON file in the directory dir (default:
+pages). A directory given to diff or push stands for its *.page.json files.
+
+diff compares files with the base as it is now, block by block:
+  + exists in the base only        - exists in the file only
+  ~ differs: from the file -> to the base
+Blocks are matched by their id. With a directory it also lists the pages that
+have no file. When nothing differs the output is "No differences."
+
+push writes the name, icon and document of each file as a new version of its
+page. It first checks every file with a dry run; when one is refused, nothing
+is written. A page that changed on the server since the pull is refused
+unless --force is given; --force overwrites every such page among the files
+named, so name only those you mean. push does not create or delete pages and
+does not change who sees them. After a push the file holds the new version.
+--dry-run shows what would change and writes nothing, also not the file.
 ```
 
 ### `deskdb health`
@@ -379,6 +409,51 @@ structure does. It holds no records and no personal views.
   and **ignored** by the diff. A later version can add keys without breaking
   older clients or their diffs.
 
+## Page files
+
+`deskdb pages pull` writes one JSON file per page, so that the pages of a base
+can be kept in version control next to its schema file. See
+[`PAGES.md`](PAGES.md) for what a document holds.
+
+```json
+{
+  "version": 1,
+  "base": { "id": "…", "name": "Projects" },
+  "page": { "id": "…", "name": "My tasks", "icon": "", "version": 3 },
+  "document": {
+    "version": 1,
+    "blocks": [
+      { "id": "b1", "type": "heading", "x": 0, "y": 0, "w": 12, "h": 1, "props": { "text": "My tasks" } }
+    ]
+  },
+  "names": { "…": "Tasks.Status" }
+}
+```
+
+- `version` at the top is the version of this file format, 1 today.
+  `page.version` is the version of the page that was pulled. `push` compares it
+  with the server's and refuses a page that somebody changed in between.
+- `document` is the page's document as the API has it. Edit this, `page.name`
+  and `page.icon`.
+- `names` says what the ids in the document are called: tables, fields, select
+  options, views, pages and automations. These are **comments for people**.
+  The ids count. `diff` and `push` print a note when a name no longer fits its
+  id, for example after a field was renamed. Changing a name in the file
+  changes nothing: to use another field, write its id.
+- A file is named after its page, such as `my-tasks.page.json`. Only letters,
+  digits and dashes of the page's name are used. A later pull writes the same
+  page to the same file, also after a rename, and replaces edits you have not
+  pushed. Pulling never deletes a file.
+- `"readOnly": true` marks a page pulled by somebody who may not change it.
+  Such a file may lack what is hidden from them, so `push` refuses to write it.
+- A file belongs to one base and one page. `diff` and `push` refuse a file of
+  another base. A file whose page is in the trash or gone is refused by `push`
+  and shows as `- page` in `diff`.
+
+A push is a version of the page like a save in the app: it is in the page's
+version history and can be restored or undone. Its source there is `api`, as
+for every request with a token; the token's last use says `cli`.
+
 ## Examples
 
 ### 1. An agent reads a table
@@ -428,9 +503,30 @@ has, and changes nothing. The import prints how many records it created and
 which columns it left out. If rows are invalid, nothing is imported and each
 problem is listed with its row, unless `--skip-invalid` is given.
 
+### 4. Change a page in version control
+
+```sh
+deskdb pages pull Projects -o deskdb/pages
+git add deskdb/pages && git commit -m "Pin the pages of Projects"
+
+# edit deskdb/pages/my-tasks.page.json, then:
+deskdb pages push Projects deskdb/pages --dry-run
+deskdb pages push Projects deskdb/pages
+deskdb pages diff Projects deskdb/pages     # No differences.
+```
+
+```text
+deskdb/pages/my-tasks.page.json (My tasks): would push over version 3
+  change block b1 (heading): props.text "My tasks" -> "Open tasks"
+  add block b4 (metric)
+```
+
+Pushing needs a token that may change the structure of the base.
+
 ## Limits
 
 - `schema apply` only adds (tables, fields, a time series, a hierarchy mark); it never renames, converts or removes, and leaves retention, summary tables, search by meaning and conversions to a person in the app.
 - Attachments are not part of `export` and `import`.
+- `pages push` changes existing pages only. Creating, deleting and ordering pages, and who sees a page, are done in the app or with the API.
 - The client does not follow table changes (WebSocket); see
   [`API.md`](API.md#realtime) for that.

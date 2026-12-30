@@ -85,6 +85,8 @@ func Run(ctx context.Context, args []string, env Env) int {
 		err = cmdBases(ctx, rest, env)
 	case "schema":
 		err = cmdSchema(ctx, rest, env)
+	case "pages": // M8-P15
+		err = cmdPages(ctx, rest, env)
 	case "query":
 		err = cmdQuery(ctx, rest, env)
 	case "export":

@@ -132,7 +132,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return clientCommand(ctx, cmd, rest, stdout, stderr)
 	case "mcp-tools":
 		return mcpToolsCommand(rest, stdout)
-	case "login", "logout", "whoami", "bases", "schema", "query", "export", "import", "mcp":
+	case "login", "logout", "whoami", "bases", "schema", "pages", "query", "export", "import", "mcp":
 		return clientCommand(ctx, cmd, rest, stdout, stderr)
 	case "version", "--version", "-v":
 		_, _ = fmt.Fprintln(stdout, "deskdb", version)

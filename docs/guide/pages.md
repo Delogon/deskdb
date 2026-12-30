@@ -55,6 +55,14 @@ their version or keep yours. Both stay in the version history.
 Every save makes a version. Select one to see the page as it was, and **Restore this version** to
 go back. That makes a new version, so nothing is lost.
 
+## Keep pages in version control
+
+The command line can write the pages of a base to files and write them back. Run
+`deskdb pages pull <base>`, edit a file, check it with
+`deskdb pages push <base> pages --dry-run`, then push without `--dry-run`. A push makes a new
+version, so you can restore the old one. If somebody changed the page after your pull, the push
+is refused. See [the command-line client](../CLI.md#page-files).
+
 ## Ask your AI to build the page
 
 The button gives you a text with the id of the page and an example. Paste it into your AI agent
