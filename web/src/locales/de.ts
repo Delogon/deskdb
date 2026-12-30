@@ -1915,7 +1915,7 @@ export const de: Messages = {
 
   healthTitle: 'Tabellengesundheit',
   healthIntro:
-    'Datensätze, Größe, Wachstum und Befunde pro Tabelle. Die Zahlen stammen aus den Statistiken von PostgreSQL, nie aus Ihren Daten.',
+    'Datensätze, Größe, Wachstum und Befunde pro Tabelle. Die Zahlen stammen aus den Statistiken von PostgreSQL. Vorschläge vergleichen auch Werte, die hier nie erscheinen.',
   autoIndexLabel: 'Automatische Indizes',
   autoIndexInstanceOn: 'Wie die Instanz (an)',
   autoIndexInstanceOff: 'Wie die Instanz (aus)',

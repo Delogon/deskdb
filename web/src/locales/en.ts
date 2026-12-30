@@ -1880,7 +1880,7 @@ export const en = {
 
   healthTitle: 'Table health',
   healthIntro:
-    'Records, size, growth and findings per table. The numbers come from PostgreSQL’s statistics, never from your data.',
+    'Records, size, growth and findings per table. The numbers come from PostgreSQL’s statistics. Suggestions also compare values, which never appear here.',
   autoIndexLabel: 'Automatic indexes',
   autoIndexInstanceOn: 'Follow the instance (on)',
   autoIndexInstanceOff: 'Follow the instance (off)',

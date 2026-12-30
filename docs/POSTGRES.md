@@ -159,7 +159,7 @@ A restore over a base, and a restore of the whole instance, build the views agai
 - **See names in PostgreSQL's catalog.** Every role can read it. It holds the names of schemas, tables and columns, and the definitions of the views of other connections and of read-only SQL. These contain names of tables and fields of other bases and names of select options, but no records. Give connections only to people who may know these names.
 - **Use the server.** Its settings limit time, memory and the number of sessions, but a login can lift some of them. DeskDB ends its transactions after five minutes.
 - **Make large objects**, on a server where no superuser closed that. PostgreSQL lets every role call `lo_create`, `lo_from_bytea` and similar functions, and only a superuser can take that away. `deskdb migrate` with a superuser connection does it in DeskDB's database, and [INSTALL.md](INSTALL.md#roles-for-postgres-connections) has the statement for you to run. Without it, a login can store data, but it reads nothing more. The check every five minutes finds the object and switches the login off.
-- **Write into the write-ahead log** with `pg_logical_emit_message`, on a server where no superuser closed that either. It leaves no object, so the check does not see it. The compose init script does not take this function away; the statement in [INSTALL.md](INSTALL.md#roles-for-postgres-connections) does.
+- **Write into the write-ahead log** with `pg_logical_emit_message`, on a server where no superuser closed that either. It leaves no object, so the check does not see it. The images take this function away; for your own PostgreSQL the statement is in [INSTALL.md](INSTALL.md#roles-for-postgres-connections).
 
 ## The certificate
 

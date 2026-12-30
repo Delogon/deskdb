@@ -290,11 +290,6 @@ export const de: PageMessages = {
   editorAddFilterFor: 'Filter zum Auswählen hinzufügen',
   editorPageName: 'Name',
   editorPageIcon: 'Symbol',
-  editorAccess: 'Wer die Seite sehen kann',
-  editorAccessHelp: 'Gilt sofort. Niemand bekommt dadurch Zugriff auf mehr Datensätze.',
-  editorAccessBase: 'Alle, die die Base öffnen können',
-  editorAccessDraft: 'Nur die Person, die sie erstellt hat',
-  editorAccessRoles: 'Ausgewählte Rollen',
   editorAsk: 'Diese Seite von Ihrer KI bauen lassen',
   editorAskIntro:
     'Fügen Sie diesen Text bei Ihrem KI-Agenten ein und beschreiben Sie die gewünschte Seite.',

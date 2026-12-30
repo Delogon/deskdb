@@ -5,9 +5,9 @@ import { Button, TextInput } from '../../../components/ui'
 import type { Page, PageProblem, PageVariable } from '../../../lib/api/pages'
 import { fill } from '../../../lib/i18n'
 import { usePageText } from '../../../locales/pages'
+import { PageAccessPicker } from '../PageAccessPicker'
 import { useEditorKit } from './context'
 import type { Draft } from './history'
-import { PageAccessSelect } from './PageAccessSelect'
 import { NewVariable, useVariableTypes, VariableKind } from './pickers'
 import { Group, Problems, Row } from './Row'
 import { problemsAt } from './schema'
@@ -65,7 +65,6 @@ export function PageSettings({
   onIcon,
   onVariables,
   onRename,
-  onAccess,
 }: {
   page: Page
   draft: Draft
@@ -77,7 +76,6 @@ export function PageSettings({
   onIcon: (icon: string) => void
   onVariables: (variables: PageVariable[], key?: string) => void
   onRename: (from: string, to: string) => void
-  onAccess: (page: Page) => void
 }) {
   const text = usePageText()
   const types = useVariableTypes()
@@ -107,7 +105,7 @@ export function PageSettings({
           />
         </Row>
       </div>
-      <PageAccessSelect page={page} onSaved={onAccess} />
+      <PageAccessPicker page={page} />
       <Group
         label={text.editorVariables}
         help={text.editorVariablesHelp}

@@ -693,7 +693,6 @@ export function PageEditor({
                     blocks: renameVariable(current.blocks, schemas, from, to),
                   }))
                 }
-                onAccess={(next) => queryClient.setQueryData(pageKeys.page(next.id), next)}
               />
             ) : side === 'history' ? (
               <Versions
