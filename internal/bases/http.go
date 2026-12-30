@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -48,8 +49,15 @@ func (s *Service) Register(srv *httpx.Server) {
 	importBase := httpx.ProtectedOperation(http.MethodPost, p+"/workspaces/{workspaceId}/bases/import", "importBaseTemplate",
 		"Create a base from a template document")
 	importBase.DefaultStatus = http.StatusCreated
+	importBase.MaxBodyBytes = maxTemplateBytes
+	importBase.BodyReadTimeout = 5 * time.Minute
+	srv.StreamOperation(importBase, importBase.MaxBodyBytes)
 	httpx.Register(srv, importBase, auth.Protected(s.importTemplate))
 }
+
+// maxTemplateBytes is how large an uploaded template may be: room for the
+// 50,000 records a template can carry, and as much as an imported file.
+const maxTemplateBytes = 25 << 20
 
 type workspaceInput struct {
 	WorkspaceID uuid.UUID `path:"workspaceId"`

@@ -21,6 +21,7 @@ import (
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/detect"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
@@ -58,6 +59,8 @@ type conversion struct {
 	reader  detect.FieldTypeReader
 	readAs  *readAs
 	choices fieldtypes.SelectOptions
+	// choiceIDs has the choices by lowercase name.
+	choiceIDs map[string]string
 }
 
 func (s *Service) newConversion(field Field, target fieldtypes.ID, options json.RawMessage) (conversion, error) {
@@ -103,8 +106,12 @@ func (s *Service) newConversion(field Field, target fieldtypes.ID, options json.
 		}
 		if fromText(field.Type) { // the preview shows the options' names
 			plan.names = make(map[string]string, len(plan.choices))
+			plan.choiceIDs = make(map[string]string, len(plan.choices))
 			for _, option := range plan.choices {
 				plan.names[option.ID] = option.Name
+				if key := strings.ToLower(option.Name); plan.choiceIDs[key] == "" {
+					plan.choiceIDs[key] = option.ID
+				}
 			}
 		}
 	}
@@ -240,12 +247,21 @@ func (s *Service) ConfirmFieldConversion(ctx context.Context, actor auth.Actor, 
 func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uuid.UUID, target fieldtypes.ID, options json.RawMessage, token string) (api.FieldConversionPreview, api.Field, error) {
 	var preview api.FieldConversionPreview
 	var updated api.Field
-	// A preview of a large table scans it after the table lock is released.
-	var scan *backgroundScan
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// Record writes take a shared lock before validation. Keep the same
-		// snapshot through evaluation, backfill, and replacement of the type.
-		t, err := s.locked(ctx, tx, tableOfField(ctx, tx, fieldID))
+	// Before the lock: reading the options scans the whole table. What changes
+	// in between changes the token, as any change since the preview does.
+	options, err := s.derivedOptions(ctx, actor, fieldID, target, options) // M8-P18
+	if err != nil {
+		return preview, updated, err
+	}
+	// A preview reads one snapshot and holds no lock, so writes carry on. To
+	// confirm, record writes wait: they take a shared lock before validation,
+	// so what is evaluated is what is converted.
+	open, mode := s.locked, pgx.TxOptions{}
+	if token == "" {
+		open, mode = s.unlocked, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	}
+	err = pgx.BeginTxFunc(ctx, s.pool, mode, func(tx pgx.Tx) error {
+		t, err := open(ctx, tx, tableOfField(ctx, tx, fieldID))
 		if err != nil {
 			return err
 		}
@@ -260,10 +276,6 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 			return err
 		}
 		if err := refuseStorageField(t, field.ID); err != nil { // M7-D07
-			return err
-		}
-		options, err := deriveSelectOptions(ctx, tx, t, field, target, options) // M8-P18
-		if err != nil {
 			return err
 		}
 		plan, err := s.newConversion(field, target, options)
@@ -309,9 +321,10 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 					Background: true, Token: schemaToken, BlockedReason: blocked}
 				preview.DefaultCleared = !fieldtypes.IsNull(field.DefaultValue) && fieldtypes.IsNull(planDefault)
 				if token == "" {
-					scan = &backgroundScan{plan: plan, table: t, impact: impact, blocked: blocked, token: schemaToken,
-						defaultCleared: preview.DefaultCleared}
-					return nil
+					cleared := preview.DefaultCleared
+					preview, err = plan.evaluate(ctx, tx, t, nil, impact, blocked)
+					preview.Token, preview.Background, preview.DefaultCleared = schemaToken, true, cleared
+					return err
 				}
 				if token != schemaToken {
 					return kernel.Conflict("The field or its readers changed. Preview the conversion again.")
@@ -368,33 +381,18 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 			Payload: map[string]any{"tableId": t.ID, "kind": "upsert"},
 		})
 	})
-	if err == nil && scan != nil {
-		preview, err = s.scanBackground(ctx, scan)
+	if token == "" && db.IsUndefined(err) {
+		err = kernel.Conflict("The field changed during the preview. Preview the conversion again.")
 	}
 	return preview, updated, err
 }
 
-// backgroundScan is what a preview of a large table needs once the lock is
-// released.
-type backgroundScan struct {
-	plan           conversion
-	table          Table
-	impact         api.Impact
-	blocked, token string
-	defaultCleared bool
-}
-
-// scanBackground counts what the conversion would do on a consistent snapshot
-// that holds no lock, so writes carry on while it reads.
-func (s *Service) scanBackground(ctx context.Context, scan *backgroundScan) (api.FieldConversionPreview, error) {
-	var preview api.FieldConversionPreview
-	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		var err error
-		preview, err = scan.plan.evaluate(ctx, tx, scan.table, nil, scan.impact, scan.blocked)
-		return err
-	})
-	preview.Token, preview.Background, preview.DefaultCleared = scan.token, true, scan.defaultCleared
-	return preview, err
+// unlocked loads a table for a preview, which refuses what a change would.
+func (s *Service) unlocked(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) (Table, error) {
+	if err := refuseWhileRestoring(ctx, tx, tableID); err != nil {
+		return Table{}, err
+	}
+	return loadTable(ctx, tx, tableID, "")
 }
 
 // schemaToken fingerprints the field, the target and the readers, but not the

@@ -8,6 +8,7 @@ package tables
 // canonical form.
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -15,10 +16,15 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/detect"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
@@ -29,6 +35,12 @@ const (
 	readAsKey        = "readAs"
 	maxDerivedValues = 500
 	maxDerivedName   = 100
+	// maxDerivedSpellings bounds the spellings of one value that are counted.
+	maxDerivedSpellings = 50
+	// derivedTime is the time to read a table's values for the options, and
+	// derivedFetch how many are read at once.
+	derivedTime  = 15 * time.Second
+	derivedFetch = 5000
 )
 
 var derivedColors = []string{
@@ -109,58 +121,138 @@ func numberSelectOptions(field Field, options json.RawMessage) json.RawMessage {
 	return out
 }
 
-// deriveSelectOptions fills in the options of a text field that becomes a
-// select and was given none: its own values, split at commas for a multiple
-// select, the most common spelling of each.
-func deriveSelectOptions(ctx context.Context, tx pgx.Tx, t Table, field Field, target fieldtypes.ID, options json.RawMessage) (json.RawMessage, error) {
-	if !fromText(field.Type) || !isSelect(target) {
+// derivedOptions fills in the options of a text field that becomes a select
+// and was given none: its own values, split at commas for a multiple select,
+// the most common spelling of each. It reads a snapshot and holds no lock.
+func (s *Service) derivedOptions(ctx context.Context, actor auth.Actor, fieldID uuid.UUID, target fieldtypes.ID, options json.RawMessage) (json.RawMessage, error) {
+	if !isSelect(target) {
 		return options, nil
 	}
 	m := map[string]json.RawMessage{}
-	if len(options) > 0 && !fieldtypes.IsNull(options) {
-		if json.Unmarshal(options, &m) != nil {
-			return nil, kernel.Invalid("The field options are not valid.")
-		}
+	if len(options) > 0 && !fieldtypes.IsNull(options) && json.Unmarshal(options, &m) != nil {
+		return options, nil // refused with the rest of the request
 	}
 	if m["options"] != nil {
 		return options, nil
 	}
+	derived := false
+	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		t, err := s.unlocked(ctx, tx, tableOfField(ctx, tx, fieldID))
+		if err != nil {
+			return err
+		}
+		if _, err := s.authorize(ctx, tx, actor, t, authz.ActionSchemaEdit); err != nil {
+			return err
+		}
+		field, found := t.Field(fieldID)
+		if !found {
+			return kernel.NotFound("field")
+		}
+		if err := refuseConverting(field); err != nil {
+			return err
+		}
+		if derived = fromText(field.Type); !derived {
+			return nil
+		}
+		names, err := selectNames(ctx, tx, t, field, target)
+		if err != nil {
+			return err
+		}
+		list := make([]fieldtypes.SelectOption, len(names))
+		for i, name := range names {
+			list[i] = fieldtypes.SelectOption{Name: name, Color: derivedColors[i%len(derivedColors)]}
+		}
+		m["options"], err = json.Marshal(list)
+		return err
+	})
+	switch {
+	case db.IsUndefined(err):
+		return nil, kernel.Conflict("The field changed during the preview. Preview the conversion again.")
+	case err != nil:
+		return nil, err
+	case !derived:
+		return options, nil
+	}
+	return json.Marshal(m)
+}
+
+// selectNames reads the different values of a text field, in order. It stops
+// at the first value too many, so a field of names or notes is refused quickly
+// however large its table is.
+func selectNames(ctx context.Context, tx pgx.Tx, t Table, field Field, target fieldtypes.ID) ([]string, error) {
+	deadline := time.Now().Add(derivedTime)
 	column := sqlbuilder.New().Ident(field.PhysicalName).Text()
-	from := sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName).Text()
-	value := column
-	if target == fieldtypes.MultiSelect {
-		from += ", regexp_split_to_table(" + column + ", ',') AS part"
-		value = "part"
+	query := "SELECT " + column + " FROM " + sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName).Text() + " WHERE " + column + " IS NOT NULL"
+	if target == fieldtypes.SingleSelect {
+		// Longer values cannot be options; the preview counts them as lost.
+		query += fmt.Sprintf(` AND char_length(btrim(%s, E' \t\r\n')) <= %d`, column, maxDerivedName)
 	}
-	// Longer values cannot be options; the preview counts them as lost.
-	rows, err := tx.Query(ctx, fmt.Sprintf(`SELECT mode() WITHIN GROUP (ORDER BY v) FROM (SELECT btrim(%s, E' \t\r\n') AS v FROM %s) s
-		WHERE v <> '' AND char_length(v) <= %d GROUP BY lower(v) ORDER BY lower(v) LIMIT %d`,
-		value, from, maxDerivedName, maxDerivedValues+1))
-	if err != nil {
+	if _, err := tx.Exec(ctx, "DECLARE conversion_values NO SCROLL CURSOR FOR "+query); err != nil {
 		return nil, fmt.Errorf("tables: read options from the values: %w", err)
 	}
-	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return nil, fmt.Errorf("tables: read options from the values: %w", err)
+	spellings := map[string]int{}          // how often each is written that way
+	byKey := map[string][]string{}         // the spellings of a value
+	add := func(name string) (full bool) { // too many different values
+		if name = strings.TrimSpace(name); name == "" || utf8.RuneCountInString(name) > maxDerivedName {
+			return false
+		}
+		if spellings[name] == 0 {
+			key := strings.ToLower(name)
+			if known := byKey[key]; len(known) == 0 && len(byKey) == maxDerivedValues {
+				return true
+			} else if len(known) == maxDerivedSpellings {
+				return false
+			}
+			byKey[key] = append(byKey[key], name)
+		}
+		spellings[name]++
+		return false
 	}
-	if len(names) > maxDerivedValues {
-		return nil, kernel.Invalid("This field has more than 500 different values, too many for a select.")
-	}
-	list := make([]fieldtypes.SelectOption, 0, len(names))
-	seen := map[string]bool{}
-	for _, name := range names {
-		// PostgreSQL and Go may fold a letter differently.
-		if key := strings.ToLower(name); !seen[key] && utf8.ValidString(name) {
-			seen[key] = true
-			list = append(list, fieldtypes.SelectOption{Name: name, Color: derivedColors[len(list)%len(derivedColors)]})
+	tooSlow := kernel.Invalid("This table is too large to read the options from the values in time. Name the options.")
+	for {
+		left := time.Until(deadline)
+		if left <= 0 {
+			return nil, tooSlow
+		}
+		if _, err := tx.Exec(ctx, `SELECT set_config('statement_timeout', $1, true)`, fmt.Sprintf("%dms", max(left.Milliseconds(), 1))); err != nil {
+			return nil, fmt.Errorf("tables: read options from the values: %w", err)
+		}
+		rows, err := tx.Query(ctx, fmt.Sprintf("FETCH %d FROM conversion_values", derivedFetch), pgx.QueryExecModeSimpleProtocol)
+		if err != nil {
+			return nil, fmt.Errorf("tables: read options from the values: %w", err)
+		}
+		values, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if db.IsStatementTimeout(err) {
+			return nil, tooSlow
+		}
+		if err != nil {
+			return nil, fmt.Errorf("tables: read options from the values: %w", err)
+		}
+		for _, value := range values {
+			parts := []string{value}
+			if target == fieldtypes.MultiSelect {
+				parts = strings.Split(value, ",")
+			}
+			if slices.ContainsFunc(parts, add) {
+				return nil, kernel.Invalid(fmt.Sprintf("This field has more than %d different values, too many for a select.", maxDerivedValues))
+			}
+		}
+		if len(values) < derivedFetch {
+			break
 		}
 	}
-	raw, err := json.Marshal(list)
-	if err != nil {
-		return nil, err
+	names := make([]string, 0, len(byKey))
+	for _, known := range byKey {
+		names = append(names, slices.MinFunc(known, func(a, b string) int {
+			return cmp.Or(cmp.Compare(spellings[b], spellings[a]), strings.Compare(a, b))
+		}))
 	}
-	m["options"] = raw
-	return json.Marshal(m)
+	// PostgreSQL sorts them, as it sorts the records.
+	rows, err := tx.Query(ctx, `SELECT name FROM unnest($1::text[]) AS name ORDER BY lower(name), name`, names)
+	if err != nil {
+		return nil, fmt.Errorf("tables: read options from the values: %w", err)
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // readText turns one text value into what the target type validates. handled
@@ -225,6 +317,9 @@ func (c conversion) readText(raw json.RawMessage) (value json.RawMessage, handle
 }
 
 func (c conversion) option(name string) (string, bool) {
+	if id, ok := c.choiceIDs[strings.ToLower(name)]; ok {
+		return id, true
+	}
 	for _, o := range c.choices {
 		if strings.EqualFold(o.Name, name) {
 			return o.ID, true
