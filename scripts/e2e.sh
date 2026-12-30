@@ -51,21 +51,34 @@ if [ -z "${CI:-}" ] && [ -z "${E2E_SKIP_DB_SETUP:-}" ]; then
     "CREATE DATABASE \"${TEST_DB}\""
 fi
 
+# A second mode for the tests of Postgres access (web/e2e/pg-access.spec.ts),
+# which need the separate roles and `deskdb maintain`.
+E2E_PG_OWNER_URL=""
+if [ -n "${E2E_PGCONN:-}" ]; then
+  . "${ROOT}/scripts/e2e-pgconn.sh"
+fi
+
 if [ -z "${E2E_SKIP_BUILD:-}" ]; then
   make build
 fi
 
 go build -o ./bin/e2eidp ./internal/testutil/e2eidp
-./bin/deskdb migrate --yes --no-backup
+if [ -n "$E2E_PG_OWNER_URL" ]; then
+  DESKDB_OWNER_DATABASE_URL="$E2E_PG_OWNER_URL" ./bin/deskdb migrate --yes --no-backup
+else
+  ./bin/deskdb migrate --yes --no-backup
+fi
 
 SERVER_LOG="$(mktemp "${TMPDIR:-/tmp}/deskdb-e2e-server.XXXXXX")"
 SERVER_PID=""
 IDP_PID=""
+MAINTAIN_PID=""
 cleanup() {
   status=$?
   trap '' INT TERM EXIT
   [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null || true
   [ -n "$IDP_PID" ] && kill "$IDP_PID" 2>/dev/null || true
+  [ -n "$MAINTAIN_PID" ] && kill "$MAINTAIN_PID" 2>/dev/null || true
   wait 2>/dev/null || true
   if [ "$status" -ne 0 ] && [ -f "$SERVER_LOG" ]; then
     echo "--- deskdb server log ---" >&2
@@ -106,6 +119,12 @@ done
 if [ -z "$SETUP_TOKEN" ]; then
   echo "Could not find first-run setup token in server log" >&2
   exit 1
+fi
+
+if [ -n "$E2E_PG_OWNER_URL" ]; then
+  # Its messages go to the server's log, which is shown when the run fails.
+  DESKDB_OWNER_DATABASE_URL="$E2E_PG_OWNER_URL" ./bin/deskdb maintain >>"$SERVER_LOG" 2>&1 &
+  MAINTAIN_PID=$!
 fi
 
 export E2E_SETUP_TOKEN="$SETUP_TOKEN"
