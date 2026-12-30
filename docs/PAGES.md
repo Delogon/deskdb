@@ -90,7 +90,13 @@ and one `action`:
 | `set_variable` | `variable` and `value` |
 | `run_automation` | `automationId`, an automation with the [button trigger](AUTOMATIONS.md#the-button-trigger) |
 
-A `danger` button always asks before it acts, with `confirm` or a question of its own.
+A `danger` button always asks before it acts, with `confirm` or a question of its own. The
+question of a button that writes names the record and the values that are written.
+
+Anybody can write the address of a page, and with it the values of its variables. A button that
+writes therefore also asks when its record or one of its values comes from the address and you
+did not choose it yourself on the page. A button is disabled when the server did not use the
+value of one of its variables.
 
 A `value` is fixed or `{"var": name}`. A fixed value has the form the records API takes, and it
 is checked against its field (or the variable of `set_variable`): a select field takes option
@@ -161,7 +167,9 @@ A `form` block adds a record to a table.
 - Every field that the table requires without a default has to be in the form. Computed fields
   and file fields cannot be.
 - The form is sent through the [records API](API.md) with your rights. A field that you may not
-  change is not asked for. If you may not add records, the form says so.
+  change is not asked for. If you may not add records, the form says so. If such a field has a
+  `default`, the form cannot be used: it would add something else than the page says. The data of
+  the block has `defaults`, the number of fields that have one.
 - `required` is asked for by the form. The table's own rules are checked by the server, as for
   every write. A form view's conditions and cover have no counterpart here
   ([FORMS.md](FORMS.md)).
@@ -246,14 +254,16 @@ A variable that is left out has its default. `null`, an empty text and an empty 
 `view` shows a shared view with its filter, search, order and columns. Its own `filter` narrows the
 view further and may use variables. The answer has `tableId`, `viewId`, `name` and `kind`, and a
 page of records. A form, a chart, a tree and a network come without records: they read their own
-data.
+data. Their answer has `filter` instead, the block's filter with the values of the variables in
+it, for those reads.
 
 ### The totals block
 
 `totals` adds up the lines of one record, such as a bill of materials: a product has lines, and
 each line has a quantity and links to a part. The mass of the product is the sum of quantity times
 the mass of each part, and so are its price and every other number of the parts. One block does
-this for all of them, without a lookup or a rollup for each.
+this for all of them, without a lookup or a rollup for each. The block grows with the groups that
+are open.
 
 ```json
 { "tableId": "Products", "record": "product",
