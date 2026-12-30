@@ -47,6 +47,7 @@ export const TRIGGER_TYPES = [
   'form.submitted',
   'schedule',
   'webhook.received',
+  'button.pressed',
 ] as const satisfies readonly TriggerType[]
 
 /** The action types, in the order the builder offers them. */

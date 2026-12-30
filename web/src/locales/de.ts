@@ -3052,6 +3052,15 @@ export const de: Messages = {
   pageBlockGeneric: 'Block',
 
   // M8-P04
+  automationTriggerButton: 'Eine Schaltfläche auf einer Seite wird gedrückt',
+  automationButtonTable: 'Tabelle des übergebenen Datensatzes',
+  automationButtonNoRecord: 'Kein Datensatz',
+  automationButtonHint:
+    'Wählen Sie diese Automatisierung in einem Schaltflächen-Block einer Seite aus. Mit einer Tabelle übergibt die Schaltfläche den ausgewählten Datensatz.',
+  automationRefPressedBy: 'Auslöser: wer gedrückt hat',
+  automationRefPage: 'Auslöser: Seiten-ID',
+  automationPressedBy: 'gedrückt von {name}',
+  automationPressedByUnknown: 'jemandem, der nicht mehr dabei ist',
 
   // M8-P06
 

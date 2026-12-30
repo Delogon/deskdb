@@ -86,6 +86,7 @@ export function AutomationsModal({
       ) : screen.kind === 'runs' ? (
         <RunHistory
           automation={screen.automation}
+          workspaceId={workspaceId}
           onBack={() => setScreen({ kind: 'list' })}
           onEdit={() => setScreen({ kind: 'edit', automation: screen.automation })}
         />

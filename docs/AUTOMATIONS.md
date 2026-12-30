@@ -24,7 +24,8 @@ automation's **owner**.
 | `POST /automations/{id}/webhook/rotate` | Give a webhook trigger a new URL and signing secret |
 | `POST /hooks/{token}` | Public: the URL of a webhook trigger (`202`) |
 
-Every endpoint except `/hooks/{token}` checks `automations.manage`, which
+Every endpoint except `/hooks/{token}` and the two of the
+[button trigger](#the-button-trigger) checks `automations.manage`, which
 editors, admins and owners have (docs/PERMISSIONS.md). A new automation is
 off unless `enabled` is true.
 
@@ -70,6 +71,7 @@ dialog on that automation.
 | `form.submitted` | `viewId` (a shared form) | The form is submitted, in the app or through its public link. `tableId` is filled in from the form. |
 | `schedule` | `schedule: {cron, timeZone}` or `schedule: {intervalMinutes}` | A five-field cron expression comes due, read as wall-clock time in the IANA time zone (default UTC), or every 5 minutes to 30 days. |
 | `webhook.received` | optional `requireSignature` | A request is posted to the automation's secret URL. |
+| `button.pressed` | optional `tableId`, optional `pageId` with `blockId` | Somebody presses a button on a [page](PAGES.md#buttons) that names the automation. |
 
 Record and form triggers are told about every write inside the transaction
 that makes it (the records module's write hook, `records.Service.SetWriteHook`),
@@ -79,6 +81,38 @@ at most 10,000 per write; when a write would fire more, one failed run in the
 history says how many were not started, and the owner is told. The scheduler looks for due schedules every minute;
 runs missed while the server was down are made up once. The next time is
 shown as `nextRunAt`.
+
+### The button trigger
+
+A `button` block of a page whose action is `run_automation` names the
+automation. Whoever may see the page and change records of the button's table
+can press it; without a table, whoever may change records in the base. The run
+acts as the automation's **owner**, so a press can do what the presser cannot.
+Choose this trigger only for steps that any such person may start.
+
+- `tableId` is the table of the record the button passes. The button must act
+  on the same table and have a record selected. The run reads that record as
+  the owner, and conditions apply to it. Without `tableId` the run gets no
+  record.
+- `pageId` and `blockId` limit the automation to one button. Without them,
+  any button of the base that names it can run it. Whoever may change pages
+  can add such a button.
+- The run's data has `trigger.pressedBy` (the user id of the presser),
+  `trigger.page`, `trigger.blockId`, and with a table `trigger.tableId` and
+  `trigger.record`. The run history shows who pressed.
+
+| Request | |
+|---|---|
+| `POST /pages/{pageId}/blocks/{blockId}/press` | Press the button, with `{"recordId": …}` when it acts on a record. `202` with `runId` and `status`. |
+| `GET /pages/{pageId}/blocks/{blockId}/press/{runId}` | The `status` of a run you started, with a general `message` when it failed or did nothing. |
+
+The request names nothing but the record: the table and the automation come
+from the stored page. Both endpoints need a signed-in session, so API tokens
+and agents cannot press. A page or button you cannot see is `404`, as a missing
+one is. `409` means that the automation is off, gone, or does not fit the
+button. One person can press one button 10 times a minute (`429`). A press
+starts a new chain of runs, so the [loop limits](#loops) apply. Each press is
+audited as `page.button_press`.
 
 ### The webhook trigger
 
@@ -106,8 +140,8 @@ Conditions are a filter in the format saved views use (`docs/API.md`,
 "Filters and sorts"), on the trigger's table. They are checked when the run
 starts, against the record as it is then, read as the owner. A run whose
 record does not match ends `skipped`. Conditions need a trigger whose record
-still exists when the run starts: `record.created`, `record.updated` and
-`form.submitted`. An empty group (`{"operator": "and", "args": []}`) removes
+still exists when the run starts: `record.created`, `record.updated`,
+`form.submitted` and `button.pressed` with a table. An empty group (`{"operator": "and", "args": []}`) removes
 the conditions.
 
 ## Actions
@@ -184,6 +218,7 @@ Each value is one of:
 | `trigger.tableId` | Record and form triggers |
 | `trigger.previous.values.<fieldId>`, `trigger.changedFieldIds` | `record.updated`: the values before the change, and which fields changed |
 | `trigger.viewId` | `form.submitted` |
+| `trigger.pressedBy`, `trigger.page`, `trigger.blockId` | `button.pressed`; with a table also `trigger.tableId` and `trigger.record…` |
 | `trigger.scheduledAt` | `schedule` |
 | `trigger.body…`, `trigger.query.<name>`, `trigger.contentType` | `webhook.received` |
 | `steps.<n>.record.id`, `steps.<n>.record.values.<fieldId>` | The record an earlier `record.create` or `record.update` step wrote (steps count from 0) |

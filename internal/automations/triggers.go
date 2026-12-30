@@ -39,6 +39,7 @@ func registerBuiltins(s *Service) {
 	s.RegisterTrigger(TriggerRecordDeleted, recordTrigger{kind: TriggerRecordDeleted})
 	s.RegisterTrigger(TriggerFormSubmitted, formTrigger{})
 	s.RegisterTrigger(TriggerSchedule, scheduleTrigger{})
+	s.RegisterTrigger(TriggerButtonPressed, buttonTrigger{})
 	s.RegisterAction(ActionRecordCreate, recordAction{kind: ActionRecordCreate})
 	s.RegisterAction(ActionRecordUpdate, recordAction{kind: ActionRecordUpdate})
 	s.RegisterAction(ActionRecordDelete, recordAction{kind: ActionRecordDelete})

@@ -24,6 +24,8 @@ export function triggerLabel(type: string, t: Messages): string {
       return t.automationTriggerSchedule
     case 'webhook.received':
       return t.automationTriggerWebhook
+    case 'button.pressed':
+      return t.automationTriggerButton
     default:
       return type
   }

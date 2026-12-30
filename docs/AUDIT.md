@@ -536,6 +536,10 @@ Pages of a base ([PAGES.md](PAGES.md)). No entry holds the text of a block.
 
 <!-- M8-P04 -->
 
+| Action | Object | Details |
+|---|---|---|
+| `page.button_press` | page | `name`, `baseId`, `blockId`, `action` (`run_automation`), `automationId`, `runId`: somebody pressed a button. No record and no values. |
+
 <!-- M8-P11 -->
 
 ### Reserved

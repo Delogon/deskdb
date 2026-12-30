@@ -2979,6 +2979,15 @@ export const en = {
   pageBlockGeneric: 'Block',
 
   // M8-P04
+  automationTriggerButton: 'A button on a page is pressed',
+  automationButtonTable: 'Table of the record it passes',
+  automationButtonNoRecord: 'No record',
+  automationButtonHint:
+    'Choose this automation in a button block of a page. With a table, the button passes the selected record.',
+  automationRefPressedBy: 'Trigger: who pressed',
+  automationRefPage: 'Trigger: page ID',
+  automationPressedBy: 'pressed by {name}',
+  automationPressedByUnknown: 'somebody who left',
 
   // M8-P06
 

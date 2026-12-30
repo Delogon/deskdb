@@ -37,8 +37,9 @@ type Automation struct {
 // AutomationTrigger says what starts a run. Which settings apply depends on
 // the type.
 type AutomationTrigger struct {
-	Type string `json:"type" enum:"record.created,record.updated,record.deleted,schedule,form.submitted,webhook.received"`
-	// TableID is the table whose records the record triggers watch.
+	Type string `json:"type" enum:"record.created,record.updated,record.deleted,schedule,form.submitted,webhook.received,button.pressed"`
+	// TableID is the table whose records the record triggers watch, and for
+	// button.pressed the table of the record the button passes, if any.
 	TableID *uuid.UUID `json:"tableId,omitempty"`
 	// FieldIDs limits record.updated to changes of these fields. Empty means
 	// any field.
@@ -50,6 +51,10 @@ type AutomationTrigger struct {
 	// with the automation's signing secret, the way deskdb's own webhooks
 	// sign theirs (docs/WEBHOOKS.md).
 	RequireSignature bool `json:"requireSignature,omitempty"`
+	// PageID and BlockID limit button.pressed to one button. Without them any
+	// button of the base that names the automation may run it.
+	PageID  *uuid.UUID `json:"pageId,omitempty"`
+	BlockID string     `json:"blockId,omitempty" maxLength:"16"`
 }
 
 // AutomationWebhook is the secret address of a webhook.received trigger.
