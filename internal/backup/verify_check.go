@@ -77,6 +77,10 @@ type Checker struct {
 	// for uuidv7().
 	Template string
 
+	// Apps makes the scratch database of the app database that a drill
+	// restores. nil: the drill leaves the app databases out.
+	Apps Apps
+
 	// free replaces freeOnServer in tests.
 	free func(ctx context.Context, conn *pgx.Conn) (free int64, dir string)
 	// afterCreate runs after the scratch database exists, in tests.
@@ -186,7 +190,7 @@ type ArchiveReport struct {
 	// Encrypted is true when every chunk was decrypted and authenticated.
 	Encrypted bool
 	// Entries is the number of tar entries, DumpEntries the number of entries
-	// of the dump's table of contents (pg_restore --list), Files the
+	// of the dumps' tables of contents (pg_restore --list), Files the
 	// attachment files.
 	Entries     int
 	DumpEntries int
@@ -198,6 +202,8 @@ type ArchiveReport struct {
 	// things to show that do not fail the check, such as an unsigned archive.
 	Signature crypt.SignatureStatus
 	Warnings  []string
+	// appErrors is what the readers of the dumps of app databases said.
+	appErrors map[string]error
 }
 
 // countingReader counts what passes through.
@@ -244,30 +250,93 @@ func (s *dumpSink) finish() error {
 	return <-s.done
 }
 
+// appReader reads the dump of one app database. It is called in another
+// goroutine than the pass, which waits for it before the next entry.
+type appReader func(m Manifest, database string, r io.Reader) error
+
+// dumpRouter hands each dump of an archive to its reader. The dumps come one
+// after the other.
+type dumpRouter struct {
+	main      func(r io.Reader) error // DeskDB's own database
+	app       appReader               // an app database
+	current   string                  // the prefix of the open dump
+	sink      *dumpSink
+	mainSeen  bool
+	mainErr   error
+	appErrors map[string]error
+}
+
+func (d *dumpRouter) writer(m Manifest, entry string) io.Writer {
+	prefix := ""
+	database, isApp := appOfEntry(entry)
+	switch {
+	case strings.HasPrefix(entry, dumpDir):
+		prefix = dumpDir
+	case isApp:
+		prefix = appPrefix(database)
+	}
+	if prefix != d.current {
+		d.end()
+		d.current = prefix
+		switch {
+		case prefix == dumpDir:
+			d.mainSeen = true
+			if d.main != nil {
+				d.sink = startSink(d.main)
+			}
+		case prefix != "" && d.app != nil:
+			d.sink = startSink(func(r io.Reader) error { return d.app(m, database, r) })
+		}
+	}
+	if d.sink == nil {
+		return nil
+	}
+	return d.sink
+}
+
+// end waits for the reader of the open dump.
+func (d *dumpRouter) end() {
+	if d.sink == nil {
+		return
+	}
+	err := d.sink.finish()
+	d.sink = nil
+	if d.current == dumpDir {
+		d.mainErr = err
+	} else if database, ok := appOfEntry(d.current); ok && err != nil {
+		d.appErrors[database] = err
+	}
+}
+
 // pass reads the archive once: decrypting, checking every checksum against
-// the trailer and feeding the dump to read.
-func (c *Checker) pass(ctx context.Context, src io.Reader, keys crypt.KeySource, read func(r io.Reader) error) (*ArchiveReport, error) {
+// the trailer and feeding DeskDB's dump to read and those of app databases to
+// app. What app says is in the report. Either may be nil.
+func (c *Checker) pass(ctx context.Context, src io.Reader, keys crypt.KeySource, read func(r io.Reader) error, app appReader) (*ArchiveReport, error) {
 	plain, encrypted, err := crypt.OpenPlain(src, keys)
 	if err != nil {
 		return nil, err
 	}
 	cr := &countingReader{r: plain}
-	sink := startSink(read)
-	sum, verr := verifyArchiveTee(cr, sink)
+	dumps := &dumpRouter{main: read, app: app, appErrors: map[string]error{}}
+	sum, verr := verifyArchiveTee(cr, dumps.writer)
 	// Whatever follows the archive's end (the encryption's last chunk) is read
 	// too, so that a cut or extended stream is noticed.
 	if verr == nil {
 		_, verr = io.Copy(io.Discard, cr)
 	}
-	serr := sink.finish()
+	dumps.end()
 	if verr != nil {
 		return nil, verr
+	}
+	if !dumps.mainSeen && sum.manifest.Scope.Kind != ScopeAppDatabase {
+		return nil, corrupt("the archive holds no database dump")
 	}
 	rep := &ArchiveReport{
 		Manifest: sum.manifest, Trailer: sum.trailer, Encrypted: encrypted,
 		Entries: len(sum.trailer.Entries) + 1, Files: sum.files, Bytes: cr.n, Signature: sum.signature,
+		appErrors: dumps.appErrors,
 	}
-	if sum.manifest.Scope.Kind == "instance" || sum.signature.Present {
+	if sum.manifest.Scope.Kind != "base" || sum.signature.Present {
 		var trusted []string
 		if c.TrustedSigningKeys != nil {
 			trusted = c.TrustedSigningKeys(ctx)
@@ -280,10 +349,10 @@ func (c *Checker) pass(ctx context.Context, src io.Reader, keys crypt.KeySource,
 			rep.Warnings = append(rep.Warnings, warning)
 		}
 	}
-	if serr != nil {
-		return rep, serr
+	if w := sum.trailer.AppDatabasesWarning(); w != "" {
+		rep.Warnings = append(rep.Warnings, w)
 	}
-	return rep, nil
+	return rep, dumps.mainErr
 }
 
 // CheckArchive reads an archive from src (plain, or encrypted with keys),
@@ -291,14 +360,18 @@ func (c *Checker) pass(ctx context.Context, src io.Reader, keys crypt.KeySource,
 // contents. A returned report with an error means the archive itself is fine
 // but pg_restore could not read the dump.
 func (c *Checker) CheckArchive(ctx context.Context, src io.Reader, keys crypt.KeySource) (*ArchiveReport, error) {
-	var entries int
+	var entries, appEntries int
 	rep, err := c.pass(ctx, src, keys, func(r io.Reader) error {
 		n, err := c.Tools.List(ctx, r)
 		entries = n
 		return err
+	}, func(_ Manifest, _ string, r io.Reader) error {
+		n, err := c.Tools.List(ctx, r)
+		appEntries += n
+		return err
 	})
 	if rep != nil {
-		rep.DumpEntries = entries
+		rep.DumpEntries = entries + appEntries
 	}
 	if err != nil {
 		if rep != nil {
@@ -308,6 +381,11 @@ func (c *Checker) CheckArchive(ctx context.Context, src io.Reader, keys crypt.Ke
 	}
 	if rep.Manifest.Format != FormatVersion {
 		return rep, fmt.Errorf("the archive has format %d, this build reads %d", rep.Manifest.Format, FormatVersion)
+	}
+	for _, database := range rep.Trailer.GoodAppDatabases() {
+		if err := rep.appErrors[database]; err != nil {
+			return rep, fmt.Errorf("pg_restore cannot read the dump of the app database %s: %w", database, err)
+		}
 	}
 	return rep, nil
 }
@@ -344,6 +422,10 @@ type DrillReport struct {
 	// out because pgvector cannot be created in the scratch database: their
 	// rows were not restored nor counted.
 	VectorsNotVerified []string
+	// AppDatabase is the app database that was restored too, or "";
+	// AppSkipped is why none was, when there is one to restore.
+	AppDatabase string
+	AppSkipped  string
 }
 
 // scratchVector creates pgvector in the new scratch database as the owner,
@@ -632,6 +714,11 @@ func (c *Checker) Drill(ctx context.Context, src io.Reader, keys crypt.KeySource
 			}
 		}
 		return scratch.Restore(ctx, dump, opts)
+	}, func(m Manifest, database string, r io.Reader) error {
+		if c.Apps == nil || database != drillApp(m) {
+			return nil
+		}
+		return c.drillCopy(ctx, r)
 	})
 	if ar != nil {
 		rep.ArchiveReport = *ar
@@ -680,6 +767,9 @@ func (c *Checker) Drill(ctx context.Context, src io.Reader, keys crypt.KeySource
 
 	if len(skippedSide) > 0 {
 		rep.VectorsNotVerified = skippedSide
+	}
+	if err := c.judgeApp(rep); err != nil {
+		return rep, err
 	}
 	c.amcheck(ctx, sc, scratch, rep)
 	if rep.AmcheckStatus == AmcheckFailed {

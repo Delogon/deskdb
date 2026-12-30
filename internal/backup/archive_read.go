@@ -70,17 +70,20 @@ func (a *archiveReader) chunks(first *tar.Header, prefix string) *chunkReader {
 
 // dump returns the pg_dump output of the archive, skipping what comes before
 // it.
-func (a *archiveReader) dump() (*chunkReader, error) {
+func (a *archiveReader) dump() (*chunkReader, error) { return a.dumpAt(dumpDir) }
+
+// dumpAt is dump for the dump whose entries begin with prefix.
+func (a *archiveReader) dumpAt(prefix string) (*chunkReader, error) {
 	for {
 		h, err := a.next()
 		if errors.Is(err, io.EOF) {
-			return nil, corrupt("the archive holds no database dump")
+			return nil, corrupt("the archive holds no dump at %s", prefix)
 		}
 		if err != nil {
 			return nil, err
 		}
-		if strings.HasPrefix(h.Name, dumpDir) {
-			return a.chunks(h, dumpDir), nil
+		if strings.HasPrefix(h.Name, prefix) {
+			return a.chunks(h, prefix), nil
 		}
 		if err := a.discard(); err != nil {
 			return nil, err
@@ -107,7 +110,7 @@ func (r *chunkReader) end() error {
 		return corrupt("entry %s is not in the trailer", r.name)
 	}
 	if hex.EncodeToString(r.h.Sum(nil)) != want.SHA256 {
-		return corrupt("checksum mismatch for %s", r.name)
+		return corrupt("checksum mismatch for %s", entryLabel(r.name))
 	}
 	return nil
 }

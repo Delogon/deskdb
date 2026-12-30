@@ -406,6 +406,9 @@ type RestoreOptions struct {
 	// UseList restores only the entries of this list file (pg_restore
 	// --use-list), the output of ListText with lines removed or commented.
 	UseList string
+	// Role is the role the objects are made as (--role): the connection's
+	// role must be a member of it.
+	Role string
 }
 
 func (o RestoreOptions) args() ([]string, error) {
@@ -422,6 +425,9 @@ func (o RestoreOptions) args() ([]string, error) {
 	}
 	if o.UseList != "" {
 		args = append(args, "--use-list="+o.UseList)
+	}
+	if o.Role != "" {
+		args = append(args, "--role="+o.Role)
 	}
 	if o.Untrusted {
 		args = append(args, "--no-publications", "--no-subscriptions", "--no-security-labels")

@@ -175,6 +175,12 @@ func (e *Engine) restoreInstance(ctx context.Context, src io.ReadSeeker, plan *P
 	if _, _, err := db.UpgradeLayout(ctx, e.Pool); err != nil {
 		return result, fmt.Errorf("restore: the data is restored but its layout could not be upgraded: %w", err)
 	}
+	// Last, when the rows that say whose they are exist and are current.
+	if !opts.SkipAppDatabases {
+		if result.AppDatabases, err = e.restoreApps(ctx, src, plan, tools, sums); err != nil {
+			return result, fmt.Errorf("restore: DeskDB's data is restored but not every app database: %w", err)
+		}
+	}
 	return result, nil
 }
 
