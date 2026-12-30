@@ -36,6 +36,38 @@ export interface BlockProps {
     tableId?: string
   }
   divider: Record<string, never>
+  filter: {
+    /** What the control is called, at most 100 characters. Leave out for the name of what it chooses. */
+    label?: string
+    /** The variable the control sets. Its type decides the control: select, person, dateRange, text, checkbox or record (a search for one record). */
+    variable: string
+  }
+  form: {
+    /** After the record is created: clear the form, show a message, or set a variable to the new record. The form is cleared each time. */
+    after?: 'clear' | 'message' | 'set_variable'
+    /** The fields, at most 50, in order. A required field of the table without a default must be among them. */
+    fields: Array<{
+      /** What the field starts with: a fixed value as the records API takes it, or {"var": name}, such as a record variable for a link to it. A link takes only a variable. */
+      default?: unknown
+      fieldId: string
+      /** Replaces the field's description, at most 1000 characters. */
+      help?: string
+      /** Replaces the field's name, at most 120 characters. */
+      label?: string
+      /** The form asks for a value. The table's own rules apply as well. */
+      required?: boolean
+    }>
+    /** For message: what to say, at most 500 characters. */
+    message?: string
+    /** What the button says, at most 60 characters. */
+    submitLabel?: string
+    /** The table the form adds records to. */
+    tableId: string
+    /** A heading above the fields, at most 120 characters. */
+    title?: string
+    /** For set_variable: a record variable of the form's table. */
+    variable?: string
+  }
   heading: {
     /** 1 is the largest. */
     level?: number

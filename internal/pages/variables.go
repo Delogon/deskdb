@@ -34,7 +34,7 @@ var variableForms = map[string]string{
 	VarDate:      "a date such as 2026-01-31",
 	VarDateRange: `a range such as {"from": "2026-01-01", "to": "2026-01-31"}, where one end may be absent`,
 	VarSelect:    "the id of an option, or a list of them",
-	VarPerson:    "the id of a member",
+	VarPerson:    `the id of a member, or "me" for whoever looks`,
 	VarRecord:    "the id of a record",
 }
 
@@ -74,6 +74,10 @@ func variableValue(typ string, raw json.RawMessage) (value json.RawMessage, ok b
 		}
 		return optionValues(v)
 	case VarPerson, VarRecord:
+		if typ == VarPerson && text == VarMe {
+			ok = true // who that is, is decided for each viewer
+			break
+		}
 		id, err := uuid.Parse(text)
 		if ok = isText && err == nil && id != uuid.Nil; ok {
 			v = id.String()

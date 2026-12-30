@@ -21,6 +21,33 @@ export const de: PageMessages = {
   // M8-P07
 
   // M8-P08
+  pageBlockForm: 'Formular',
+  pageBlockFilter: 'Filter',
+  pageFilterAny: 'Beliebig',
+  pageFilterMe: 'Ich',
+  pageFilterYes: 'Ja',
+  pageFilterNo: 'Nein',
+  pageFilterSeveral: 'Mehrere',
+  pageFilterSearch: 'Suche',
+  pageFilterDate: 'Zeitraum',
+  pageFilterPerson: 'Person',
+  pageFilterRecord: 'Datensatz',
+  pageFilterCheckbox: 'Angehakt',
+  pageFilterChoice: 'Auswahl',
+  pageFilterFrom: 'Von',
+  pageFilterTo: 'Bis',
+  pageFilterClear: '{name} leeren',
+  pageRangeToday: 'Heute',
+  pageRangeWeek: 'Letzte 7 Tage',
+  pageRangeMonth: 'Letzte 30 Tage',
+  pageRangeThisMonth: 'Dieser Monat',
+  pageRangeLastMonth: 'Letzter Monat',
+  pageRangeYear: 'Dieses Jahr',
+  pageRangeCustom: 'Eigener Zeitraum',
+  pageFormSubmit: 'Datensatz hinzufügen',
+  pageFormDone: 'Datensatz hinzugefügt.',
+  pageFormReadOnly: 'Sie können hier keine Datensätze anlegen.',
+  pageFormRemove: '{name} entfernen',
 
   // M8-P09
   buttonConfirm: '„{label}“: Möchten Sie das wirklich tun?',

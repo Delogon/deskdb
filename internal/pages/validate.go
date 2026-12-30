@@ -201,6 +201,7 @@ func pruneFilter(f *api.Filter, keep func(leaf *api.Filter) bool) *api.Filter {
 var driftCodes = map[string]bool{
 	CodeUnknownTable: true, CodeUnknownField: true, CodeUnknownView: true, CodeUnknownAuto: true,
 	CodeUnknownPage: true, CodeFieldType: true, CodeFilter: true, CodeVarDefault: true, CodeBadValue: true,
+	CodeFieldRequired: true,
 }
 
 // nulCharacter finds an escaped U+0000 in JSON, which PostgreSQL cannot store.

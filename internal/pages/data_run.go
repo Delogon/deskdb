@@ -204,6 +204,10 @@ func (s *snapshot) readVariables(ctx context.Context, r *reader, given map[strin
 				return err
 			}
 		}
+		// A person variable may stand for whoever looks.
+		if v.Type == VarPerson && string(value) == `"`+VarMe+`"` {
+			value, ok = encode(s.actor.UserID.String())
+		}
 		switch {
 		case ok && value != nil:
 			s.binder.vars[v.Name] = value

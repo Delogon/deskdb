@@ -104,6 +104,48 @@ Copies keep option ids. A template names no member: a fixed person is taken out.
 without records cannot keep a fixed record. Such a value has the problem `bad_value`, and the
 button is disabled until somebody chooses again.
 
+## Filters
+
+A `filter` block is a control that sets one variable. It has `variable` and an optional `label`.
+The variable's type decides the control:
+
+| Type | Control |
+| --- | --- |
+| `select` | The options of its field |
+| `person` | The members, and **Me**, which means whoever looks |
+| `dateRange` | Today, last 7 or 30 days, this or last month, this year, or two dates |
+| `text` | A search text |
+| `checkbox` | Yes or no |
+| `record` | A search for one record of its table, by the primary field |
+
+Unset, a filter shows **Any**. Several blocks may set the same variable. `number` and `date`
+variables have no filter, and `me`, `today` and `now` cannot be set. A date range chosen by name
+is stored as its two days, so a shared link keeps those days.
+
+## Forms
+
+A `form` block adds a record to a table.
+
+| Property | Meaning |
+| --- | --- |
+| `tableId` | The table |
+| `title`, `submitLabel` | Optional texts |
+| `fields` | 1 to 50 of `fieldId`, `label`, `help`, `required`, `default`, in order |
+| `after` | `message` (with an optional `message`), `clear`, or `set_variable` |
+| `variable` | For `set_variable`: a record variable of the table, set to the new record |
+
+- A `default` is a fixed value or `{"var": name}`. The variable has to fit the field: a record
+  variable fills a link or a reference to its table, a person a collaborator, and a select
+  variable only its own field. A link takes only a variable. So a form beside a record filter
+  creates records linked to the chosen one.
+- Every field that the table requires without a default has to be in the form. Computed fields
+  and file fields cannot be.
+- The form is sent through the [records API](API.md) with your rights. A field that you may not
+  change is not asked for. If you may not add records, the form says so.
+- `required` is asked for by the form. The table's own rules are checked by the server, as for
+  every write. A form view's conditions and cover have no counterpart here
+  ([FORMS.md](FORMS.md)).
+
 ## Checks
 
 Every write of a document is checked against the base: the grid, the props of each block, that
@@ -165,7 +207,7 @@ A variable that is left out has its default. `null`, an empty text and an empty 
 | `date` | `"2026-01-31"` |
 | `dateRange` | `{"from": "2026-01-01", "to": "2026-01-31"}`; one end may be absent |
 | `select` | The id of an option, or a list of them |
-| `person` | The id of a member |
+| `person` | The id of a member, or `"me"` for whoever looks |
 | `record` | The id of a record |
 
 - A value that does not fit counts as unset. So does a record that you do not see, and an option of
