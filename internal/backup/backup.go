@@ -60,6 +60,9 @@ type Engine struct {
 	// embedding fields on them can be marked paused (schema is the base's).
 	VectorAvailable     func(ctx context.Context) bool
 	OnSideTablesSkipped func(ctx context.Context, tx pgx.Tx, schema string, tables []string) error
+	// OnReplace runs before a restore over a base drops the base's schema, in
+	// the restore's transaction (PC03: the views of its read connections).
+	OnReplace func(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) error
 }
 
 // NewEngine returns an engine for the database of pool and the settings of

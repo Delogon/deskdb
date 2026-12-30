@@ -138,6 +138,9 @@ var instanceOnly = map[string]bool{
 
 	// PC03
 
+	// Read connections belong to the logins above; their marks are work in progress.
+	"pg_read_connections": true, "pg_read_changes": true,
+
 	// PC04
 	// Which app databases there are, next to their logins. Their content is not in a DeskDB backup.
 	"app_databases": true,

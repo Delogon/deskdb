@@ -46,6 +46,8 @@ A role allows an action or it does not; nothing else is consulted.
 | `automations.manage` | Create, change, turn on or off and delete a base's automations, and read their run history, start test runs and replace a webhook trigger's URL (docs/AUTOMATIONS.md) | ✓ | ✓ | ✓ |   |   |
 | `audit.read`       | Read and export the workspace audit log ([`AUDIT.md`](AUDIT.md))                      | ✓ | ✓ |   |   |   |
 | `snapshots.manage` | Take, list, restore, fork and delete the snapshots of a base ([`SNAPSHOTS.md`](SNAPSHOTS.md)) | ✓ | ✓ |   |   |   |
+| `pgconn.own`       | Make, list, describe and revoke one's own read connections to a base, and set a new password for them ([`POSTGRES.md`](POSTGRES.md#read-connections)). Making one and a new password also need a recent sign-in, so no API token can do either | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `pgconn.manage`    | See, describe and revoke everyone's read connections to a base; include personal data in one's own | ✓ |   |   |   |   |
 
 An import that creates new fields also needs `schema.edit`, which every role
 with `data.import` has.
@@ -442,7 +444,7 @@ there. Every action belongs to exactly one capability group
 | `records` | Add and change records | `records.write`, `comments.write`, `data.import`, `views.personal` |
 | `schema` | Change tables and fields | `schema.edit`, `views.edit` |
 | `delete` | Delete and restore | `records.delete`, `schema.delete`, `trash.restore` |
-| `manage` | Everything else your role allows | `workspace.update`, `members.manage`, `share.manage`, `webhooks.manage`, `automations.manage`, `audit.read`, `snapshots.manage`, `trash.purge`, `security.manage` |
+| `manage` | Everything else your role allows | `workspace.update`, `members.manage`, `share.manage`, `webhooks.manage`, `automations.manage`, `audit.read`, `snapshots.manage`, `trash.purge`, `security.manage`, `pgconn.own`, `pgconn.manage` |
 
 `records.delete` and `schema.delete` are split out of `records.write` and
 `schema.edit`: the endpoints that delete (records, fields, tables, bases) check

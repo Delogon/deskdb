@@ -168,6 +168,9 @@ func (e *Engine) restoreInstance(ctx context.Context, src io.ReadSeeker, plan *P
 	if err != nil {
 		return result, fmt.Errorf("restore: the data is restored but the newer migrations failed: %w", err)
 	}
+	if err := e.resetReadViews(ctx); err != nil {
+		return result, fmt.Errorf("restore: the data is restored but its read connections could not be reset: %w", err)
+	}
 	// An archive from an older data layout is upgraded to this build's.
 	if _, _, err := db.UpgradeLayout(ctx, e.Pool); err != nil {
 		return result, fmt.Errorf("restore: the data is restored but its layout could not be upgraded: %w", err)

@@ -32,7 +32,7 @@ type Finding struct {
 	LoginID uuid.UUID
 	// Check is a stable name: orphan, attributes, login, member_of, members,
 	// grant, privilege, owns, public, connect, shared, function, database,
-	// row, manager, owner_inactive.
+	// row, manager, locks, owner_inactive.
 	Check  string
 	Detail string
 	// Off reports whether the role cannot log in now. False: the role could
@@ -137,6 +137,9 @@ func (m *Manager) Check(ctx context.Context) (Report, error) {
 			WHERE role_name IN (SELECT usename FROM pg_stat_activity WHERE usename ~ $1)`, managedPattern); err != nil {
 			errs = append(errs, fmt.Errorf("pgconn: note the sessions: %w", err))
 		}
+	}
+	if err := m.closeLockHolders(ctx, ids, &rep); err != nil {
+		errs = append(errs, err)
 	}
 	for _, id := range ids {
 		// One that a job is working on is checked by that job.

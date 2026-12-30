@@ -70,6 +70,7 @@ func (a *App) routes(s *httpx.Server) {
 	a.SQL.Register(s)
 
 	// PC03
+	a.PgReads.Register(s)
 
 	// PC04
 	a.AppDatabases.Register(s)

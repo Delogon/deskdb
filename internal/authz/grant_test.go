@@ -42,7 +42,8 @@ func TestCapabilityGroupsMatchTheContract(t *testing.T) {
 		CapSchema:  {ActionSchemaEdit, ActionViewEdit},
 		CapDelete:  {ActionRecordDelete, ActionSchemaDelete, ActionTrashRestore},
 		CapManage: {ActionWorkspaceUpdate, ActionMembersManage, ActionShareManage, ActionWebhooksManage,
-			ActionAutomationManage, ActionAuditRead, ActionSnapshotsManage, ActionTrashPurge, ActionSecurityManage},
+			ActionAutomationManage, ActionAuditRead, ActionSnapshotsManage, ActionTrashPurge, ActionSecurityManage,
+			ActionPgConnect, ActionPgConnManage},
 	}
 	n := 0
 	for c, actions := range want {

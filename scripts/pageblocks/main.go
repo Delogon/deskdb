@@ -4,7 +4,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
@@ -51,11 +50,19 @@ func render() string {
 func key(s string) string {
 	for i, r := range s {
 		if r != '_' && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (i == 0 || r < '0' || r > '9') {
-			q, _ := json.Marshal(s)
-			return "'" + strings.Trim(string(q), `"`) + "'"
+			return quote(s)
 		}
 	}
 	return s
+}
+
+// quote writes a name as a TypeScript string. Names are ours and plain, so
+// anything that needed escaping is a mistake.
+func quote(s string) string {
+	if strings.ContainsAny(s, "'\\\n\r") {
+		panic(fmt.Sprintf("pageblocks: %q cannot be a name", s))
+	}
+	return "'" + s + "'"
 }
 
 func typeOf(s map[string]any, indent string) string {
@@ -65,7 +72,7 @@ func typeOf(s map[string]any, indent string) string {
 	if enum, ok := s["enum"].([]string); ok {
 		q := make([]string, len(enum))
 		for i, e := range enum {
-			q[i] = "'" + e + "'"
+			q[i] = quote(e)
 		}
 		return strings.Join(q, " | ")
 	}

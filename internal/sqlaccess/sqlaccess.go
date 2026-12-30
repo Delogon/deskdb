@@ -217,7 +217,7 @@ func (s *Service) ensureViews(ctx context.Context, baseID uuid.UUID) (*Layout, e
 		if err != nil {
 			return err
 		}
-		if l.deleted {
+		if l.Deleted {
 			return kernel.NotFound("base")
 		}
 		ddl := l.ddl()

@@ -133,6 +133,7 @@ func (d *appDBs) create(body api.AppDatabaseCreate) api.AppDatabaseSecret {
 		d.t.Fatalf("%s is not listed: %s", body.Name, r.body)
 	}
 	d.c.ok(http.MethodPost, url("admin", "app-databases", list.Databases[i].ID.String(), "rotate"), nil, &out)
+	keepPassword(out.Database.Role, out.Password)
 	d.mustWork(out.Database.ID)
 	out.Database = d.one(out.Database.ID)
 	return out

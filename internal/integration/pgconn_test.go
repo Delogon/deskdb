@@ -128,7 +128,7 @@ func startLoginsOn(t *testing.T, pool, owner *pgxpool.Pool) *logins {
 		if err != nil {
 			t.Fatalf("build the application: %v", err)
 		}
-		a.PgConn.RegisterProvisioner(pgconn.KindRead, f.views)
+		a.PgConn.ReplaceProvisioner(pgconn.KindRead, f.views)
 		t.Cleanup(a.Close)
 		return a
 	}
@@ -211,6 +211,7 @@ func (f *logins) create(n pgconn.NewLogin) (l pgconn.Login, password string) {
 	if err != nil {
 		f.t.Fatalf("create: %v", err)
 	}
+	keepPassword(l.Role, password)
 	f.apply(l.ID)
 	return f.want(l.ID, pgconn.StateActive, ""), password
 }
@@ -233,12 +234,25 @@ func (f *logins) want(id uuid.UUID, state pgconn.State, reason string) pgconn.Lo
 	return l
 }
 
-// connect opens a session as the login. The test server may trust local
-// connections, so this proves LOGIN and CONNECT, not the password.
+// loginPasswords are the passwords of the logins the tests made, by role. Roles
+// are never made twice with one name. A test server may trust local
+// connections; one that asks for a password (as in CI) also proves that.
+var loginPasswords sync.Map
+
+func keepPassword(role, password string) { loginPasswords.Store(role, password) }
+
+// signInAs changes a connection's settings to those of a login.
+func signInAs(cfg *pgx.ConnConfig, role string) {
+	password, _ := loginPasswords.Load(role)
+	cfg.User = role
+	cfg.Password, _ = password.(string)
+	delete(cfg.RuntimeParams, "options")
+}
+
+// connect opens a session as the login.
 func (f *logins) connect(l pgconn.Login, database string) (*pgx.Conn, error) {
 	cfg := f.pool.Config().ConnConfig.Copy()
-	cfg.User, cfg.Password = l.Role, "x"
-	delete(cfg.RuntimeParams, "options")
+	signInAs(cfg, l.Role)
 	if database != "" {
 		cfg.Database = database
 	}
@@ -423,12 +437,14 @@ func TestTheProvisionerHooks(t *testing.T) {
 	ctx := context.Background()
 	svc := f.server.PgConn.Logins
 	var l pgconn.Login
+	var password string
 	if err := f.tx(func(tx pgx.Tx) (err error) {
-		l, _, err = svc.Create(ctx, tx, pgconn.NewLogin{Kind: pgconn.KindRead, OwnerUserID: &f.user.ID})
+		l, password, err = svc.Create(ctx, tx, pgconn.NewLogin{Kind: pgconn.KindRead, OwnerUserID: &f.user.ID})
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
+	keepPassword(l.Role, password)
 	f.views.fail = errors.New("no views today")
 	for range 2 {
 		if err := f.manager.PgConn.Manager.Apply(ctx, l.ID); err == nil || !strings.Contains(err.Error(), "no views today") {
@@ -598,8 +614,11 @@ func TestWhatALoginDoesToItself(t *testing.T) {
 		strings.Count(settings, "statement_timeout") != 1 {
 		t.Errorf("settings %s", settings)
 	}
+	// As on a server where no superuser closed the large objects (db.EnsureRoles).
+	f.exec(f.admin, `GRANT EXECUTE ON FUNCTION lo_from_bytea(oid, bytea) TO PUBLIC`)
+	t.Cleanup(func() { f.exec(f.admin, `REVOKE EXECUTE ON FUNCTION lo_from_bytea(oid, bytea) FROM PUBLIC`) })
 	if _, err := c.Exec(ctx, `SELECT lo_from_bytea(0, 'x')`); err != nil {
-		t.Skipf("large objects are closed on this server: %v", err)
+		t.Fatal(err)
 	}
 	if got := f.findings(l.Role); !slices.Equal(got, []string{"owns"}) {
 		t.Fatalf("findings %v", got)
@@ -658,7 +677,8 @@ func TestARoleWithoutARowIsClosed(t *testing.T) {
 	ctx := context.Background()
 	name := "deskdb_c_hand" + strings.ReplaceAll(uuid.NewString(), "-", "")[:6]
 	// Made with the manager's rights: it can be closed.
-	f.exec(f.owner, `CREATE ROLE `+name+` LOGIN`)
+	f.exec(f.owner, `CREATE ROLE `+name+` LOGIN PASSWORD 'by hand'`)
+	keepPassword(name, "by hand")
 	f.exec(f.owner, `GRANT CONNECT ON DATABASE `+sqlbuilder.Ident(f.pool.Config().ConnConfig.Database)+` TO `+name)
 	f.mustConnect(pgconn.Login{Role: name}, "")
 	if got := f.findings(name); !slices.Equal(got, []string{"orphan"}) {
@@ -766,6 +786,7 @@ func TestAPasswordLeavesNoTrace(t *testing.T) {
 	if err := f.tx(func(tx pgx.Tx) (err error) { second, err = a.PgConn.Logins.Rotate(ctx, tx, l.ID); return err }); err != nil {
 		t.Fatal(err)
 	}
+	keepPassword(l.Role, second)
 	_ = f.manager.PgConn.Manager.Apply(ctx, l.ID)
 	f.views.fail = nil
 	f.apply(l.ID)
@@ -867,7 +888,8 @@ func TestTheServerCannotMakeLogins(t *testing.T) {
 		}
 	}
 	victim := "pc01_victim_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:8]
-	f.exec(f.owner, `CREATE ROLE `+victim+` LOGIN`)
+	f.exec(f.owner, `CREATE ROLE `+victim+` LOGIN PASSWORD 'by hand'`)
+	keepPassword(victim, "by hand")
 	f.exec(f.owner, `ALTER TABLE deskdb.pg_logins DROP CONSTRAINT pg_logins_role_name`)
 	t.Cleanup(func() {
 		f.exec(f.owner, `DELETE FROM deskdb.pg_logins`)
@@ -903,6 +925,7 @@ func TestDisableRotateAndEnable(t *testing.T) {
 		if err := f.tx(func(tx pgx.Tx) (err error) { second, err = svc.Rotate(ctx, tx, l.ID); return err }); err != nil {
 			t.Fatal(err)
 		}
+		keepPassword(l.Role, second)
 		f.apply(l.ID)
 	}
 	rotate()
@@ -982,12 +1005,14 @@ func TestDisablingDuringTheJobWins(t *testing.T) {
 		})
 	}
 	var l pgconn.Login
+	var password string
 	if err := f.tx(func(tx pgx.Tx) (err error) {
-		l, _, err = svc.Create(ctx, tx, pgconn.NewLogin{Kind: pgconn.KindRead, OwnerUserID: &f.user.ID})
+		l, password, err = svc.Create(ctx, tx, pgconn.NewLogin{Kind: pgconn.KindRead, OwnerUserID: &f.user.ID})
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
+	keepPassword(l.Role, password)
 	f.apply(l.ID)
 	f.want(l.ID, pgconn.StateDisabled, "by_admin")
 	f.closed(l.Role)
@@ -1073,6 +1098,7 @@ func TestLoginsAndBackups(t *testing.T) {
 	if err := f.tx(func(tx pgx.Tx) (err error) { second, err = svc.Rotate(ctx, tx, l.ID); return err }); err != nil {
 		t.Fatal(err)
 	}
+	keepPassword(l.Role, second)
 	f.apply(l.ID)
 	f.want(l.ID, pgconn.StateActive, "")
 	if f.passwordIs(l.Role, first) || !f.passwordIs(l.Role, second) {
@@ -1161,12 +1187,14 @@ func TestLoginsThroughTheJobs(t *testing.T) {
 	}
 	svc := f.server.PgConn.Logins
 	var l pgconn.Login
+	var password string
 	if err := f.tx(func(tx pgx.Tx) (err error) {
-		l, _, err = svc.Create(ctx, tx, pgconn.NewLogin{Kind: pgconn.KindRead, OwnerUserID: &f.user.ID})
+		l, password, err = svc.Create(ctx, tx, pgconn.NewLogin{Kind: pgconn.KindRead, OwnerUserID: &f.user.ID})
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
+	keepPassword(l.Role, password)
 	time.Sleep(1500 * time.Millisecond) // more than a poll interval of the server
 	if f.roleExists(l.Role) || f.get(l.ID).State != pgconn.StatePending {
 		t.Fatal("the server ran the job")

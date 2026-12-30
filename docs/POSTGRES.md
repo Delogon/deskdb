@@ -80,6 +80,52 @@ With `deploy/compose.aio.yml`, set `DESKDB_POSTGRES_PORT` in `.env` and uncommen
 | `DESKDB_POSTGRES_TLS_CERT`, `DESKDB_POSTGRES_TLS_KEY` | Your own certificate chain and key, as files in the container (for example under `/data`). They are read at each start. |
 | `DESKDB_PG_SSL_GROUPS` | As above. |
 
+## Read connections
+
+A member who can read a base can make a read connection to it, for a spreadsheet, a report or a notebook. It gets a name and, if wanted, an expiry. The answer has the connection string with the password. It is shown once. A member can have ten connections for each base.
+
+Making one, and setting a new password, need a recent sign-in. An API token or an agent can do neither. A member sees and revokes their own connections. A workspace owner sees and revokes all of them, but cannot set a new password for someone else's.
+
+### What it shows
+
+The connection reads the views of its own schema, `c_…`, which is its search path. There is one view for each table the member can read, with the names and columns of [read-only SQL](SQL.md). `GET /api/v1/pg-connections/{id}/describe` lists the views, their columns, and what was left out and why.
+
+- Fields and tables that a rule hides from the member are not there, and the description does not name them.
+- Records in the trash, computed fields and links to tables that are not shown are not there.
+- Personal data is not there. A workspace owner can include it in a connection of their own. It is shown only while that member may also see it in DeskDB.
+- Nothing can be written.
+
+### When something changes
+
+| Change | What the connection sees |
+|---|---|
+| Something is taken away: a rule hides it, it is marked as personal data, it goes to the trash, the member gets another role | The next statement fails with `DeskDB: the views are being built again`. The new views follow after about one or two seconds. |
+| The member leaves the workspace, or their account is closed | The next statement fails. The login is switched off and its sessions end after about one or two seconds. |
+| The connection is revoked | The same. The role and its views are dropped. |
+| It expires | The next statement fails, and PostgreSQL refuses the password. Open sessions end within about a minute. |
+| Something is added or renamed | The old views work until the new ones are there, after about one or two seconds. |
+
+Every view checks the state of its connection itself. So what was taken away is closed as soon as the change is saved, also when the maintenance process is busy or stopped. Two limits:
+
+- A statement that is already running finishes. A transaction with `REPEATABLE READ` or `SERIALIZABLE` keeps what it saw at its start until DeskDB ends its session to build the views, which takes some seconds.
+- When `deskdb maintain` does not run, nothing is built or switched off. The connection stays closed by its views until it runs again.
+
+A base in the trash has no views. They come back with the base. A connection that was switched off does not come back by itself. Its member sets a new password. One that expired is made again.
+
+When a workspace starts to require two factors, connections made in a session without them are switched off.
+
+A program that keeps prepared statements can get PostgreSQL's error `cached plan must not change result type` once after a change. Connect again.
+
+DeskDB ends a session that is in the way when it builds the views or changes a table. Keep transactions short.
+
+A restore over a base, and a restore of the whole instance, build the views again. Before you restore the instance, close the programs that are connected: DeskDB is stopped then and cannot end their sessions, and an open transaction makes the restore wait.
+
+### What a read connection can still do
+
+- **See names in PostgreSQL's catalog.** Every role can read it. It holds the names of schemas, tables and columns, and the definitions of the views of other connections and of read-only SQL. These contain names of tables and fields of other bases and names of select options, but no records. Give connections only to people who may know these names.
+- **Use the server.** Its settings limit time, memory and the number of sessions, but a login can lift some of them. DeskDB ends its transactions after five minutes.
+- **Make large objects**, on a server where no superuser closed that. PostgreSQL lets every role call `lo_create`, `lo_from_bytea` and similar functions, and only a superuser can take that away. `deskdb migrate` with a superuser connection does it in DeskDB's database, and [INSTALL.md](INSTALL.md#roles-for-postgres-connections) has the statement for you to run. Without it, a login can store data, but it reads nothing more. The check every five minutes finds the object and switches the login off.
+
 ## The certificate
 
 A program should connect with `sslmode=verify-full`, which checks the certificate and the name. DeskDB makes its own certificate authority (CA), so give the program the CA certificate:
