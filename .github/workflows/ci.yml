@@ -77,7 +77,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: scripts/check-migrations.sh "origin/$BASE_REF"
 
-      - name: Lint (go vet, staticcheck, gosec)
+      - name: Lint (go vet, staticcheck, errcheck)
         run: make lint-server
 
       - name: Check OpenAPI document is up to date

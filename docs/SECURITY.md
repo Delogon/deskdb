@@ -100,8 +100,9 @@ A public operation goes into `publicOperations`. A route mounted with `Server.Ha
 
 Fuzz targets sit next to the code: `FuzzBuilder` (`internal/db/sqlbuilder`), `FuzzCompileQuery`
 (filter, sort and cursor parsing, `internal/records`), `FuzzParseCSV` (`internal/transfer`),
-`FuzzVerifyArchive` and `FuzzEncryptedArchive` (`internal/backup`), and `FuzzCompile`
-(`internal/formulas`). `scripts/fuzz.sh [time]` runs all of them and fails when a `Fuzz` function
+`FuzzVerifyArchive` and `FuzzEncryptedArchive` (`internal/backup`), `FuzzCompile`
+(`internal/formulas`), and `FuzzParseAuthorize`, `FuzzParseTokenRequest`, `FuzzRedirectAllowed` and
+`FuzzCheckMetadata` (`internal/oauth`). `scripts/fuzz.sh [time]` runs all of them and fails when a `Fuzz` function
 is missing from its list. CI runs it for 20 seconds per target in the server job; the nightly
 workflow (`.github/workflows/nightly.yml`) runs it for 10 minutes per target (set another time
 with the workflow's input). An input that breaks a target is uploaded as an artifact; commit it

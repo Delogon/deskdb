@@ -151,7 +151,7 @@ DeskDB is young and not yet at 1.0, so the API, configuration and data formats c
 make deps && make dev
 ```
 
-[CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, the tests and how to send a change. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Found a bug, or have an idea? [Open an issue](https://github.com/Delogon/deskdb/issues), in English. [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, the tests and how to send a change. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Security
 
