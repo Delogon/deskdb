@@ -105,6 +105,7 @@ func NewServer(cfg *kernel.Config, log *slog.Logger, version string) *Server {
 	// The one default creation hook adds a `$schema` pointer and a Link header
 	// to schema pages, which are not served. Responses stay plain without it.
 	hcfg.CreateHooks = nil
+	hcfg.Components.Schemas = huma.NewMapRegistry("#/components/schemas/", schemaName)
 	hcfg.Servers = []*huma.Server{{URL: cfg.PublicOrigin}}
 	// A number in a request body keeps every digit. It arrives as written
 	// and is compared and stored as written; nothing in the server turns it

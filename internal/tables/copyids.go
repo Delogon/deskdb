@@ -39,6 +39,10 @@ type CopyIDs struct {
 	// Records maps each record of a duplicated table to the record of its copy.
 	// Portable imports use a separate record mapping for each target table.
 	Records map[uuid.UUID]uuid.UUID
+	// Views maps each shared view of a template to the view the import made.
+	// The import of the views fills it; pages name views by id. Remap does
+	// not use it: no field or view names a view.
+	Views map[uuid.UUID]uuid.UUID
 }
 
 // Remap returns raw with every identifier in the maps replaced by its copy.

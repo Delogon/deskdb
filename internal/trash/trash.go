@@ -33,6 +33,7 @@ const (
 	KindField  = "field"
 	KindRecord = "record"
 	KindView   = "view"
+	KindPage   = "page"
 )
 
 // Entry describes something that was just deleted. Data is whatever the owner
@@ -41,7 +42,7 @@ type Entry struct {
 	Kind     string
 	ObjectID uuid.UUID
 	// ParentID names the thing it belonged to: the workspace of a base, the
-	// base of a table, the table of a field or record.
+	// base of a table or page, the table of a field or record.
 	ParentID *uuid.UUID
 	// OwnerID limits a personal entry to its owner.
 	OwnerID *uuid.UUID
@@ -241,7 +242,7 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, workspaceID uuid.U
 	return s.narrowed(ctx, s.pool, actor.UserID, items)
 }
 
-// ListBase returns what of one base is in the trash: its tables, and the
+// ListBase returns what of one base is in the trash: its tables and pages, and the
 // fields, records and views inside them. The base itself is not included; a
 // base in the trash is reached from its workspace.
 func (s *Service) ListBase(ctx context.Context, actor auth.Actor, baseID uuid.UUID) ([]api.TrashItem, error) {
@@ -262,7 +263,7 @@ func (s *Service) ListBase(ctx context.Context, actor auth.Actor, baseID uuid.UU
 		FROM deskdb.trash tr
 		WHERE workspace_id = $1 AND (owner_user_id IS NULL OR owner_user_id = $2)
 		  AND `+visibleToMember+`
-		  AND ((kind = 'table' AND parent_id = $3)
+		  AND ((kind IN ('table', 'page') AND parent_id = $3)
 		    OR (kind IN ('field', 'record', 'view')
 		        AND parent_id IN (SELECT id FROM deskdb.tables WHERE base_id = $3)))
 		ORDER BY deleted_at DESC
@@ -415,7 +416,7 @@ func RestoreObjectsTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, kind str
 
 // checkRestore checks that the actor's role may restore the entry. A thing
 // in a base is restored with the actor's role in that base, which replaces
-// their workspace role there. Restoring a table or field changes the
+// their workspace role there. Restoring a table, field or page changes the
 // structure of the base, so it is refused while rules narrow the actor.
 func checkRestore(ctx context.Context, tx pgx.Tx, actor auth.Actor, snap Snapshot) error {
 	az := authz.New(tx)
@@ -431,7 +432,7 @@ func checkRestore(ctx context.Context, tx pgx.Tx, actor auth.Actor, snap Snapsho
 	if err != nil {
 		return err
 	}
-	if snap.Kind == KindTable || snap.Kind == KindField {
+	if snap.Kind == KindTable || snap.Kind == KindField || snap.Kind == KindPage {
 		rules, err := az.RulesIn(ctx, baseID, m.Role)
 		if err != nil {
 			return err
@@ -460,7 +461,7 @@ func snapshotBase(ctx context.Context, tx pgx.Tx, snap Snapshot) (uuid.UUID, err
 	var baseID uuid.UUID
 	switch {
 	case snap.Kind == KindBase || snap.ParentID == nil:
-	case snap.Kind == KindTable:
+	case snap.Kind == KindTable, snap.Kind == KindPage:
 		baseID = *snap.ParentID
 	default:
 		err := tx.QueryRow(ctx, `SELECT base_id FROM deskdb.tables WHERE id = $1`, *snap.ParentID).Scan(&baseID)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/tables"
 	"github.com/Delogon/deskdb/internal/toolschema"
 )
@@ -26,10 +27,15 @@ type Schema struct {
 	Views       map[uuid.UUID]uuid.UUID
 	Automations map[uuid.UUID]bool
 	Pages       map[uuid.UUID]bool
+	// CheckQuery compiles a filter or an order the way a view does and says
+	// what is wrong with it. Nil: they are not checked.
+	CheckQuery func(t tables.Table, sorts []api.Sort, filter *api.Filter) error
 }
 
-// Check is what a block's Validate gets. The ids in tagged properties are
-// checked before it runs, so it looks only at what is special to the block.
+// Check is what a block's Validate gets. The ids in tagged properties,
+// filters and orders are checked before it runs, so it looks only at what is
+// special to the block. It runs also when one of those ids is not good: Field
+// then says so, and a block need not report it again.
 type Check struct {
 	Schema    *Schema
 	Block     Block
@@ -133,6 +139,7 @@ func (t Type) Decode(raw json.RawMessage) (any, error) {
 	p := t.newProps()
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
+	dec.UseNumber() // a number in a filter stays as it was written
 	if err := dec.Decode(p); err != nil {
 		return nil, err
 	}

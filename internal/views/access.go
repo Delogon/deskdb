@@ -30,7 +30,7 @@ func (s *Service) narrowViews(ctx context.Context, q db.Querier, tableID, userID
 		// notice, so the app can say why it looks wider than intended
 		// (M6-A19).
 		list[i].PersonalNotice = mentions(list[i].Config, func(id uuid.UUID) bool { return v.Personal(id) && !v.Field(id) })
-		list[i].Config = narrowConfig(list[i].Config, v.Field)
+		list[i].Config = NarrowConfig(list[i].Config, v.Field)
 	}
 	return list, nil
 }
@@ -64,12 +64,13 @@ func mentions(config any, selected func(uuid.UUID) bool) bool {
 	return false
 }
 
-// narrowConfig returns a view configuration without what names a hidden field.
+// NarrowConfig returns a view configuration without what names a hidden field.
+// The props of a page block are narrowed the same way.
 // At the top level only the setting that names one goes; below it, an object
 // that names a hidden field in one of its values goes as a whole (a filter
 // condition, a sort, a form question), a key that is a hidden field's id goes
 // (a column width), and so does a list item that is one.
-func narrowConfig(config any, visible func(uuid.UUID) bool) any {
+func NarrowConfig(config any, visible func(uuid.UUID) bool) any {
 	top, ok := config.(map[string]any)
 	if !ok {
 		return config

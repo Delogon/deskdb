@@ -51,7 +51,8 @@ func baseFilter(table string, base uuid.UUID) string {
 
 // replaceBegin prepares the replacement of a base inside the restore
 // transaction: the rows that must survive are saved, the base's tables (and
-// with them fields, views, links) are deleted, and its schema is dropped.
+// with them fields, views, links) and pages are deleted, and its schema is
+// dropped.
 // History is not touched: the trigger that clears the history of a deleted
 // table steps aside while deskdb.restoring is on (migration 0040).
 func (l *loader) replaceBegin(ctx context.Context) error {
@@ -72,16 +73,18 @@ func (l *loader) replaceBegin(ctx context.Context) error {
 			return err
 		}
 	}
-	// What the trash holds of this base's tables, fields, views and records
+	// What the trash holds of this base's tables, pages, fields, views and records
 	// is about rows that are replaced.
 	if err := l.exec(ctx, `
 		DELETE FROM deskdb.trash
-		WHERE (kind = 'table' AND parent_id = $1)
+		WHERE (kind IN ('table', 'page') AND parent_id = $1)
 		   OR (kind IN ('field', 'record', 'view') AND parent_id IN (SELECT id FROM deskdb.tables WHERE base_id = $1))`, base); err != nil {
 		return err
 	}
-	if err := l.exec(ctx, "DELETE FROM deskdb.tables WHERE base_id = $1", base); err != nil {
-		return err
+	for _, table := range []string{"tables", "pages"} {
+		if err := l.exec(ctx, "DELETE FROM "+sqlbuilder.Ident("deskdb", table)+" WHERE base_id = $1", base); err != nil {
+			return err
+		}
 	}
 	return l.exec(ctx, "DROP SCHEMA "+sqlbuilder.Ident(m.Scope.SchemaName)+" CASCADE")
 }

@@ -3,10 +3,13 @@ package pages
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 
 	"github.com/google/uuid"
 
+	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // Validate checks a document against the schema of its base and returns every
@@ -20,8 +23,16 @@ func Validate(doc Document, schema *Schema) []Problem {
 	if doc.Version != DocumentVersion {
 		add("", "version", CodeVersion, "The document's version must be %d.", DocumentVersion)
 	}
-	if raw, err := json.Marshal(doc); err != nil || len(raw) > MaxDocumentBytes {
+	raw, err := json.Marshal(doc)
+	switch {
+	case err != nil:
+		add("", "", CodeProps, "The page is not valid JSON.")
+		return out
+	case len(raw) > MaxDocumentBytes:
 		add("", "", CodeTooLarge, "The page is too large: at most %d KB. Split it into two pages.", MaxDocumentBytes>>10)
+	}
+	if nulCharacter.Match(raw) {
+		add("", "", CodeInvalid, "The page holds the character U+0000, which cannot be stored. Remove it.")
 	}
 	if len(doc.Blocks) > MaxBlocks {
 		add("", "blocks", CodeTooManyBlocks, "The page has %d blocks; at most %d fit. Split it into two pages.", len(doc.Blocks), MaxBlocks)
@@ -89,17 +100,118 @@ func validateBlock(b Block, schema *Schema, vars map[string]Variable) []Problem 
 		c.Add("", CodeProps, "its properties cannot be read: %v.", err)
 		return c.problems
 	}
+	for _, name := range missing(t, b.Props) {
+		c.Add(name, CodeProps, "it needs the property %s.", name)
+	}
 	WalkRefs(props, func(r Ref) {
 		if code, message := schema.checkRef(r, vars); code != "" {
 			c.Add(r.Path, code, "%s", message)
 		}
 	})
-	// A block's own check may rely on every reference being good.
-	if len(c.problems) == 0 && t.validate != nil {
-		t.validate(c, props)
+	good := len(c.problems) == 0
+	if good {
+		c.checkQueries(props)
 	}
-	return c.problems
+	if t.validate == nil {
+		return c.problems
+	}
+	found := c.problems
+	c.problems = nil
+	t.validate(c, props)
+	for _, p := range c.problems {
+		// A field that is gone has no type to complain about.
+		if good || p.Code != CodeFieldType {
+			found = append(found, p)
+		}
+	}
+	return found
 }
+
+// missing lists the required properties that raw does not have, or has as
+// null or as the nil id.
+func missing(t Type, raw json.RawMessage) []string {
+	required, _ := t.Schema["required"].([]string)
+	var given map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &given)
+	var out []string
+	for _, name := range required {
+		switch string(given[name]) {
+		case "", "null", `"` + uuid.Nil.String() + `"`:
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// checkQueries compiles the filters and orders of a block as a view does. A
+// condition on a variable has no value yet and is left to the page's data.
+func (c *Check) checkQueries(props any) {
+	if c.Schema.CheckQuery == nil {
+		return
+	}
+	check := func(path string, tableID uuid.UUID, sorts []api.Sort, filter *api.Filter) {
+		t, ok := c.Schema.Tables[tableID]
+		if !ok {
+			return
+		}
+		if err := c.Schema.CheckQuery(t, sorts, filter); err != nil {
+			reason, ok := kernel.Refusal(err)
+			if !ok {
+				reason = "It cannot be used on this table."
+			}
+			c.Add(path, CodeFilter, "%s", reason)
+		}
+	}
+	WalkFilters(props, func(path string, tableID uuid.UUID, f *api.Filter) *api.Filter {
+		if literal := withoutVariables(f); literal != nil {
+			check(path, tableID, nil, literal)
+		}
+		return f
+	})
+	walkSorts(props, func(path string, tableID uuid.UUID, sorts []api.Sort) { check(path, tableID, sorts, nil) })
+}
+
+// withoutVariables is the filter without the conditions that take a variable,
+// or nil when nothing is left. The filter given is not changed.
+func withoutVariables(f *api.Filter) *api.Filter {
+	return pruneFilter(f, func(leaf *api.Filter) bool {
+		_, isVar := VarName(leaf.Value)
+		return !isVar
+	})
+}
+
+// pruneFilter is the filter without the conditions that keep refuses, and
+// without the groups this leaves empty; nil when nothing is left. The filter
+// given is not changed.
+func pruneFilter(f *api.Filter, keep func(leaf *api.Filter) bool) *api.Filter {
+	if len(f.Args) == 0 {
+		if !keep(f) {
+			return nil
+		}
+		return f
+	}
+	out := *f
+	out.Args = make([]api.Filter, 0, len(f.Args))
+	for i := range f.Args {
+		if arg := pruneFilter(&f.Args[i], keep); arg != nil {
+			out.Args = append(out.Args, *arg)
+		}
+	}
+	if len(out.Args) == 0 {
+		return nil
+	}
+	return &out
+}
+
+// driftCodes are the problems that a page gets when something else in its base
+// changes: what it names was removed, or is of another type now.
+var driftCodes = map[string]bool{
+	CodeUnknownTable: true, CodeUnknownField: true, CodeUnknownView: true, CodeUnknownAuto: true,
+	CodeUnknownPage: true, CodeFieldType: true, CodeFilter: true,
+}
+
+// nulCharacter finds an escaped U+0000 in JSON, which PostgreSQL cannot store.
+var nulCharacter = regexp.MustCompile(`(^|[^\\])(\\\\)*\\u0000`)
 
 // checkRef returns why a reference is not good, or an empty code.
 func (s *Schema) checkRef(r Ref, vars map[string]Variable) (code, message string) {

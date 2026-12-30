@@ -50,6 +50,7 @@ The [admin guide](admin/README.md) is the map. It links these pages.
 - [API getting started](api/getting-started.md): token, paging, filters, errors, rate limits, realtime, webhooks.
 - [API.md](API.md): the rules for every endpoint, versioning and the realtime protocol.
 - The generated OpenAPI document is [`api/openapi.json`](../api/openapi.json). Every server also serves it at `/api/openapi.json` and an interactive reference at `/reference`.
+- [PAGES.md](PAGES.md): the pages of a base, their document, checks and versions.
 - [WEBHOOKS.md](WEBHOOKS.md), [AUTOMATIONS.md](AUTOMATIONS.md), [formulas.md](formulas.md).
 - Connect an agent: [one page per client](agents/README.md) (Claude Code, Claude Desktop, claude.ai, ChatGPT, VS Code, Cursor, Gemini CLI, Open WebUI, LM Studio, n8n), the [Agent Skill](../skills/deskdb/SKILL.md) for coding agents, and [`llms.txt`](../internal/webui/llms.txt), the map for language models that every server serves at `/llms.txt`.
 - AI agents and tools: [MCP.md](MCP.md) (the MCP endpoint, generated tool reference [mcp-tools.md](mcp-tools.md)), [OAUTH.md](OAUTH.md) (the OAuth server for hosted apps), [SQL.md](SQL.md) (read-only SQL for agents), [CLI.md](CLI.md) (the `deskdb` command-line client), [AI.md](AI.md) (the AI provider for DeskDB's own AI features).

@@ -77,6 +77,8 @@ func (a *App) routes(s *httpx.Server) {
 
 	// M8-P01
 
+	a.Pages.Register(s)
+
 	// M8-P02
 
 	// M8-P04

@@ -37,13 +37,13 @@ func TestEveryActionHasACapability(t *testing.T) {
 // TestCapabilityGroupsMatchTheContract pins the table of the groups.
 func TestCapabilityGroupsMatchTheContract(t *testing.T) {
 	want := map[Capability][]Action{
-		CapRead:    {ActionRead, ActionExport},
+		CapRead:    {ActionRead, ActionExport, ActionPageRead},
 		CapRecords: {ActionRecordWrite, ActionComment, ActionImport, ActionPersonalViewEdit},
-		CapSchema:  {ActionSchemaEdit, ActionViewEdit},
+		CapSchema:  {ActionSchemaEdit, ActionViewEdit, ActionPageWrite},
 		CapDelete:  {ActionRecordDelete, ActionSchemaDelete, ActionTrashRestore},
 		CapManage: {ActionWorkspaceUpdate, ActionMembersManage, ActionShareManage, ActionWebhooksManage,
 			ActionAutomationManage, ActionAuditRead, ActionSnapshotsManage, ActionTrashPurge, ActionSecurityManage,
-			ActionPgConnect, ActionPgConnManage},
+			ActionPgConnect, ActionPgConnManage, ActionPageAccess},
 	}
 	n := 0
 	for c, actions := range want {

@@ -82,6 +82,9 @@ func TestTheRoleMatrix(t *testing.T) {
 		ActionSnapshotsManage:  {o, a},
 		ActionPgConnect:        {o, a, e, c, v},
 		ActionPgConnManage:     {o},
+		ActionPageRead:         {o, a, e, c, v},
+		ActionPageWrite:        {o, a, e},
+		ActionPageAccess:       {o, a, e},
 	}
 	if len(want) != len(Actions) {
 		t.Fatalf("the table covers %d actions, the package has %d", len(want), len(Actions))
@@ -109,7 +112,7 @@ func TestUnknownRolesAndActionsAreRefused(t *testing.T) {
 	if got := Capabilities("nobody"); len(got) != 0 {
 		t.Fatalf("an unknown role has capabilities %v", got)
 	}
-	if got := Capabilities(RoleViewer); !slices.Equal(got, []string{"workspace.read", "views.personal", "data.export", "pgconn.own"}) {
+	if got := Capabilities(RoleViewer); !slices.Equal(got, []string{"workspace.read", "views.personal", "data.export", "pgconn.own", "page.read"}) {
 		t.Fatalf("a viewer's capabilities are %v", got)
 	}
 }

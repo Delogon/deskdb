@@ -63,6 +63,9 @@ var groups = map[Action]Capability{
 	ActionSecurityManage:   CapManage,
 	ActionPgConnect:        CapManage,
 	ActionPgConnManage:     CapManage,
+	ActionPageRead:         CapRead,
+	ActionPageWrite:        CapSchema,
+	ActionPageAccess:       CapManage,
 }
 
 // GroupOf returns the capability group of an action, or "" for an action that

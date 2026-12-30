@@ -191,10 +191,19 @@ func (s *Service) purgeTable(ctx context.Context, tx pgx.Tx, snap trash.Snapshot
 // restored from a snapshot (#84). The restore marks the base before it takes
 // its locks; a marker older than an hour belongs to a restore that died.
 func refuseWhileRestoring(ctx context.Context, q db.Querier, tableID uuid.UUID) error {
+	return refuseRestoring(ctx, q, `(SELECT base_id FROM deskdb.tables WHERE id = $1)`, tableID)
+}
+
+// RefuseWhileRestoring is the same for a change to something else in the base.
+func RefuseWhileRestoring(ctx context.Context, q db.Querier, baseID uuid.UUID) error {
+	return refuseRestoring(ctx, q, `$1`, baseID)
+}
+
+func refuseRestoring(ctx context.Context, q db.Querier, base string, id uuid.UUID) error {
 	var restoring bool
 	err := q.QueryRow(ctx, `
-		SELECT coalesce(b.restore_started_at > now() - interval '1 hour', false)
-		FROM deskdb.tables t JOIN deskdb.bases b ON b.id = t.base_id WHERE t.id = $1`, tableID).Scan(&restoring)
+		SELECT coalesce(restore_started_at > now() - interval '1 hour', false)
+		FROM deskdb.bases WHERE id = `+base, id).Scan(&restoring)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

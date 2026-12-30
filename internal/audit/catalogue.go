@@ -383,6 +383,16 @@ const (
 
 // M8-P01
 
+// Pages of a base. Details name the page and what changed, never the text of
+// its blocks.
+const (
+	PageCreate       Action = "page.create"
+	PageUpdate       Action = "page.update"
+	PageDelete       Action = "page.delete"
+	PageRestore      Action = "page.restore"
+	PageAccessUpdate Action = "page.access_update"
+)
+
 // M8-P04
 
 // M8-P11
@@ -630,6 +640,12 @@ var definitions = []Definition{
 	{AppDatabaseDrop, ScopeInstance, false},
 
 	// M8-P01
+
+	{PageCreate, ScopeWorkspace, false},
+	{PageUpdate, ScopeWorkspace, false},
+	{PageDelete, ScopeWorkspace, false},
+	{PageRestore, ScopeWorkspace, false},
+	{PageAccessUpdate, ScopeWorkspace, false},
 
 	// M8-P04
 

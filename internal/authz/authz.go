@@ -139,6 +139,14 @@ const (
 	// List and revoke every member's read connections, and include personal
 	// data in one's own.
 	ActionPgConnManage Action = "pgconn.manage"
+
+	// M8: open a page of a base and list its pages. What its blocks show is
+	// checked again, block by block.
+	ActionPageRead Action = "page.read"
+	// Create, change, order and trash pages, and read their versions.
+	ActionPageWrite Action = "page.write"
+	// Change who sees a page.
+	ActionPageAccess Action = "page.access"
 )
 
 // minimum is the role matrix: the least capable role that may take each
@@ -166,6 +174,9 @@ var minimum = map[Action]Role{
 	ActionSnapshotsManage:  RoleAdmin,
 	ActionPgConnect:        RoleViewer,
 	ActionPgConnManage:     RoleOwner,
+	ActionPageRead:         RoleViewer,
+	ActionPageWrite:        RoleEditor,
+	ActionPageAccess:       RoleEditor,
 }
 
 // Actions lists every action, in the order of the matrix in docs/PERMISSIONS.md.
@@ -179,6 +190,7 @@ var Actions = []Action{
 	ActionAuditRead,
 	ActionSnapshotsManage, // #84
 	ActionPgConnect, ActionPgConnManage,
+	ActionPageRead, ActionPageWrite, ActionPageAccess,
 }
 
 // Can reports whether a member with the role may take the action. Unknown

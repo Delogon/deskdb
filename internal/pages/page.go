@@ -21,14 +21,17 @@ type Page struct {
 	Icon     string    `json:"icon"`
 	Position int       `json:"position"`
 	Access   string    `json:"access" enum:"base,roles,draft"`
-	// Version counts the saved versions of the document.
-	Version  int      `json:"version"`
+	// Version counts the saved versions of the page's name, icon and document.
+	Version int `json:"version"`
+	// Document leaves out what names a table, field or view that is hidden
+	// from the person asking; nobody who may change the page is missing
+	// anything.
 	Document Document `json:"document"`
 	// CanEdit says whether the person asking may change the page.
 	CanEdit bool `json:"canEdit"`
 	// Problems are what no longer fits the base, such as a field that was
 	// removed. Only people who may change the page get them.
-	Problems  []Problem  `json:"problems,omitempty"`
+	Problems  []Problem  `json:"problems,omitempty" nullable:"false"`
 	CreatedBy *uuid.UUID `json:"createdBy,omitempty"`
 	CreatedAt time.Time  `json:"createdAt"`
 	UpdatedAt time.Time  `json:"updatedAt"`

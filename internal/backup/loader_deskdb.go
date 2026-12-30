@@ -283,7 +283,7 @@ func (l *loader) dropConversions(ctx context.Context) error {
 	return nil
 }
 
-// recreateTrash gives the tables, fields and views that were in the trash when
+// recreateTrash gives the tables, fields, views and pages that were in the trash when
 // the archive was written a trash entry again, so that they can be restored or
 // purged: the trash is instance data and not part of a base archive. The
 // entries start a fresh trash period. Existing entries are left as they are.
@@ -307,6 +307,9 @@ func (l *loader) recreateTrash(ctx context.Context, base uuid.UUID) error {
 		`SELECT 'view', v.id, v.table_id, v.name, ` + deleter("v.owner_user_id") + `, v.owner_user_id
 		 FROM deskdb.views v JOIN deskdb.tables t ON t.id = v.table_id
 		 WHERE t.base_id = $1 AND v.deleted_at IS NOT NULL`,
+		`SELECT 'page', p.id, p.base_id, p.name, ` + deleter("p.deleted_by") + `, CASE WHEN p.access = 'draft' THEN (SELECT u.id FROM deskdb.users u WHERE u.id = p.created_by) END
+		 FROM deskdb.pages p WHERE p.base_id = $1 AND p.deleted_at IS NOT NULL
+		   AND (p.access <> 'draft' OR EXISTS (SELECT 1 FROM deskdb.users u WHERE u.id = p.created_by))`,
 	} {
 		_, err := l.tx.Exec(ctx, `
 			INSERT INTO deskdb.trash (workspace_id, kind, object_id, parent_id, label, snapshot, deleted_by, owner_user_id)

@@ -48,6 +48,9 @@ A role allows an action or it does not; nothing else is consulted.
 | `snapshots.manage` | Take, list, restore, fork and delete the snapshots of a base ([`SNAPSHOTS.md`](SNAPSHOTS.md)) | ✓ | ✓ |   |   |   |
 | `pgconn.own`       | Make, list, describe and revoke one's own read connections to a base, and set a new password for them ([`POSTGRES.md`](POSTGRES.md#read-connections)). Making one and a new password also need a recent sign-in, so no API token can do either | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `pgconn.manage`    | See, describe and revoke everyone's read connections to a base; include personal data in one's own | ✓ |   |   |   |   |
+| `page.read`        | List and open the pages of a base ([PAGES.md](PAGES.md)); a draft is its creator's alone | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `page.write`       | Create, change, reorder and trash pages; read and restore their versions             | ✓ | ✓ | ✓ |   |   |
+| `page.access`      | Change who sees a page                                                               | ✓ | ✓ | ✓ |   |   |
 
 An import that creates new fields also needs `schema.edit`, which every role
 with `data.import` has.
@@ -61,6 +64,7 @@ with `data.import` has.
 | Tables      | create, change, trash          | create, change, trash          | read                 | read                 |
 | Fields      | create, change, convert, trash | create, change, convert, trash | read                 | read                 |
 | Views       | shared and personal            | shared and personal            | personal only        | personal only        |
+| Pages       | read, create, change, trash    | read, create, change, trash    | read                 | read                 |
 | Records     | read, write                    | read, write                    | read                 | read                 |
 | Comments    | write                          | write                          | write                | read                 |
 | Share links | publish, revoke                | —                              | —                    | —                    |
@@ -172,6 +176,19 @@ Their results and their errors are hidden with them.
   that people outside add records, with the questions its editor chose.
 - A form inside the app asks only the fields the member may change.
 
+### Pages
+
+- A [page](PAGES.md) never widens what its blocks show: their data is read
+  with the rights of the person who looks.
+- A page's document reaches a member without what names a hidden table, field
+  or view: a block about a hidden table keeps its place and says nothing, and
+  a condition, an order or a column on a hidden field is left out.
+- What is wrong with a page is told only to people who may change it. They
+  see everything in the base, as a rule that narrows a member also refuses
+  them `page.write` and `page.access`.
+- A draft is visible to its creator only, also in the trash, the list of
+  changes and realtime. To anybody else, owners included, it is not found.
+
 ### Read-only fields
 
 The table and field lists mark a read-only field with `readOnly: true` and
@@ -187,7 +204,7 @@ whole record back.
 
 While any rule narrows a role in a base, that role cannot change the base's
 structure, shared views or share links: creating, changing, duplicating,
-reordering or trashing tables and fields, editing shared views, exporting
+reordering or trashing tables and fields, editing shared views or pages, exporting
 the base as a template or trashing the base answer 403. Each would change,
 copy or name back something the member cannot see. Personal views and record
 changes work as the role allows. `GET /bases/{baseId}` reports the caller's
@@ -440,11 +457,11 @@ there. Every action belongs to exactly one capability group
 
 | Capability | Shown as | Actions |
 | --- | --- | --- |
-| `read` | Read (always on) | `workspace.read`, `data.export` |
+| `read` | Read (always on) | `workspace.read`, `data.export`, `page.read` |
 | `records` | Add and change records | `records.write`, `comments.write`, `data.import`, `views.personal` |
-| `schema` | Change tables and fields | `schema.edit`, `views.edit` |
+| `schema` | Change tables and fields | `schema.edit`, `views.edit`, `page.write` |
 | `delete` | Delete and restore | `records.delete`, `schema.delete`, `trash.restore` |
-| `manage` | Everything else your role allows | `workspace.update`, `members.manage`, `share.manage`, `webhooks.manage`, `automations.manage`, `audit.read`, `snapshots.manage`, `trash.purge`, `security.manage`, `pgconn.own`, `pgconn.manage` |
+| `manage` | Everything else your role allows | `workspace.update`, `members.manage`, `share.manage`, `webhooks.manage`, `automations.manage`, `audit.read`, `snapshots.manage`, `trash.purge`, `security.manage`, `page.access`, `pgconn.own`, `pgconn.manage` |
 
 `records.delete` and `schema.delete` are split out of `records.write` and
 `schema.edit`: the endpoints that delete (records, fields, tables, bases) check

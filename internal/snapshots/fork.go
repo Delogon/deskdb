@@ -93,13 +93,18 @@ func (s *Service) runFork(ctx context.Context, runID uuid.UUID) (err error) {
 			}
 		}
 		// The copy is a new base: its name, its age, no restore marker, the
-		// personal views of other people left behind and automations off.
+		// personal views and draft pages of other people left behind and
+		// automations off.
 		if _, err := tx.Exec(ctx, `UPDATE deskdb.bases SET name = $2, created_at = now(), updated_at = now(),
 			restore_started_at = NULL, deleted_at = NULL, deleted_by = NULL WHERE id = $1`, info.BaseID, name); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM deskdb.views WHERE owner_user_id IS NOT NULL
 			AND owner_user_id IS DISTINCT FROM $2 AND table_id IN (SELECT id FROM deskdb.tables WHERE base_id = $1)`, info.BaseID, author); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM deskdb.pages WHERE base_id = $1 AND access = 'draft'
+			AND created_by IS DISTINCT FROM $2`, info.BaseID, author); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE deskdb.automations SET enabled = false WHERE base_id = $1`, info.BaseID); err != nil {
