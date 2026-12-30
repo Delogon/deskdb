@@ -20,7 +20,7 @@ import (
 // Pages puts the pages of a base into a template and takes them out again.
 // The pages module provides it.
 type Pages interface {
-	ExportTx(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) ([]api.TemplatePage, error)
+	ExportTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, baseID uuid.UUID) ([]api.TemplatePage, error)
 	// ImportTx installs the pages of a template in a base whose tables and
 	// views the import has just made.
 	ImportTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, seed bases.TableSeed, pages []api.TemplatePage, ids PageIDs) error

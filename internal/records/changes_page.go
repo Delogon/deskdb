@@ -63,16 +63,11 @@ func NotePageChange(ctx context.Context, tx pgx.Tx, actor auth.Actor, workspaceI
 	return c.ID, source, nil
 }
 
-// pageVisible reports whether the actor may know the name of the change's
-// page: a draft is its creator's.
-func (c *changeRow) pageVisible(actor auth.Actor) bool {
-	switch c.pageAccess {
-	case "base":
-		return true
-	case "draft":
-		return c.pageCreator != nil && *c.pageCreator == actor.UserID
-	}
-	return false
+// pageVisible reports whether the actor, with this role in the base, may know
+// the name of the change's page.
+func (c *changeRow) pageVisible(actor auth.Actor, role authz.Role) bool {
+	creator := c.pageCreator != nil && *c.pageCreator == actor.UserID
+	return authz.PageVisible(c.pageAccess, c.pageRoles, creator, role)
 }
 
 // pageUndoRefusal says why the caller may not change the change's page, or "".
@@ -82,8 +77,10 @@ func pageUndoRefusal(ctx context.Context, actor auth.Actor, caller baseCaller, c
 		return "Your role does not allow changing pages."
 	case c.pageAccess == "":
 		return "The page of this change was deleted for good."
-	case !c.pageVisible(actor):
+	case !c.pageVisible(actor, caller.m.Role) && c.pageAccess == "draft":
 		return "Only its creator may change a draft."
+	case !c.pageVisible(actor, caller.m.Role):
+		return "This page is not shown to your role."
 	}
 	return ""
 }

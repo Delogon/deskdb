@@ -68,12 +68,17 @@ type Summary struct {
 	Version   int        `json:"version"`
 	CanEdit   bool       `json:"canEdit"`
 	CreatedBy *uuid.UUID `json:"createdBy,omitempty"`
+	// Problems are asked for with problems=true, and given to people who may
+	// change the page.
+	Problems []Problem `json:"problems,omitempty" nullable:"false"`
 }
 
 // ---------------------------------------------------------------- access
 
 // reach is what a person may do with the pages of a base.
 type reach struct {
+	// role is the person's role in the base.
+	role    authz.Role
 	access  *tables.Access
 	canEdit bool
 }
@@ -84,11 +89,15 @@ func (s *Service) reachOf(ctx context.Context, q db.Querier, actor auth.Actor, w
 	if err != nil {
 		return reach{}, err
 	}
-	r := reach{access: access}
+	m, err := authz.New(q).MembershipIn(ctx, actor.UserID, workspaceID, baseID)
+	if err != nil {
+		return reach{}, err
+	}
+	r := reach{access: access, role: m.Role}
 	if access.Narrows() {
 		return r, nil
 	}
-	err = authz.New(q).CheckIn(ctx, actor.UserID, workspaceID, baseID, authz.ActionPageWrite)
+	err = m.Allow(ctx, authz.ActionPageWrite)
 	if err != nil && !kernel.AsForbidden(err) {
 		return reach{}, err
 	}
@@ -96,14 +105,19 @@ func (s *Service) reachOf(ctx context.Context, q db.Querier, actor auth.Actor, w
 	return r, nil
 }
 
-// authorizeWrite checks that the actor may change pages of the base now. A
-// member whom a rule narrows may not, as for every other change to the
-// structure of a base, so whoever may write a page sees all it can name.
-func (s *Service) authorizeWrite(ctx context.Context, q db.Querier, actor auth.Actor, workspaceID, baseID uuid.UUID) error {
+// authorizeWrite checks that the actor may change pages of the base now, and
+// returns their role in it. A member whom a rule narrows may not, as for every
+// other change to the structure of a base, so whoever may write a page sees
+// all it can name.
+func (s *Service) authorizeWrite(ctx context.Context, q db.Querier, actor auth.Actor, workspaceID, baseID uuid.UUID) (authz.Role, error) {
 	if _, err := s.tables.AuthorizeBase(ctx, q, actor, workspaceID, baseID, authz.ActionPageWrite, true); err != nil {
-		return err
+		return "", err
 	}
-	return tables.RefuseWhileRestoring(ctx, q, baseID)
+	m, err := authz.New(q).MembershipIn(ctx, actor.UserID, workspaceID, baseID)
+	if err != nil {
+		return "", err
+	}
+	return m.Role, tables.RefuseWhileRestoring(ctx, q, baseID)
 }
 
 // Open returns a page as it is stored to somebody who may open it, and what
@@ -132,7 +146,7 @@ func (s *Service) enter(ctx context.Context, q db.Querier, actor auth.Actor, p S
 	if err != nil {
 		return reach{}, err
 	}
-	if !p.visibleTo(actor) {
+	if !p.visibleTo(actor, r.role) {
 		return reach{}, kernel.NotFound("page")
 	}
 	return r, nil
@@ -145,10 +159,11 @@ func (s *Service) openToWrite(ctx context.Context, q db.Querier, actor auth.Acto
 	if err != nil {
 		return Stored{}, err
 	}
-	if err := s.authorizeWrite(ctx, q, actor, p.WorkspaceID, p.BaseID); err != nil {
+	role, err := s.authorizeWrite(ctx, q, actor, p.WorkspaceID, p.BaseID)
+	if err != nil {
 		return Stored{}, err
 	}
-	if !p.visibleTo(actor) {
+	if !p.visibleTo(actor, role) {
 		return Stored{}, kernel.NotFound("page")
 	}
 	return p, nil
@@ -242,7 +257,7 @@ func hiddenFrom(ctx context.Context, q db.Querier, access *tables.Access) (hidde
 func (s *Service) page(ctx context.Context, q db.Querier, p Stored, r reach) (Page, error) {
 	out := Page{
 		ID: p.ID, BaseID: p.BaseID, Name: p.Name, Icon: p.Icon, Position: p.Position, Access: p.Access,
-		Version: p.Version, Document: p.Document, CanEdit: r.canEdit,
+		Roles: roleNames(p.Roles), Version: p.Version, Document: p.Document, CanEdit: r.canEdit,
 		CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 	}
 	if r.canEdit {
@@ -273,8 +288,9 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, pageID uuid.UUID) (
 	return s.page(ctx, s.pool, p, r)
 }
 
-// List returns the pages of a base that the actor sees, in order.
-func (s *Service) List(ctx context.Context, actor auth.Actor, baseID uuid.UUID) ([]Summary, error) {
+// List returns the pages of a base that the actor sees, in order. With
+// problems, people who may change pages also get what no longer fits the base.
+func (s *Service) List(ctx context.Context, actor auth.Actor, baseID uuid.UUID, problems bool) ([]Summary, error) {
 	workspaceID, err := workspaceOf(ctx, s.pool, baseID)
 	if err != nil {
 		return nil, err
@@ -287,12 +303,23 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, baseID uuid.UUID) 
 	if err != nil {
 		return nil, err
 	}
+	var schema *Schema
+	if problems && r.canEdit && len(list) > 0 {
+		if schema, err = s.schemaOf(ctx, s.pool, baseID); err != nil {
+			return nil, err
+		}
+	}
 	out := make([]Summary, 0, len(list))
 	for _, p := range list {
-		if p.visibleTo(actor) {
-			out = append(out, Summary{ID: p.ID, BaseID: p.BaseID, Name: p.Name, Icon: p.Icon, Position: p.Position,
-				Access: p.Access, Version: p.Version, CanEdit: r.canEdit, CreatedBy: p.CreatedBy})
+		if !p.visibleTo(actor, r.role) {
+			continue
 		}
+		item := Summary{ID: p.ID, BaseID: p.BaseID, Name: p.Name, Icon: p.Icon, Position: p.Position,
+			Access: p.Access, Version: p.Version, CanEdit: r.canEdit, CreatedBy: p.CreatedBy}
+		if schema != nil {
+			item.Problems = Validate(p.Document, schema)
+		}
+		out = append(out, item)
 	}
 	return out, nil
 }
@@ -304,7 +331,8 @@ type CreateInput struct {
 	Name string `json:"name" maxLength:"120" doc:"Name of the page."`
 	Icon string `json:"icon,omitempty" maxLength:"32" doc:"An emoji or a short icon name."`
 	// Access defaults to base.
-	Access   string    `json:"access,omitempty" enum:"base,roles,draft" doc:"Who sees the page: base (the default) for everybody who may read the base, or draft for you alone. roles is not available yet."`
+	Access   string    `json:"access,omitempty" enum:"base,roles,draft" doc:"Who sees the page: base (the default) for everybody who may read the base, roles for the roles named in roles, or draft for you alone."`
+	Roles    []string  `json:"roles,omitempty" enum:"editor,commenter,viewer" maxItems:"3" nullable:"false" doc:"With access roles: who sees the page, besides owners, admins and you."`
 	Document *Document `json:"document,omitempty" doc:"What the page shows. Without it the page is empty."`
 }
 
@@ -312,23 +340,13 @@ type CreateInput struct {
 type UpdateInput struct {
 	Name     *string   `json:"name,omitempty" maxLength:"120" doc:"New name of the page."`
 	Icon     *string   `json:"icon,omitempty" maxLength:"32"`
-	Access   *string   `json:"access,omitempty" enum:"base,roles,draft" doc:"Who sees the page: base or draft. Only its creator can make a page a draft. roles is not available yet."`
+	Access   *string   `json:"access,omitempty" enum:"base,roles,draft" doc:"Who sees the page: base, roles or draft. Only its creator can make a page a draft."`
+	Roles    *[]string `json:"roles,omitempty" enum:"editor,commenter,viewer" maxItems:"3" nullable:"false" doc:"With access roles: who sees the page, besides owners, admins and its creator."`
 	Document *Document `json:"document,omitempty" doc:"The whole new document. Give this or operations."`
 	// Operations change the document step by step.
 	Operations []Operation `json:"operations,omitempty" maxItems:"200" doc:"Steps that change the document, in order."`
 	// BaseVersion refuses the update when somebody else changed the page.
 	BaseVersion *int `json:"baseVersion,omitempty" doc:"The version the change was made from. The update is refused when the page has another one by now."`
-}
-
-// checkAccess checks a wanted access.
-func checkAccess(access string) error {
-	switch access {
-	case AccessBase, AccessDraft:
-		return nil
-	case AccessRoles:
-		return kernel.Invalid("Showing a page to chosen roles is not possible yet. Use base or draft.")
-	}
-	return kernel.Invalid("A page's access is base or draft.")
 }
 
 // Create makes a page at the end of the base's pages. A dry run saves nothing
@@ -347,7 +365,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 	if p.Access == "" {
 		p.Access = AccessBase
 	}
-	if err := checkAccess(p.Access); err != nil {
+	if p.Roles, err = checkAccess(p.Access, in.Roles); err != nil {
 		return Page{}, err
 	}
 	if in.Document != nil {
@@ -359,7 +377,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 		if p.WorkspaceID, err = workspaceOf(ctx, tx, baseID); err != nil {
 			return err
 		}
-		if err := s.authorizeWrite(ctx, tx, actor, p.WorkspaceID, baseID); err != nil {
+		if _, err := s.authorizeWrite(ctx, tx, actor, p.WorkspaceID, baseID); err != nil {
 			return err
 		}
 		schema, err := s.schemaOf(ctx, tx, baseID)
@@ -383,7 +401,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 		if err := s.noteVersion(ctx, tx, actor, &p, history.KindCreate); err != nil {
 			return err
 		}
-		if err := auditPage(ctx, tx, actor, p, audit.PageCreate, map[string]any{"access": p.Access, "blocks": len(p.Document.Blocks)}); err != nil {
+		if err := auditPage(ctx, tx, actor, p, audit.PageCreate, map[string]any{"access": describeAccess(p), "blocks": len(p.Document.Blocks)}); err != nil {
 			return err
 		}
 		out = previewOf(p, nil)
@@ -396,7 +414,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 // already known.
 func previewOf(p Stored, problems []Problem) Page {
 	return Page{ID: p.ID, BaseID: p.BaseID, Name: p.Name, Icon: p.Icon, Position: p.Position, Access: p.Access,
-		Version: p.Version, Document: p.Document, CanEdit: true, Problems: problems,
+		Roles: roleNames(p.Roles), Version: p.Version, Document: p.Document, CanEdit: true, Problems: problems,
 		CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
 }
 
@@ -430,11 +448,16 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, pageID uuid.UUID
 				return err
 			}
 		}
-		if in.Access != nil && *in.Access != old.Access {
-			if err := s.mayChangeAccess(ctx, tx, actor, old, *in.Access); err != nil {
+		if in.Access != nil || in.Roles != nil {
+			m, err := authz.New(tx).MembershipIn(ctx, actor.UserID, old.WorkspaceID, old.BaseID)
+			if err != nil {
 				return err
 			}
-			next.Access = *in.Access
+			changed, err := s.changedAccess(ctx, tx, actor, old, m.Role, in.Access, in.Roles)
+			if err != nil {
+				return err
+			}
+			next.Access, next.Roles = changed.Access, changed.Roles
 		}
 		var problems []Problem
 		if in.Document != nil || len(in.Operations) > 0 {
@@ -466,20 +489,6 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, pageID uuid.UUID
 	return out, err
 }
 
-// mayChangeAccess checks a change of who sees the page.
-func (s *Service) mayChangeAccess(ctx context.Context, tx pgx.Tx, actor auth.Actor, p Stored, to string) error {
-	if _, err := s.tables.AuthorizeBase(ctx, tx, actor, p.WorkspaceID, p.BaseID, authz.ActionPageAccess, true); err != nil {
-		return err
-	}
-	if err := checkAccess(to); err != nil {
-		return err
-	}
-	if to == AccessDraft && !p.isCreator(actor) {
-		return kernel.Forbidden("Only its creator can make a page a draft.")
-	}
-	return nil
-}
-
 // save stores what differs between old and next, with a new version when the
 // name, the icon or the document does. restored is the version that next comes
 // from, or 0. The caller has checked both.
@@ -494,7 +503,7 @@ func (s *Service) save(ctx context.Context, tx pgx.Tx, actor auth.Actor, old Sto
 	if !sameDocument(next.Document, old.Document) {
 		changed = append(changed, "document")
 	}
-	if len(changed) == 0 && next.Access == old.Access {
+	if len(changed) == 0 && sameAccess(*next, old) {
 		return nil
 	}
 	if len(changed) > 0 {
@@ -515,8 +524,8 @@ func (s *Service) save(ctx context.Context, tx pgx.Tx, actor auth.Actor, old Sto
 			return err
 		}
 	}
-	if next.Access != old.Access {
-		if err := auditPage(ctx, tx, actor, *next, audit.PageAccessUpdate, map[string]any{"from": old.Access, "to": next.Access}); err != nil {
+	if !sameAccess(*next, old) {
+		if err := auditPage(ctx, tx, actor, *next, audit.PageAccessUpdate, map[string]any{"from": describeAccess(old), "to": describeAccess(*next)}); err != nil {
 			return err
 		}
 	}
@@ -557,7 +566,8 @@ func (s *Service) Reorder(ctx context.Context, actor auth.Actor, baseID uuid.UUI
 		if err != nil {
 			return err
 		}
-		if err := s.authorizeWrite(ctx, tx, actor, workspaceID, baseID); err != nil {
+		role, err := s.authorizeWrite(ctx, tx, actor, workspaceID, baseID)
+		if err != nil {
 			return err
 		}
 		list, err := loadPages(ctx, tx, baseID)
@@ -569,7 +579,7 @@ func (s *Service) Reorder(ctx context.Context, actor auth.Actor, baseID uuid.UUI
 		order := make([]uuid.UUID, len(list))
 		for i, p := range list {
 			order[i] = p.ID
-			if p.visibleTo(actor) {
+			if p.visibleTo(actor, role) {
 				slots = append(slots, i)
 				seen[p.ID] = true
 			}

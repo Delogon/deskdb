@@ -84,7 +84,8 @@ A template is JSON, `api.Template` in `internal/api/template.go`:
   kanban, calendar and gallery settings, and the form configuration with its fields,
   labels, conditions and appearance.
 - **Pages** are the pages of the base that are not drafts, in order, with their
-  [document](PAGES.md). It names tables, fields, views and pages by the identifiers of the
+  [document](PAGES.md). A page for chosen roles is included when the person who exports
+  sees it, and keeps them in `roles`. It names tables, fields, views and pages by the identifiers of the
   template. The key is left out when there are none. Versions of a page are not exported.
 - **Records** are the values users set, keyed by field id, exactly as stored. A link names
   the records it points at by the record ids *of the document*. A record identifier is

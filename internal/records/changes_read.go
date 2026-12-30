@@ -52,11 +52,13 @@ type changeRow struct {
 	// pageAccess and pageCreator say who sees the page of a change.
 	pageAccess  string
 	pageCreator *uuid.UUID
+	pageRoles   []authz.Role
 }
 
 const changeColumns = `c.id, c.workspace_id, c.base_id, c.table_id, coalesce(t.name, ''), c.kind, c.source, c.record_count,
 	c.created_at, c.actor_id, coalesce(u.name, ''), c.token_id, c.undo_of, c.undone_by, c.state, coalesce(c.error, ''),
-	c.page_id, coalesce(p.name, ''), coalesce(p.access, ''), p.created_by`
+	c.page_id, coalesce(p.name, ''), coalesce(p.access, ''), p.created_by,
+	ARRAY(SELECT a.role FROM deskdb.page_access a WHERE a.page_id = p.id)`
 
 const changeFrom = `
 	FROM deskdb.changes c
@@ -69,7 +71,7 @@ func scanChange(r pgx.Row) (changeRow, error) {
 	var actorName string
 	err := r.Scan(&c.ID, &c.workspaceID, &c.BaseID, &c.TableID, &c.TableName, &c.Kind, &c.Source, &c.RecordCount,
 		&c.CreatedAt, &c.actorID, &actorName, &c.TokenID, &c.UndoOf, &c.UndoneBy, &c.State, &c.Error,
-		&c.PageID, &c.PageName, &c.pageAccess, &c.pageCreator)
+		&c.PageID, &c.PageName, &c.pageAccess, &c.pageCreator, &c.pageRoles)
 	if err != nil {
 		return c, err
 	}
@@ -183,7 +185,7 @@ func (s *Service) describe(ctx context.Context, actor auth.Actor, caller baseCal
 	if !caller.access.TableVisible(c.tableID) {
 		c.TableName = ""
 	}
-	if !c.pageVisible(actor) {
+	if !c.pageVisible(actor, caller.m.Role) {
 		c.PageName = ""
 	}
 	c.CanUndo, c.WhyNot = s.undoVerdict(ctx, actor, caller, c)

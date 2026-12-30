@@ -56,7 +56,7 @@ func (e *Env) pageDirectory(ctx context.Context, baseID uuid.UUID) (*pages.Direc
 			}
 		}
 	}
-	list, err := e.Pages.List(ctx, e.Actor, baseID)
+	list, err := e.Pages.List(ctx, e.Actor, baseID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -68,16 +68,17 @@ func (e *Env) pageDirectory(ctx context.Context, baseID uuid.UUID) (*pages.Direc
 
 // pageHead is a page without its document.
 type pageHead struct {
-	ID      string `json:"id,omitempty"`
-	Name    string `json:"name"`
-	Icon    string `json:"icon,omitempty"`
-	Access  string `json:"access"`
-	Version int    `json:"version,omitempty"`
-	CanEdit bool   `json:"canEdit"`
+	ID      string   `json:"id,omitempty"`
+	Name    string   `json:"name"`
+	Icon    string   `json:"icon,omitempty"`
+	Access  string   `json:"access"`
+	Roles   []string `json:"roles,omitempty"`
+	Version int      `json:"version,omitempty"`
+	CanEdit bool     `json:"canEdit"`
 }
 
 func pageHeadOf(p pages.Page) pageHead {
-	return pageHead{ID: p.ID.String(), Name: p.Name, Icon: p.Icon, Access: p.Access, Version: p.Version, CanEdit: p.CanEdit}
+	return pageHead{ID: p.ID.String(), Name: p.Name, Icon: p.Icon, Access: p.Access, Roles: p.Roles, Version: p.Version, CanEdit: p.CanEdit}
 }
 
 // pageDocument is a document as agents read it: names stand next to ids.
@@ -172,7 +173,7 @@ func (e *Env) findPage(ctx context.Context, baseRef, ref string) (pages.Page, ap
 	if err != nil {
 		return pages.Page{}, api.Base{}, err
 	}
-	list, err := e.Pages.List(ctx, e.Actor, b.ID)
+	list, err := e.Pages.List(ctx, e.Actor, b.ID, false)
 	if err != nil {
 		return pages.Page{}, api.Base{}, err
 	}

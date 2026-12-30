@@ -54,15 +54,14 @@ func (buttonTrigger) Validate(ctx context.Context, env *Env, def *api.Automation
 	if def.PageID == nil || env.running {
 		return nil
 	}
-	var found bool
-	err := env.s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deskdb.pages
-		WHERE id = $1 AND base_id = $2 AND deleted_at IS NULL AND (access <> 'draft' OR created_by = $3))`,
-		*def.PageID, env.BaseID, env.Actor.UserID).Scan(&found)
+	// The same rule as for opening it: a page the person does not see cannot
+	// be named.
+	p, _, err := env.s.pages.Open(ctx, env.s.pool, env.Actor, *def.PageID)
+	if kernel.AsNotFound(err) || (err == nil && p.BaseID != env.BaseID) {
+		return kernel.Invalid("The page the button trigger names is not in this base.")
+	}
 	if err != nil {
 		return fmt.Errorf("automations: find the button's page: %w", err)
-	}
-	if !found {
-		return kernel.Invalid("The page the button trigger names is not in this base.")
 	}
 	return nil
 }

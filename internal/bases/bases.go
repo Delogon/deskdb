@@ -62,7 +62,7 @@ type TemplateStarter interface {
 // imported one in the transaction that creates its base. The tables module
 // provides it. ImportTemplateTx returns how many records it stored.
 type TemplatePorter interface {
-	ExportTemplate(ctx context.Context, baseID uuid.UUID, includeRecords bool) (api.Template, error)
+	ExportTemplate(ctx context.Context, actor auth.Actor, baseID uuid.UUID, includeRecords bool) (api.Template, error)
 	ImportTemplateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, seed TableSeed, doc api.Template, includeRecords bool) (int, error)
 }
 
@@ -191,7 +191,7 @@ func (s *Service) Export(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 	if s.porter == nil {
 		return api.Template{}, fmt.Errorf("bases: template export unavailable")
 	}
-	doc, err := s.porter.ExportTemplate(ctx, baseID, includeRecords)
+	doc, err := s.porter.ExportTemplate(ctx, actor, baseID, includeRecords)
 	if err != nil {
 		return api.Template{}, err
 	}
