@@ -100,6 +100,8 @@ export const en = {
   off: 'Switched off',
   switchOn: 'Switch on',
   switchOff: 'Switch off logins',
+  switchOffConfirm:
+    'Switch off logins? Read connections and app databases that can no longer sign in: {count}.',
   address: 'Shown in connection strings',
   hostUnset: 'localhost (no host name set)',
   hostLabel: 'Host name programs connect to',

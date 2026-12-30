@@ -47,7 +47,7 @@ export function TypedDialog({
   const matches = typed === database.database && ready
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (matches) onSubmit(typed)
+    if (matches && !pending) onSubmit(typed)
   }
   return (
     <Modal open onClose={onClose} title={title} closeLabel={t.close}>
@@ -68,7 +68,12 @@ export function TypedDialog({
           <Button variant="quiet" onClick={onClose}>
             {p.cancel}
           </Button>
-          <Button type="submit" variant="danger" disabled={!matches || pending}>
+          <Button
+            type="submit"
+            variant="danger"
+            disabled={!matches}
+            aria-disabled={pending || undefined}
+          >
             {submitLabel}
           </Button>
         </div>

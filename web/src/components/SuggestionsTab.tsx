@@ -15,6 +15,7 @@ import {
   useHealthActions,
 } from '../lib/api/tableHealth'
 import { fill, useI18n } from '../lib/i18n'
+import { useKeptFocus } from '../lib/useKeptFocus'
 import { type SuggestionMessages, useSuggestionText } from '../locales/suggestions'
 import { FieldConversion, type FieldConversionSpec } from './FieldConversion'
 import { fieldTypeLabel } from './field-modal/fieldTypeCatalog'
@@ -39,6 +40,9 @@ export default function SuggestionsTab({
   const s = useSuggestionText()
   const [showHidden, setShowHidden] = useState(false)
   const hide = useHideSuggestion(baseId)
+  // What an action did, for a screen reader: the item it was about is gone.
+  const [said, setSaid] = useState('')
+  const keep = useKeptFocus('[data-suggestions] > li')
   const groups = tables
     .map((table) => ({
       table,
@@ -48,7 +52,10 @@ export default function SuggestionsTab({
   const anyHidden = tables.some((t) => (t.findings ?? []).some((f) => f.suggestion && f.dismissed))
 
   return (
-    <div>
+    <div ref={keep} tabIndex={-1}>
+      <p role="status" className="sr-only">
+        {said}
+      </p>
       <p className="mb-3 text-xs text-[var(--db-text-muted)]">{s.intro}</p>
       {hide.error ? (
         <p role="alert" className="mb-2 text-sm text-[var(--db-danger)]">
@@ -59,8 +66,9 @@ export default function SuggestionsTab({
         <p className="text-sm text-[var(--db-text-muted)]">{s.none}</p>
       ) : (
         groups.map(({ table, findings }) => (
-          <section key={table.tableId} aria-labelledby={`sug-${table.tableId}`} className="mb-4">
-            <h3 id={`sug-${table.tableId}`} className="mb-1.5 text-sm font-semibold">
+          // No landmark of its own: two tables may have the same name.
+          <div key={table.tableId} className="mb-4">
+            <h3 className="mb-1.5 text-sm font-semibold">
               <Link
                 to="/bases/$baseId/tables/$tableId"
                 params={{ baseId, tableId: table.tableId }}
@@ -69,7 +77,7 @@ export default function SuggestionsTab({
                 {table.name}
               </Link>
             </h3>
-            <ul className="space-y-1.5">
+            <ul data-suggestions className="space-y-1.5">
               {findings.map((f) => (
                 <Suggestion
                   key={keyOf(f)}
@@ -77,18 +85,27 @@ export default function SuggestionsTab({
                   baseId={baseId}
                   table={table}
                   pending={hide.isPending}
-                  onHide={(how) =>
-                    hide.mutate({
-                      tableId: table.tableId,
-                      kind: f.kind,
-                      fieldIds: (f.fields ?? []).map((x) => x.id),
-                      how,
-                    })
-                  }
+                  onSaid={setSaid}
+                  onHide={(how, about) => {
+                    if (hide.isPending) return
+                    setSaid('')
+                    hide.mutate(
+                      {
+                        tableId: table.tableId,
+                        kind: f.kind,
+                        fieldIds: (f.fields ?? []).map((x) => x.id),
+                        how,
+                      },
+                      {
+                        onSuccess: () =>
+                          setSaid(fill(how === 'restore' ? s.saidShown : s.saidHidden, { about })),
+                      },
+                    )
+                  }}
                 />
               ))}
             </ul>
-          </section>
+          </div>
         ))
       )}
       {anyHidden ? (
@@ -113,12 +130,14 @@ function Suggestion({
   table,
   pending,
   onHide,
+  onSaid,
 }: {
   finding: FindingView
   baseId: string
   table: TableHealth
   pending: boolean
-  onHide: (how: How) => void
+  onHide: (how: How, about: string) => void
+  onSaid: (text: string) => void
 }) {
   const { t, locale } = useI18n()
   const s = useSuggestionText()
@@ -141,9 +160,9 @@ function Suggestion({
       </span>
       <Button
         variant="quiet"
-        disabled={pending}
+        aria-disabled={pending || undefined}
         aria-label={named(s.restore)}
-        onClick={() => onHide('restore')}
+        onClick={() => onHide('restore', about)}
       >
         {s.restore}
       </Button>
@@ -152,17 +171,17 @@ function Suggestion({
     <>
       <Button
         variant="quiet"
-        disabled={pending}
+        aria-disabled={pending || undefined}
         aria-label={named(s.notNow)}
-        onClick={() => onHide('later')}
+        onClick={() => onHide('later', about)}
       >
         {s.notNow}
       </Button>
       <Button
         variant="quiet"
-        disabled={pending}
+        aria-disabled={pending || undefined}
         aria-label={named(field ? s.never : s.neverAtAll)}
-        onClick={() => onHide('never')}
+        onClick={() => onHide('never', about)}
       >
         {field ? s.never : s.neverAtAll}
       </Button>
@@ -214,7 +233,14 @@ function Suggestion({
           ))}
         </ul>
       ) : null}
-      <Apply finding={finding} baseId={baseId} table={table} disabled={pending} named={named}>
+      <Apply
+        finding={finding}
+        baseId={baseId}
+        table={table}
+        disabled={pending}
+        named={named}
+        onDone={() => onSaid(fill(s.saidApplied, { about }))}
+      >
         {hideButtons}
       </Apply>
     </li>
@@ -228,6 +254,7 @@ function Apply({
   table,
   disabled,
   named,
+  onDone,
   children,
 }: {
   finding: FindingView
@@ -235,6 +262,7 @@ function Apply({
   table: TableHealth
   disabled: boolean
   named: (action: string) => string
+  onDone: () => void
   children: ReactNode
 }) {
   const s = useSuggestionText()
@@ -245,7 +273,10 @@ function Apply({
   const mark = useMutation({
     mutationFn: (fieldId: string) =>
       unwrap(updateField({ path: { fieldId }, body: { personalData: true } })),
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: () => {
+      onDone()
+      return queryClient.invalidateQueries()
+    },
   })
   const open = !finding.dismissed
   const error = apply.error ?? mark.error
@@ -274,14 +305,19 @@ function Apply({
     button = (
       <Button
         aria-label={named(s.apply)}
-        disabled={disabled || apply.isPending}
-        onClick={() =>
-          apply.mutate({
-            tableId: table.tableId,
-            kind: finding.kind,
-            fieldIds: (finding.fields ?? []).map((x) => x.id),
-          })
-        }
+        aria-disabled={disabled || apply.isPending || undefined}
+        onClick={() => {
+          if (disabled || apply.isPending) return
+          // Not a callback of mutate: what was applied may be gone by then.
+          apply
+            .mutateAsync({
+              tableId: table.tableId,
+              kind: finding.kind,
+              fieldIds: (finding.fields ?? []).map((x) => x.id),
+            })
+            // A refusal is shown from apply.error.
+            .then(onDone, () => {})
+        }}
       >
         {s.apply}
       </Button>
@@ -290,8 +326,10 @@ function Apply({
     button = (
       <Button
         aria-label={named(s.apply)}
-        disabled={disabled || mark.isPending}
-        onClick={() => mark.mutate(field.id)}
+        aria-disabled={disabled || mark.isPending || undefined}
+        onClick={() => {
+          if (!disabled && !mark.isPending) mark.mutate(field.id)
+        }}
       >
         {s.apply}
       </Button>

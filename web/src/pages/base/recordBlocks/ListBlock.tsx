@@ -136,6 +136,7 @@ export default function ListBlock({
         >
           <Grid
             ariaLabel={props.title || table.table.name}
+            tabLeaves
             columns={sized}
             rows={rows}
             users={table.users}

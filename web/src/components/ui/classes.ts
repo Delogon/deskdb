@@ -21,19 +21,19 @@ export const inputDialog =
 
 /** Primary button in modals (white label). */
 export const buttonPrimary =
-  'inline-flex items-center gap-1.5 rounded-md bg-[var(--db-accent)] px-3 py-1.5 text-sm font-medium text-[var(--db-accent-text)] transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
+  'inline-flex items-center gap-1.5 rounded-md bg-[var(--db-accent)] px-3 py-1.5 text-sm font-medium text-[var(--db-accent-text)] transition-opacity hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-default aria-disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
 
 /** Primary button that uses the accent text colour. */
 export const buttonPrimaryAccent =
-  'inline-flex items-center gap-1.5 rounded-md bg-[var(--db-accent)] px-3 py-1.5 text-sm font-medium text-[var(--db-accent-text)] transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
+  'inline-flex items-center gap-1.5 rounded-md bg-[var(--db-accent)] px-3 py-1.5 text-sm font-medium text-[var(--db-accent-text)] transition-opacity hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-default aria-disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
 
 /** Bordered quiet button in modals. */
 export const buttonQuiet =
-  'inline-flex items-center gap-1.5 rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-1.5 text-sm font-medium transition-colors hover:bg-[var(--db-surface-hover)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
+  'inline-flex items-center gap-1.5 rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-1.5 text-sm font-medium transition-colors hover:bg-[var(--db-surface-hover)] disabled:opacity-50 aria-disabled:cursor-default aria-disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
 
 /** Bordered secondary button for dialog footers. */
 export const buttonSecondary =
-  'rounded-lg border border-[var(--db-border)] px-3.5 py-2 text-sm font-medium hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-60'
+  'rounded-lg border border-[var(--db-border)] px-3.5 py-2 text-sm font-medium hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-60 aria-disabled:cursor-default aria-disabled:opacity-60'
 
 /** Small square icon button. */
 export const buttonIcon =
@@ -41,4 +41,4 @@ export const buttonIcon =
 
 /** Destructive bordered button. */
 export const buttonDanger =
-  'rounded-lg border border-[var(--db-danger)]/40 px-4 py-2 text-sm font-medium text-[var(--db-danger)] hover:bg-[var(--db-danger)]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-danger)] disabled:opacity-60'
+  'rounded-lg border border-[var(--db-danger)]/40 px-4 py-2 text-sm font-medium text-[var(--db-danger)] hover:bg-[var(--db-danger)]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-danger)] disabled:opacity-60 aria-disabled:cursor-default aria-disabled:opacity-60'

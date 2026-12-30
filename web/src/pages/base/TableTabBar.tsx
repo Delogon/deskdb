@@ -99,7 +99,8 @@ export function TableTabBar({
   const [permissionsOpen, setPermissionsOpen] = useState(false)
   const [personalOpen, setPersonalOpen] = useState(false)
   const canManageMembers = permissions.can('members.manage')
-  const isDesktop = useMediaQuery('(min-width: 768px)')
+  // Below this the buttons of the right side leave no room for a row of tabs.
+  const tabsFit = useMediaQuery('(min-width: 1024px)')
   const navigate = useNavigate()
   // Presence includes this account when it has the table open in another tab or device.
   const others = presence
@@ -130,7 +131,7 @@ export function TableTabBar({
           </Link>
         ) : null}
 
-        {!isDesktop && (tables ?? []).length > 0 ? (
+        {!tabsFit && (tables ?? []).length > 0 ? (
           <div className="flex shrink-0 items-center">
             <ShellMenu
               align="start"
@@ -144,7 +145,7 @@ export function TableTabBar({
               triggerProps={{
                 'aria-label': `${t.tablePicker}${activeTable ? `: ${activeTable.name}` : ''}`,
                 className:
-                  'inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]',
+                  'inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-medium md:min-h-8 text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]',
               }}
               sections={[
                 {
@@ -168,7 +169,7 @@ export function TableTabBar({
           </div>
         ) : null}
 
-        {(isDesktop ? (tables ?? []) : []).map((tbl) => {
+        {(tabsFit ? (tables ?? []) : []).map((tbl) => {
           const active = tbl.id === activeTableId
           return (
             <Link

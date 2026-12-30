@@ -100,6 +100,8 @@ export const de: PgMessages = {
   off: 'Ausgeschaltet',
   switchOn: 'Einschalten',
   switchOff: 'Logins ausschalten',
+  switchOffConfirm:
+    'Logins ausschalten? Lesezugriffe und App-Datenbanken, die sich dann nicht mehr anmelden können: {count}.',
   address: 'In Verbindungszeichenfolgen gezeigt',
   hostUnset: 'localhost (kein Hostname gesetzt)',
   hostLabel: 'Hostname, mit dem sich Programme verbinden',

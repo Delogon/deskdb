@@ -84,6 +84,9 @@ export const en = {
     'Runs once for each record past its date that meets the conditions, at most 500 each time.',
 
   // M8-P20
+  saidHidden: 'Hidden: {about}.',
+  saidShown: 'Shown again: {about}.',
+  saidApplied: 'Applied: {about}.',
   tabHealth: 'Health',
   tabSuggestions: 'Suggestions ({count})',
   intro: 'Changes DeskDB proposes from your data. Nothing changes until you apply one.',

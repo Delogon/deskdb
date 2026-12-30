@@ -88,6 +88,18 @@ describe('TableTabBar', () => {
     expect(screen.getByRole('img', { name: 'Ada Lovelace' })).toBeTruthy()
   })
 
+  it('keeps the picker where a row of tabs would have no room, as at 768 pixels', async () => {
+    window.matchMedia = ((query: string) => ({
+      matches: Number(/min-width: (\d+)px/.exec(query)?.[1]) <= 768,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia
+    await renderBar()
+    expect(screen.getByRole('button', { name: 'Tables of this base: Tasks' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Projects' })).toBeNull()
+  })
+
   it('swaps the tabs for a table picker on a phone, with the open table marked', async () => {
     setViewport(false)
     await renderBar()

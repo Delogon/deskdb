@@ -34,6 +34,7 @@ export interface GridHeaderProps {
   ) => void
   autoFitColumn: (col: GridColumn) => void
   handleResizeKeyDown: (e: React.KeyboardEvent, col: GridColumn, currentWidth: number) => void
+  tabLeaves?: boolean
 }
 
 /** The sticky header row: select-all gutter, column headers and the add-column button. */
@@ -57,7 +58,9 @@ export function GridHeader({
   startResize,
   autoFitColumn,
   handleResizeKeyDown,
+  tabLeaves,
 }: GridHeaderProps) {
+  const tabIndex = tabLeaves ? -1 : undefined
   return (
     <thead
       role="rowgroup"
@@ -76,6 +79,7 @@ export function GridHeader({
           {onSelectionChange ? (
             <input
               type="checkbox"
+              tabIndex={tabIndex}
               checked={allSelected}
               aria-label="Select all records"
               onChange={(e) => {
@@ -191,6 +195,7 @@ export function GridHeader({
                 <button
                   type="button"
                   data-column-menu={col.id}
+                  tabIndex={tabIndex}
                   aria-label={`Field options for ${col.name}`}
                   aria-keyshortcuts={
                     onColumnReorder ? 'Alt+Shift+ArrowLeft Alt+Shift+ArrowRight' : undefined
@@ -248,6 +253,7 @@ export function GridHeader({
               <button
                 type="button"
                 data-resize-handle={col.id}
+                tabIndex={tabIndex}
                 aria-label={`Resize ${col.name}`}
                 title="Drag to resize · Double-click to fit"
                 onPointerDown={(e) => startResize(e, col, vCol.index, vCol.size)}
@@ -284,6 +290,7 @@ export function GridHeader({
             <button
               type="button"
               onClick={onAddColumn}
+              tabIndex={tabIndex}
               aria-label={labels.addColumn}
               title={labels.addColumn}
               className="flex h-full w-full items-center justify-center text-base font-medium text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-accent)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--db-accent)]"

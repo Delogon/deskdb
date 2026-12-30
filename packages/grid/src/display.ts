@@ -35,9 +35,13 @@ export function resolveDerived(column: Pick<GridColumn, 'type' | 'options'>): {
   }
 }
 
-/** A number a formula or rollup computed, by the locale and with every digit. */
+/**
+ * A number a formula or rollup computed, by the locale and with every digit.
+ * Digits are grouped only from 10,000 up: nothing says whether such a number
+ * is a year, and "2,026" is not one.
+ */
 export function formatComputedNumber(value: unknown): string {
-  return formatExactNumber(displayNumberText(value))
+  return formatExactNumber(displayNumberText(value), undefined, 'min2')
 }
 
 /** The number a field, formula, lookup or rollup shows, or null for any other value. */

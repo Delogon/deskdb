@@ -1,7 +1,7 @@
 // The drawing of a chart with what reads it without seeing it: a summary, the
 // keyboard, the legend and the table. The chart view and the chart block of a
 // page both show this.
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import {
   AUTO_POINTS,
   type ChartData,
@@ -11,28 +11,29 @@ import {
   MAX_SERIES,
 } from '../../lib/chart'
 import { fill, plural, useI18n } from '../../lib/i18n'
-import { type Focus, HEIGHT, Legend, Patterns, Plot, WIDTH } from './ChartPlot'
+import { type Focus, Legend, Patterns, Plot } from './ChartPlot'
 import { PieLegend, PiePlot, pieSlices } from './PiePlot'
 
-/** The width of the box a chart is drawn in, so that its text is not scaled away. */
+/**
+ * The size of the box a chart is drawn in, so that its text is not scaled away
+ * and what stands below it, the legend, is not pushed out of the block.
+ */
 function useFittedSize(fit: boolean) {
-  const box = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(0)
+  // Held as state: the box goes and comes back with the table.
+  const [element, box] = useState<HTMLDivElement | null>(null)
+  const [measured, setSize] = useState<{ width: number; height: number }>()
   useEffect(() => {
-    const element = box.current
     if (!fit || !element || typeof ResizeObserver !== 'function') return
-    const observer = new ResizeObserver(() => setWidth(Math.round(element.clientWidth)))
+    const observer = new ResizeObserver(() => {
+      const { clientWidth, clientHeight } = element
+      if (clientWidth > 0 && clientHeight > 0) {
+        setSize({ width: Math.max(clientWidth, 240), height: clientHeight })
+      }
+    })
     observer.observe(element)
     return () => observer.disconnect()
-  }, [fit])
-  const size =
-    fit && width > 0
-      ? {
-          width: Math.max(width, 240),
-          height: Math.round(Math.min(HEIGHT, Math.max(200, width * (HEIGHT / WIDTH)))),
-        }
-      : undefined
-  return { box, size }
+  }, [fit, element])
+  return { box, size: fit ? measured : undefined }
 }
 
 export function ChartFigure({
@@ -53,7 +54,10 @@ export function ChartFigure({
   name: string
   xName: string
   asTable: boolean
-  /** Draw at the width of the box instead of scaling to it. */
+  /**
+   * Fill a box of a given height: the drawing takes what the rest leaves.
+   * The parts are then children of a flex column.
+   */
   fit?: boolean
 }) {
   const { t, locale } = useI18n()
@@ -151,7 +155,17 @@ export function ChartFigure({
         {summary}
       </p>
       {asTable || noPie ? (
-        <div className="max-h-[28rem] overflow-auto">
+        <div
+          {...(fit
+            ? // It scrolls inside the block, so the keyboard reaches it.
+              { role: 'region', 'aria-label': name, tabIndex: 0 }
+            : {})}
+          className={
+            fit
+              ? 'min-h-32 flex-1 basis-0 overflow-auto focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
+              : 'max-h-[28rem] overflow-auto'
+          }
+        >
           <table className="min-w-full border-collapse text-sm">
             <caption className="sr-only">{name}</caption>
             <thead>
@@ -203,7 +217,13 @@ export function ChartFigure({
             aria-roledescription={t.chartRoleDescription}
             aria-label={summary || name}
             aria-describedby={`${id}-hint`}
-            className="rounded-md focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+            // In a box, the drawing is laid over it, so that its own size
+            // never decides the size of the box.
+            className={`rounded-md focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] ${
+              fit
+                ? 'relative min-h-28 flex-1 basis-0 [&>svg]:absolute [&>svg]:inset-0 [&>svg]:h-full'
+                : ''
+            }`}
             onKeyDown={onKey}
             onBlur={() => setFocus(undefined)}
           >
@@ -227,7 +247,7 @@ export function ChartFigure({
           <p
             role="status"
             aria-live="polite"
-            className={`text-sm font-medium ${fit ? '' : 'min-h-5'}`}
+            className={`text-sm font-medium ${fit ? 'empty:sr-only' : 'min-h-5'}`}
           >
             {readout}
           </p>

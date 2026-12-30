@@ -1,7 +1,7 @@
 // How other programs reach PostgreSQL, as far as DeskDB knows, and the two
 // settings an admin changes most: the switch and the host name.
-import { type FormEvent, useState } from 'react'
-import { DocsLink } from '../../../components/pgaccess/shared'
+import { type FormEvent, useEffect, useState } from 'react'
+import { Confirm, DocsLink } from '../../../components/pgaccess/shared'
 import { Button, Field, TextInput } from '../../../components/ui'
 import { useUpdateAdminSettings } from '../../../lib/api/admin'
 import type { AppDatabaseList } from '../../../lib/api/pgAccess'
@@ -20,9 +20,13 @@ export function EndpointCard({
   const update = useUpdateAdminSettings()
   const e = list.endpoint
   const [host, setHost] = useState(e.host ?? '')
+  useEffect(() => setHost(e.host ?? ''), [e.host])
+  const [asking, setAsking] = useState(false)
+  const unchanged = host.trim() === (e.host ?? '')
   const set = (values: Record<string, unknown>) => update.mutate(values, { onSuccess: onChanged })
   const saveHost = (event: FormEvent) => {
     event.preventDefault()
+    if (unchanged || update.isPending) return
     set({ 'pgconn.public_host': host.trim() })
   }
   const unavailable = list.available ? null : p[`unavailable_${list.reason ?? 'off'}`]
@@ -39,11 +43,28 @@ export function EndpointCard({
           {e.enabled ? p.on : p.off}
           <Button
             variant="quiet"
-            disabled={update.isPending}
-            onClick={() => set({ 'pgconn.enabled': !e.enabled })}
+            aria-disabled={update.isPending || undefined}
+            onClick={() => {
+              if (update.isPending) return
+              if (e.enabled) setAsking(true)
+              else set({ 'pgconn.enabled': true })
+            }}
           >
             {e.enabled ? p.switchOff : p.switchOn}
           </Button>
+          {asking && e.enabled ? (
+            <div className="w-full">
+              <Confirm
+                question={fill(p.switchOffConfirm, { count: e.logins })}
+                pending={update.isPending}
+                onYes={() => {
+                  setAsking(false)
+                  set({ 'pgconn.enabled': false })
+                }}
+                onNo={() => setAsking(false)}
+              />
+            </div>
+          ) : null}
         </dd>
         <dt>{p.address}</dt>
         <dd className="break-all">
@@ -86,11 +107,7 @@ export function EndpointCard({
             <TextInput value={host} maxLength={253} onChange={(ev) => setHost(ev.target.value)} />
           </Field>
         </div>
-        <Button
-          type="submit"
-          variant="quiet"
-          disabled={update.isPending || host.trim() === (e.host ?? '')}
-        >
+        <Button type="submit" variant="quiet" aria-disabled={update.isPending || unchanged}>
           {p.hostSave}
         </Button>
       </form>

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useHideSuggestion } from '../lib/api/suggestions'
@@ -80,10 +80,10 @@ function ui(node: ReactNode) {
 
 beforeEach(() => {
   hide.mockReset()
-  apply.mockReset()
+  apply.mockReset().mockResolvedValue({})
   vi.mocked(useHideSuggestion).mockReturnValue({ mutate: hide, isPending: false } as never)
   vi.mocked(useHealthActions).mockReturnValue({
-    apply: { mutate: apply, isPending: false },
+    apply: { mutateAsync: apply, isPending: false },
     dismiss: { isPending: false },
     cancel: { isPending: false },
   } as never)
@@ -109,12 +109,13 @@ describe('suggestions tab', () => {
     expect(screen.queryByRole('button', { name: /Mobile/ })).toBeNull()
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show hidden suggestions' }))
     fireEvent.click(screen.getByRole('button', { name: 'Show again (Tickets, Mobile)' }))
-    expect(hide).toHaveBeenLastCalledWith({
-      tableId: 't1',
-      kind: 'personal.candidate',
-      fieldIds: ['f2'],
-      how: 'restore',
-    })
+    expect(hide).toHaveBeenLastCalledWith(
+      { tableId: 't1', kind: 'personal.candidate', fieldIds: ['f2'], how: 'restore' },
+      expect.anything(),
+    )
+    // What a hidden item was about is said: the item itself is gone.
+    act(() => hide.mock.lastCall?.[1].onSuccess())
+    expect(screen.getByRole('status').textContent).toBe('Shown again: Tickets, Mobile.')
   })
 
   it('opens "New page" with the template of a page suggestion', async () => {

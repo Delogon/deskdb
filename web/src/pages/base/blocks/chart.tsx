@@ -18,6 +18,11 @@ import { usePageText } from '../../../locales/pages'
 import type { BlockComponentProps } from './types'
 
 export const hasData = true
+/**
+ * The block makes its own card: at least its rows, the drawing fitted into what
+ * the title and the legend leave, and higher only where a legend does not fit.
+ */
+export const grows = true
 
 interface ChartResult {
   groups?: AggregateGroupAnswer[]
@@ -67,7 +72,7 @@ export default function ChartBlock({ props, result }: BlockComponentProps<'chart
   const toggle = asTable ? t.chartShowChart : t.chartShowTable
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex min-h-[var(--height)] flex-1 flex-col gap-2 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] p-3">
       <div className="flex items-start gap-2">
         <p className="min-w-0 grow break-words text-sm font-semibold">{title}</p>
         <Button

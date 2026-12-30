@@ -85,6 +85,9 @@ export const de: SuggestionMessages = {
     'Läuft einmal für jeden Datensatz, dessen Datum vorbei ist und der die Bedingungen erfüllt, höchstens 500 je Mal.',
 
   // M8-P20
+  saidHidden: 'Ausgeblendet: {about}.',
+  saidShown: 'Wieder eingeblendet: {about}.',
+  saidApplied: 'Angewendet: {about}.',
   tabHealth: 'Zustand',
   tabSuggestions: 'Vorschläge ({count})',
   intro:

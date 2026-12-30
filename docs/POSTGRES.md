@@ -12,7 +12,7 @@ This page describes the **endpoint**: how a program reaches PostgreSQL over the 
 - **A base → Postgres access** (in the base's header, and under *Base actions*): your read connections, a new one, a new password, revoking, and what each one can see. A workspace owner sees every member's.
 - **Administration → App databases**: the app databases, and the card **Postgres endpoint** with the switch `pgconn.enabled` and the host name that connection strings show. Each database can be switched off, restored from a backup or deleted there. One that is [missing on the server](BACKUP.md#restore-with-the-instance) can also be started empty.
 
-A password is shown once, with the connection string, the CA certificate and examples for psql, `DATABASE_URL`, psycopg and node-postgres.
+A password is shown once, with the connection string, the CA certificate and examples for psql, `DATABASE_URL`, psycopg and node-postgres. While it shows, `Escape` does not close the dialog. **Switch off logins** on the admin page first asks, and says how many read connections and app databases it shuts out.
 
 ## App databases
 

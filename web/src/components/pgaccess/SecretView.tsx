@@ -2,7 +2,7 @@
 // certificate and examples. Whoever renders this drops the secret when the
 // person is done; it cannot be asked for again.
 import { Copy, Download } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { describe as describeError } from '../../lib/api/errors'
 import { usePostgresCa } from '../../lib/api/pgAccess'
 import { saveText } from '../../lib/download'
@@ -49,8 +49,11 @@ export function SecretView({
   const [tab, setTab] = useState<string>('psql')
   const snippets = snippetsFor(url, Boolean(ca.data))
   const active = snippets.find((s) => s.id === tab) ?? snippets[0]
+  // It replaces the form that was just sent: the focus comes along.
+  const own = useRef<HTMLElement>(null)
+  useEffect(() => own.current?.focus(), [])
   return (
-    <section aria-label={p.secretTitle} className="space-y-3 text-sm">
+    <section ref={own} tabIndex={-1} aria-label={p.secretTitle} className="space-y-3 text-sm">
       <div role="status" className="rounded-lg bg-[var(--db-accent-soft)] px-3 py-2">
         <p className="font-semibold">{p.secretTitle}</p>
         <p className="text-xs">{p.secretHint}</p>

@@ -25,6 +25,7 @@ export function GridDataRow({ env, row, rowIndex, vRow, isSelected }: GridDataRo
     onExpandRecord,
     labels,
     toggleRowSelection,
+    tabLeaves,
   } = env
   const isRowEditing = editing?.rowIndex === rowIndex
   return (
@@ -63,6 +64,7 @@ export function GridDataRow({ env, row, rowIndex, vRow, isSelected }: GridDataRo
           <label className="flex h-full min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 px-0.5">
             <input
               type="checkbox"
+              tabIndex={tabLeaves ? -1 : undefined}
               checked={isSelected}
               aria-label={`Select row ${rowIndex + 1}`}
               onKeyDown={(event) => {
@@ -86,6 +88,7 @@ export function GridDataRow({ env, row, rowIndex, vRow, isSelected }: GridDataRo
         {onExpandRecord ? (
           <button
             type="button"
+            tabIndex={tabLeaves ? -1 : undefined}
             onClick={() => onExpandRecord(row.id)}
             aria-label={labels.expandRecord(rowIndex + 1)}
             title={labels.expandRecord(rowIndex + 1)}

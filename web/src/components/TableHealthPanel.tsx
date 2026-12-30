@@ -1,6 +1,15 @@
 import { Link } from '@tanstack/react-router'
 import { HeartPulse } from 'lucide-react'
-import { type KeyboardEvent, lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
+import {
+  type KeyboardEvent,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react'
 import { describe as describeError } from '../lib/api/errors'
 import { type FindingView, useBaseHealth, useHealthActions } from '../lib/api/tableHealth'
 import { fill, useI18n } from '../lib/i18n'
@@ -14,6 +23,12 @@ const SuggestionsTab = lazy(() => import('./SuggestionsTab'))
 
 export type HealthTab = 'health' | 'suggestions'
 const healthTabs: readonly HealthTab[] = ['health', 'suggestions']
+
+/** Runs when what is beside it in a Suspense boundary has loaded. */
+function Land({ on }: { on: () => void }) {
+  useEffect(on, [on])
+  return null
+}
 
 const classLabel = {
   small: 'healthClassSmall',
@@ -53,18 +68,28 @@ export function TableHealthPanel({
   const tables = health.data?.tables ?? []
   const [ownTab, setOwnTab] = useState<HealthTab>('health')
   const current: HealthTab = canSuggest ? (tab ?? ownTab) : 'health'
-  const select = onTab ?? setOwnTab
+  // Whether the person chose the tab here, as against arriving by a link.
+  const chosen = useRef(false)
+  const select = (next: HealthTab) => {
+    chosen.current = next === 'suggestions' && current !== 'suggestions'
+    ;(onTab ?? setOwnTab)(next)
+  }
   const suggestions = useSuggestionText()
   const open = tables.reduce(
     (n, table) => n + (table.findings ?? []).filter((f) => f.suggestion && !f.dismissed).length,
     0,
   )
   const section = useRef<HTMLElement>(null)
-  // A link to the suggestions lands on them.
-  const loaded = !health.isPending
-  useEffect(() => {
-    if (loaded && tab === 'suggestions') section.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [loaded, tab])
+  // A link to the suggestions lands on them, once they are there: before, the
+  // page is too short to scroll to them.
+  const land = useCallback(() => {
+    if (chosen.current) {
+      chosen.current = false
+      return
+    }
+    section.current?.scrollIntoView?.({ block: 'start' })
+    document.getElementById(`${headingId}-suggestions`)?.focus({ preventScroll: true })
+  }, [headingId])
   const onTabKey = (e: KeyboardEvent<HTMLButtonElement>) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]
     const next = step
@@ -130,6 +155,7 @@ export function TableHealthPanel({
           ) : (
             <Suspense fallback={null}>
               <SuggestionsTab baseId={baseId} tables={tables} />
+              {tab === 'suggestions' ? <Land on={land} /> : null}
             </Suspense>
           )
         ) : (

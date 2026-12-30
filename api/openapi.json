@@ -10032,6 +10032,10 @@
           "host": {
             "type": "string"
           },
+          "logins": {
+            "format": "int64",
+            "type": "integer"
+          },
           "port": {
             "format": "int64",
             "type": "integer"
@@ -10055,7 +10059,8 @@
           "port",
           "sslMode",
           "tls",
-          "caAvailable"
+          "caAvailable",
+          "logins"
         ],
         "type": "object"
       },

@@ -45,6 +45,7 @@ const list: AppDatabaseList = {
     tls: true,
     tlsMinVersion: 'TLSv1.3',
     caAvailable: true,
+    logins: 3,
   },
   databases: [
     {
@@ -188,7 +189,7 @@ describe('restoring an app database', () => {
     withDatabase({ restoreState: 'running', restoreAt: '2026-03-03T00:00:00Z' })
     wrap()
     const button = await screen.findByRole('button', { name: 'Restore from backup' })
-    expect((button as HTMLButtonElement).disabled).toBe(true)
+    expect(button.getAttribute('aria-disabled')).toBe('true')
     await waitFor(() => expect(vi.mocked(listAppDatabases).mock.calls.length).toBeGreaterThan(1), {
       timeout: 4000,
     })

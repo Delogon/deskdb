@@ -1,7 +1,7 @@
 // Administration, App databases: the endpoint, and the databases of other
 // programs (docs/POSTGRES.md). The server admits instance admins only, and
 // asks for a recent sign-in where a step gives or takes away access.
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { SecretView } from '../../../components/pgaccess/SecretView'
 import { Badge, Confirm, DocsLink } from '../../../components/pgaccess/shared'
 import { Button, Field, TextInput } from '../../../components/ui'
@@ -16,6 +16,7 @@ import {
   useRotateAppDatabase,
 } from '../../../lib/api/pgAccess'
 import { fill, useI18n } from '../../../lib/i18n'
+import { useKeptFocus } from '../../../lib/useKeptFocus'
 import { usePgText } from '../../../locales/pgaccess'
 import { ErrorNote, formatBytes } from '../shared'
 import { EndpointCard } from './EndpointCard'
@@ -49,6 +50,7 @@ function LimitsForm({
     <form
       onSubmit={(e) => {
         e.preventDefault()
+        if (pending) return
         onSave({ sizeLimitBytes: limitBytes(size), connectionLimit: Number(connections) })
       }}
       className="mt-2 flex flex-wrap items-end gap-2 border-t border-[var(--db-border-subtle)] pt-2"
@@ -66,7 +68,7 @@ function LimitsForm({
           onChange={(e) => setConnections(e.target.value)}
         />
       </Field>
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" aria-disabled={pending || undefined}>
         {p.save}
       </Button>
       <Button variant="quiet" onClick={onCancel}>
@@ -127,6 +129,18 @@ function Row({
   const { locale } = useI18n()
   const [editing, setEditing] = useState(false)
   const [asking, setAsking] = useState(false)
+  const limitsButton = useRef<HTMLButtonElement>(null)
+  // aria-disabled and not disabled: a disabled button drops the focus.
+  const act = (step: () => void, blocked = busy) => ({
+    'aria-disabled': blocked || undefined,
+    onClick: () => {
+      if (!blocked) step()
+    },
+  })
+  const closeLimits = () => {
+    limitsButton.current?.focus()
+    setEditing(false)
+  }
   const date = (iso: string) =>
     new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(
       new Date(iso),
@@ -186,7 +200,7 @@ function Row({
       {gone && d.error ? (
         <div className="mt-2 space-y-1.5">
           <p className="text-xs">{p.skipBackupHint}</p>
-          <Button variant="danger" disabled={busy} onClick={onSkipBackup}>
+          <Button variant="danger" {...act(onSkipBackup)}>
             {p.skipBackup}
           </Button>
         </div>
@@ -200,36 +214,41 @@ function Row({
             <>
               {/* The server refuses a password while the database is missing. */}
               {d.missing ? null : (
-                <Button variant="quiet" disabled={busy} onClick={onRotate}>
+                <Button variant="quiet" {...act(onRotate)}>
                   {p.rotate}
                 </Button>
               )}
-              <Button variant="quiet" aria-expanded={editing} onClick={() => setEditing(!editing)}>
+              <Button
+                ref={limitsButton}
+                variant="quiet"
+                aria-expanded={editing}
+                onClick={() => setEditing(!editing)}
+              >
                 {p.limits}
               </Button>
             </>
           )}
           {deleting || (!d.missing && (d.state === 'disabled' || d.state === 'failed')) ? (
-            <Button variant="quiet" disabled={busy} onClick={onRestore}>
+            <Button variant="quiet" {...act(onRestore)}>
               {p.restore}
             </Button>
           ) : null}
           {deleting ? null : (
-            <Button variant="quiet" disabled={busy} onClick={() => setAsking(true)}>
+            <Button variant="quiet" {...act(() => setAsking(true))}>
               {p.disable}
             </Button>
           )}
           {deleting ? null : (
-            <Button variant="quiet" disabled={busy || restoring} onClick={onRestoreBackup}>
+            <Button variant="quiet" {...act(onRestoreBackup, busy || restoring)}>
               {p.restoreBackup}
             </Button>
           )}
           {d.missing && !deleting ? (
-            <Button variant="quiet" disabled={busy || restoring} onClick={onStartEmpty}>
+            <Button variant="quiet" {...act(onStartEmpty, busy || restoring)}>
               {p.startEmpty}
             </Button>
           ) : null}
-          <Button variant="danger" disabled={busy} onClick={onDrop}>
+          <Button variant="danger" {...act(onDrop)}>
             {p.drop}
           </Button>
         </fieldset>
@@ -250,10 +269,10 @@ function Row({
           database={d}
           pending={busy}
           onSave={(body) => {
-            setEditing(false)
+            closeLimits()
             onLimits(body)
           }}
-          onCancel={() => setEditing(false)}
+          onCancel={closeLimits}
         />
       ) : null}
     </li>
@@ -275,6 +294,7 @@ function CreateForm({
     <form
       onSubmit={(e) => {
         e.preventDefault()
+        if (pending) return
         onCreate({
           name,
           note: note.trim() || undefined,
@@ -301,7 +321,7 @@ function CreateForm({
       <Field label={p.sizeLimit} hint={p.sizeLimitHint}>
         <TextInput type="number" min={1} value={size} onChange={(e) => setSize(e.target.value)} />
       </Field>
-      <Button type="submit" disabled={pending || !name}>
+      <Button type="submit" disabled={!name} aria-disabled={pending || undefined}>
         {p.dbCreate}
       </Button>
     </form>
@@ -436,8 +456,9 @@ export function AppDatabasesPage() {
   const { t } = useI18n()
   const query = useAppDatabases()
   const list = query.data
+  const keep = useKeptFocus()
   return (
-    <div className="space-y-5 text-sm">
+    <div ref={keep} className="space-y-5 text-sm">
       <p className="max-w-2xl">
         {p.adminIntro} <DocsLink anchor="#app-databases">{p.adminNotBackedUp}</DocsLink>
       </p>
@@ -450,11 +471,7 @@ export function AppDatabasesPage() {
               {p[`unavailable_${list.reason ?? 'off'}`]}
             </p>
           ) : null}
-          <EndpointCard
-            key={list.endpoint.host ?? ''}
-            list={list}
-            onChanged={() => void query.refetch()}
-          />
+          <EndpointCard list={list} onChanged={() => void query.refetch()} />
           {list.extensions.length ? (
             <details className="max-w-2xl">
               <summary className="cursor-pointer">{p.extensions}</summary>

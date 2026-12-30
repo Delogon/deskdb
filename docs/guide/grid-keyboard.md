@@ -2,14 +2,14 @@
 
 Everything in the grid can be done without a mouse. Press `F1` or `Ctrl+/` in the grid to open **Keyboard shortcuts**, which lists the same keys as this page. On a Mac, use `Cmd` where this page says `Ctrl`.
 
-The grid is one tab stop. Press `Tab` to enter it and use the keys below to move inside. `Tab` moves to the next cell, so it leaves the grid only after the last cell of the last loaded row; to leave earlier, press `Shift+Tab` on the first cell, or use the mouse. For a screen reader there is a **Screen reader mode** in the account settings that shows the table as an ordinary table. See [Accessibility](../ACCESSIBILITY.md).
+The grid is one tab stop. Press `Tab` to enter it and use the keys below to move inside. `Tab` moves to the next cell, so it leaves the grid only after the last cell of the last loaded row; to leave earlier, press `Shift+Tab` on the first cell, or use the mouse. A list or view block on a [page](pages.md) is different: it is one stop on the way through the page. `Tab` and `Shift+Tab` leave it, the arrow keys move inside, and `Space` opens the record of the focused cell. For a screen reader there is a **Screen reader mode** in the account settings that shows the table as an ordinary table. See [Accessibility](../ACCESSIBILITY.md).
 
 ## Move
 
 | Keys | Action |
 |---|---|
 | Arrow keys | Move between cells. |
-| `Tab`, `Shift+Tab` | Next or previous cell. |
+| `Tab`, `Shift+Tab` | Next or previous cell. In a list on a page: leave the list. |
 | `Home`, `End` | First or last cell of the row. |
 | `Ctrl+Home`, `Ctrl+End` | First or last cell of the grid. |
 | `Page Up`, `Page Down` | One screen up or down. |

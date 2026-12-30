@@ -220,6 +220,10 @@ func TestAppDatabaseIsItsOwnersAlone(t *testing.T) {
 	}
 	var list api.AppDatabaseList
 	r := d.c.ok(http.MethodGet, url("admin", "app-databases"), nil, &list)
+	// Switching the logins off shuts out both databases.
+	if list.Endpoint.Logins < 2 {
+		t.Errorf("logins: %d", list.Endpoint.Logins)
+	}
 	if strings.Contains(string(r.body), made.Password) || !list.Available || list.Max != 5 || len(list.Extensions) == 0 {
 		t.Errorf("the list: %s", r.body)
 	}

@@ -201,6 +201,7 @@ export default function ViewBlock({
     return (
       <Grid
         ariaLabel={name}
+        tabLeaves
         columns={columns}
         rows={rows}
         users={table.users}

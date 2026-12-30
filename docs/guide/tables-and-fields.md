@@ -76,7 +76,7 @@ The rules:
 
 After you save, look at the value: the panel and the cell show what DeskDB read. A field with no decimal places shows a rounded number.
 
-Numbers from formulas and rollups are shown like number fields, in your language. For importing a file, you choose the **Locale** in the [import](import-and-export.md) dialog instead.
+Numbers from formulas and rollups are shown in your language, with every digit. They are grouped only from 10,000 up (`2026` and `9999` stay as they are, `10,000` is grouped), because such a number can be a year. For importing a file, you choose the **Locale** in the [import](import-and-export.md) dialog instead.
 
 ## Unique and required
 

@@ -159,11 +159,17 @@ export function columnIsPlain(
  * An exact number as the person reads it: grouped, with the locale's decimal
  * separator, every digit kept.
  */
-export function formatExactNumber(text: string, locale = numberLocale()): string {
+export function formatExactNumber(
+  text: string,
+  locale = numberLocale(),
+  grouping: 'auto' | 'min2' = 'auto',
+): string {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text)
   if (!match) return text
   const { decimal } = separators(locale)
-  const whole = new Intl.NumberFormat(locale).format(BigInt(match[2] ?? '0'))
+  const whole = new Intl.NumberFormat(locale, { useGrouping: grouping }).format(
+    BigInt(match[2] ?? '0'),
+  )
   return `${match[1]}${whole}${match[3] ? decimal + match[3] : ''}`
 }
 

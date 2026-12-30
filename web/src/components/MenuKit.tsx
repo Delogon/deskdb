@@ -120,12 +120,24 @@ export function MenuButton({
 }) {
   const { open, setOpen, pos, close, triggerRef, panelRef } = useFloatingPanel(align)
   const menuId = useId()
+  /** Set when the menu was opened with ArrowUp, which starts at the last item. */
+  const fromEnd = useRef(false)
 
+  // Only once the panel has its place: until then it is hidden, and a hidden
+  // element does not take the focus.
   useEffect(() => {
-    if (open) panelRef.current?.querySelector<HTMLElement>(ITEM_SELECTOR)?.focus()
-  }, [open, panelRef])
+    if (!open || !pos) return
+    const items = panelRef.current?.querySelectorAll<HTMLElement>(ITEM_SELECTOR)
+    items?.[fromEnd.current ? items.length - 1 : 0]?.focus()
+  }, [open, pos, panelRef])
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  const openMenu = (atEnd = false) => {
+    fromEnd.current = atEnd
+    setOpen(true)
+  }
+
+  // Also the trigger's, for when the focus is still or again on the button.
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const items = Array.from(panelRef.current?.querySelectorAll<HTMLElement>(ITEM_SELECTOR) ?? [])
     const current = items.indexOf(document.activeElement as HTMLElement)
     let next = -1
@@ -155,11 +167,13 @@ export function MenuButton({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        onClick={() => (open ? close(false) : setOpen(true))}
+        onClick={() => (open ? close(false) : openMenu())}
         onKeyDown={(event) => {
-          if (event.key === 'ArrowDown' && !open) {
+          if (open) {
+            onKeyDown(event)
+          } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault()
-            setOpen(true)
+            openMenu(event.key === 'ArrowUp')
           }
         }}
       >
@@ -229,6 +243,12 @@ export function PopoverButton({
 }) {
   const { open, setOpen, pos, close, triggerRef, panelRef } = useFloatingPanel(align)
   const panelId = useId()
+  const onEscape = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Escape' || !open) return
+    event.preventDefault()
+    event.stopPropagation()
+    close(true)
+  }
   return (
     <>
       <button
@@ -238,6 +258,7 @@ export function PopoverButton({
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => (open ? close(false) : setOpen(true))}
+        onKeyDown={onEscape}
       >
         {trigger}
       </button>
@@ -249,12 +270,7 @@ export function PopoverButton({
           role="dialog"
           aria-label={label}
           className={panelClassName}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.stopPropagation()
-              close(true)
-            }
-          }}
+          onKeyDown={onEscape}
         >
           {children}
         </Panel>

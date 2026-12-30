@@ -118,5 +118,9 @@ func (a *AppDatabases) endpoint(ctx context.Context) (api.PostgresEndpoint, erro
 		a.log.Warn("could not read the CA certificate of the PostgreSQL port", "err", err)
 	}
 	out.CAAvailable = cert != nil
+	if err := a.s.pool.QueryRow(ctx, `SELECT count(*) FROM deskdb.pg_logins WHERE state IN ('pending', 'active')`).
+		Scan(&out.Logins); err != nil {
+		return out, fmt.Errorf("pgconn: count the logins: %w", err)
+	}
 	return out, nil
 }
