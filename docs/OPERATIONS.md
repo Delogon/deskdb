@@ -22,17 +22,18 @@ and checked as `deskdb_app` (see [BACKUP.md](BACKUP.md#the-weekly-restore-drill)
 | Collation rebuild (`admin.reindex_collation`) | `REINDEX` needs the table owner |
 | PostgreSQL logins: making, changing and dropping them (`pgconn.apply`) and the check every five minutes (`pgconn.check`). The server asks for the work: when rights or tables change, and once a minute for what expired or was missed (`pgconn.read_sweep`) | `CREATE ROLE`; see [INSTALL.md](INSTALL.md#roles-for-postgres-connections) |
 | App databases: dropping the due ones, their size limits, and the include file of `pg_hba.conf` (`pgconn.appdb`) | `CREATE` and `ALTER DATABASE`; see [POSTGRES.md](POSTGRES.md#app-databases) |
+| Backups and restores of app databases: the login of each dump (`pgconn.dump_login`), the last backup before a drop (`pgconn.final_backup`) and the restore of one (`pgconn.restore`) | `CREATE ROLE` and `CREATE DATABASE`; see [BACKUP.md](BACKUP.md#app-databases) |
 | Creating the instance's signing key, once | the runtime role only reads `deskdb.signing_keys` |
 
 Both processes share the job table. The server enqueues these jobs (on their schedules, or when an
-admin presses a button) and does not claim them; `deskdb maintain` claims only them, with two workers,
+admin presses a button) and does not claim them; `deskdb maintain` claims only them, with five workers,
 and nothing else: it has no listener and sends no mail itself (its alerts go out through the server).
 It also applies pending migrations at its start when `DESKDB_AUTO_MIGRATE=true` is in its environment,
 holds the server lock, so `deskdb restore` refuses while it runs, and makes itself non-dumpable, so
 other processes of its user cannot read its environment or memory. It reads the secret key that the
 server made (it never makes one: without it, it exits and its restart rule tries again). Give it the
 server's other settings too: the jobs read `DESKDB_AUDIT_RETENTION`, `DESKDB_BACKUP_*` and `DESKDB_DATA_DIR`
-(the drill restores from a backup directory there), and a different retention in the two processes
+(the drill restores from a backup directory there, and the last backup of an app database is written there), and a different retention in the two processes
 makes the integrity check report the pruning markers.
 
 - **Compose:** the `deskdb-maintain` service, the only one with the owner URL (it has the runtime
@@ -209,6 +210,7 @@ condition that raised it is gone, then it moves to the history (kept for a year)
 |---|---|---|---|---|
 | `backup.failed` | critical | A backup run failed for good, after its retries. | The next backup succeeds. | Backups |
 | `scorecard.failing` | warning | At least one check of the setup scorecard is failing. The scorecard runs every 10 minutes. | No check is failing. | Setup scorecard |
+| `backup.appdb_failed` | warning | A backup has no good dump of an app database. | The next backup holds all of them. | Backups |
 | `backup.verify_failed` | critical | Reading a backup back after it was written found a copy damaged (checksum, encryption or the dump's table of contents). | The next backup verifies on every target. | Backups |
 | `backup.restore_drill_failed` | critical | The weekly restore drill could not restore the newest backup, a row count differed from the archive's or, where `pg_amcheck` runs (not in the shipped images, see [BACKUP.md](BACKUP.md)), it found corruption. | A drill succeeds. | Setup scorecard |
 | `attachments.scrub_failed` | critical | The attachment scrub found files that are missing or whose content changed. | The files check out again (a nightly sample re-checks them), or a full pass no longer finds them. | Storage |

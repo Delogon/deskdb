@@ -154,6 +154,10 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		{http.MethodPost, adminURL("app-databases", someone, "disable"), nil},
 		{http.MethodPost, adminURL("app-databases", someone, "restore"), nil},
 		{http.MethodPost, adminURL("app-databases", someone, "drop"), map[string]any{"confirmDatabase": "app_shop"}},
+		// PC05 backups of app databases
+		{http.MethodGet, adminURL("app-databases", "backups"), nil},
+		{http.MethodPost, adminURL("app-databases", someone, "restore-backup"), map[string]any{"backupId": someone, "confirmDatabase": "app_shop"}},
+		{http.MethodPost, adminURL("app-databases", someone, "start-empty"), map[string]any{"confirmDatabase": "app_shop"}},
 		// M7-D01 table health
 		{http.MethodGet, adminURL("table-health"), nil},
 		{http.MethodPost, adminURL("table-health", "jobs", someone, "cancel"), nil},

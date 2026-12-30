@@ -278,6 +278,31 @@ func (s *Scheduler) newestArchive(ctx context.Context) (*archiveSource, error) {
 	if err != nil {
 		return nil, err
 	}
+	find, err := s.archiveFinder(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var lastErr error
+	for _, r := range runs {
+		found, err := find.ofRun(ctx, r)
+		if len(found) > 0 {
+			return &found[0], nil
+		}
+		if err != nil {
+			lastErr = err
+		}
+	}
+	return nil, lastErr
+}
+
+// archiveFinder opens the targets that hold stored archives.
+type archiveFinder struct {
+	s    *Scheduler
+	cfg  destinations.Config
+	byID map[string]destinations.Stored
+}
+
+func (s *Scheduler) archiveFinder(ctx context.Context) (*archiveFinder, error) {
 	cfg, err := s.dest.Config(ctx)
 	if err != nil {
 		return nil, err
@@ -286,37 +311,54 @@ func (s *Scheduler) newestArchive(ctx context.Context) (*archiveSource, error) {
 	if err != nil {
 		return nil, err
 	}
-	byID := map[string]destinations.Stored{}
+	f := &archiveFinder{s: s, cfg: cfg, byID: map[string]destinations.Stored{}}
 	for _, t := range stored {
-		byID[t.ID.String()] = t
+		f.byID[t.ID.String()] = t
 	}
-	var lastErr error
-	for _, r := range runs {
-		if r.Status != StatusSucceeded || r.Name == "" {
+	return f, nil
+}
+
+// primary returns the primary target when it still is where location says.
+func (f *archiveFinder) primary(ctx context.Context, name, location string) targets.Target {
+	if tg, err := f.s.dest.Target(ctx, f.cfg); err == nil && tg.Location(name) == location {
+		return tg
+	}
+	return nil
+}
+
+// further returns a further target, or nil when it is not in the list any
+// more.
+func (f *archiveFinder) further(ctx context.Context, id string) (targets.Target, error) {
+	t, ok := f.byID[id]
+	if !ok {
+		return nil, nil
+	}
+	return f.s.dest.Build(ctx, t)
+}
+
+// ofRun lists the stored copies of a run's archive, the primary one first.
+// The error is why a copy was left out.
+func (f *archiveFinder) ofRun(ctx context.Context, r BackupRun) (out []archiveSource, lastErr error) {
+	if r.Status != StatusSucceeded || r.Name == "" {
+		return nil, nil
+	}
+	if r.PrunedAt == nil && r.MissingAt == nil {
+		if tg := f.primary(ctx, r.Name, r.Location); tg != nil {
+			out = append(out, archiveSource{run: r, tg: tg, label: "the primary target"})
+		}
+	}
+	for _, c := range r.Copies {
+		if c.Status != "succeeded" || c.TargetID == nil || c.PrunedAt != nil || c.MissingAt != nil {
 			continue
 		}
-		if r.PrunedAt == nil && r.MissingAt == nil {
-			if tg, err := s.dest.Target(ctx, cfg); err == nil && tg.Location(r.Name) == r.Location {
-				return &archiveSource{run: r, tg: tg, label: "the primary target"}, nil
-			}
-		}
-		for _, c := range r.Copies {
-			if c.Status != "succeeded" || c.TargetID == nil || c.PrunedAt != nil || c.MissingAt != nil {
-				continue
-			}
-			t, ok := byID[c.TargetID.String()]
-			if !ok {
-				continue
-			}
-			tg, err := s.dest.Build(ctx, t)
-			if err != nil {
-				lastErr = err
-				continue
-			}
-			return &archiveSource{run: r, tg: tg, label: c.Label}, nil
+		tg, err := f.further(ctx, c.TargetID.String())
+		if err != nil {
+			lastErr = err
+		} else if tg != nil {
+			out = append(out, archiveSource{run: r, tg: tg, label: c.Label})
 		}
 	}
-	return nil, lastErr
+	return out, lastErr
 }
 
 // RunDrill restores the newest archive into a scratch database and checks
@@ -395,6 +437,13 @@ func (s *Scheduler) RunDrill(ctx context.Context) (Drill, error) {
 	if rep != nil && len(rep.VectorsNotVerified) > 0 {
 		note = fmt.Sprintf("Vectors not verified: pgvector cannot be created in the scratch database, so %d vector side table(s) were left out (%s).",
 			len(rep.VectorsNotVerified), strings.Join(rep.VectorsNotVerified, ", "))
+	}
+	if rep != nil { // PC05
+		if rep.AppDatabase != "" {
+			note = strings.TrimSpace(note + " The app database " + rep.AppDatabase + " was restored too.")
+		} else if rep.AppSkipped != "" {
+			note = strings.TrimSpace(note + " No app database was restored: " + rep.AppSkipped + ".")
+		}
 	}
 	d := finish(DrillSucceeded, note, "", src.run.Name, &runID, rep)
 	if s.o.Alerts != nil {

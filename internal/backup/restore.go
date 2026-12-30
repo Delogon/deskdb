@@ -22,6 +22,8 @@ type RestoreOptions struct {
 	ForceReplace bool
 	// SkipAttachments leaves the attachment files out of the restore.
 	SkipAttachments bool
+	// SkipAppDatabases leaves the app databases of an instance archive out.
+	SkipAppDatabases bool
 	// TargetSchema is for base-scoped archives: the schema to create. It
 	// defaults to the schema the base had.
 	TargetSchema string
@@ -120,6 +122,8 @@ type RestoreResult struct {
 	// in words.
 	SideTablesSkipped []string
 	Notes             []string
+	// AppDatabases is what became of the app databases of the archive.
+	AppDatabases []AppRestore
 }
 
 // FileCopy is one stored object a fork gives a key of its own.
@@ -168,6 +172,10 @@ func (e *Engine) Preflight(ctx context.Context, src io.ReadSeeker, opts RestoreO
 	}
 	if m.Format != FormatVersion {
 		return nil, fmt.Errorf("restore: archive format %d is not known to this build (it reads format %d)", m.Format, FormatVersion)
+	}
+	if m.Scope.Kind == ScopeAppDatabase {
+		return nil, fmt.Errorf("restore: the archive holds only the app database %s; restore it with --app-database %s",
+			strings.Join(sum.trailer.GoodAppDatabases(), ", "), strings.TrimPrefix(strings.Join(sum.trailer.GoodAppDatabases(), ""), "app_"))
 	}
 	if m.Scope.Kind != "instance" && m.Scope.Kind != "base" {
 		return nil, fmt.Errorf("restore: unknown archive scope %q", m.Scope.Kind)
@@ -231,6 +239,9 @@ func (e *Engine) Preflight(ctx context.Context, src io.ReadSeeker, opts RestoreO
 	}
 	if len(sum.trailer.MissingFiles) > 0 {
 		plan.Warnings = append(plan.Warnings, fmt.Sprintf("%d attachment file(s) were missing from storage when the archive was written", len(sum.trailer.MissingFiles)))
+	}
+	if w := sum.trailer.AppDatabasesWarning(); w != "" {
+		plan.Warnings = append(plan.Warnings, w)
 	}
 	if files {
 		dir := fsinfo.NearestExisting(e.localFiles().Dir())

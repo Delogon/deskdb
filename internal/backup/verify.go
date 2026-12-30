@@ -49,11 +49,13 @@ func readJSON(r io.Reader, size int64, v any) error {
 // checksums in its trailer. It does not touch the database.
 func verifyArchive(src io.Reader) (*archiveSummary, error) { return verifyArchiveTee(src, nil) }
 
-// verifyArchiveTee is verifyArchive that also copies the bytes of the
-// database dump, as they stream by, to dump (M5-S06: pg_restore --list and the
-// restore drill read the dump in the same pass that checks the checksums).
-// Errors of dump are the caller's business and never stop the pass.
-func verifyArchiveTee(src io.Reader, dump io.Writer) (*archiveSummary, error) {
+// verifyArchiveTee is verifyArchive that also copies the bytes of the dumps,
+// as they stream by, to the writer that dumps returns for an entry (M5-S06:
+// pg_restore --list and the restore drill read a dump in the same pass that
+// checks the checksums). dumps is called for every entry, in order, with the
+// manifest once it was read. Errors of the writers are the caller's business
+// and never stop the pass.
+func verifyArchiveTee(src io.Reader, dumps func(m Manifest, entry string) io.Writer) (*archiveSummary, error) {
 	gz, err := gzip.NewReader(src)
 	if err != nil {
 		return nil, corrupt("not a gzip stream: %v", err)
@@ -86,8 +88,10 @@ func verifyArchiveTee(src io.Reader, dump io.Writer) (*archiveSummary, error) {
 		}
 		hash := sha256.New()
 		body := io.TeeReader(tr, hash)
-		if dump != nil && strings.HasPrefix(h.Name, dumpDir) {
-			body = io.TeeReader(body, dump)
+		if dumps != nil && h.Name != manifestName {
+			if w := dumps(sum.manifest, h.Name); w != nil {
+				body = io.TeeReader(body, w)
+			}
 		}
 		switch h.Name {
 		case manifestName:
@@ -111,7 +115,7 @@ func verifyArchiveTee(src io.Reader, dump io.Writer) (*archiveSummary, error) {
 		case strings.HasPrefix(h.Name, filesDir):
 			sum.files++
 			sum.fileBytes += h.Size
-		case strings.HasPrefix(h.Name, dataDir), strings.HasPrefix(h.Name, dumpDir):
+		case strings.HasPrefix(h.Name, dataDir), strings.HasPrefix(h.Name, dumpDir), strings.HasPrefix(h.Name, appDir):
 			sum.dataBytes += h.Size
 		case h.Name == s3KeysName:
 			sum.hasS3Keys = true
@@ -136,13 +140,16 @@ func verifyArchiveTee(src io.Reader, dump io.Writer) (*archiveSummary, error) {
 			return nil, corrupt("entry %s is not listed in the trailer", name)
 		}
 		if want.SHA256 != got.SHA256 || want.Size != got.Size {
-			return nil, corrupt("checksum mismatch for %s", name)
+			return nil, corrupt("checksum mismatch for %s", entryLabel(name))
 		}
 	}
 	for name := range listed {
 		if _, ok := seen[name]; !ok {
 			return nil, corrupt("entry %s is listed in the trailer but missing", name)
 		}
+	}
+	if err := sum.checkApps(); err != nil {
+		return nil, err
 	}
 	// M5-S15: a signature must hold; whether it is the right one is judged by
 	// the caller (SignatureStatus.Assess).

@@ -8,11 +8,19 @@ import (
 	"github.com/Delogon/deskdb/internal/pgconn"
 )
 
-// wireAppDatabases builds the app databases (PC04). It runs after wirePgConn.
+// wireAppDatabases builds the app databases (PC04). It runs after wirePgConn
+// and wireBackups.
 func (a *App) wireAppDatabases(opts Options) error {
 	var err error
-	a.AppDatabases, err = pgconn.NewAppDatabases(a.PgConn, a.Jobs, opts.Cfg.PGHBAFile)
-	return err
+	if a.AppDatabases, err = pgconn.NewAppDatabases(a.PgConn, a.Jobs, opts.Cfg.PGHBAFile); err != nil {
+		return err
+	}
+	// PC05: they are part of every backup, and one is backed up before it is
+	// dropped.
+	a.engine.Apps = a.AppDatabases.Apps()
+	a.Backups.Checker().Apps = a.AppDatabases.Apps()
+	a.AppDatabases.SetBackups(a.Backups)
+	return nil
 }
 
 // noteDisk hands the disk guard's findings to the app databases, which stop

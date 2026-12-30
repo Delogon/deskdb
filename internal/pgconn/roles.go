@@ -453,7 +453,11 @@ func (m *Manager) tearDown(ctx context.Context, conn *pgx.Conn, l Login, r *role
 	if p == nil {
 		return false, jobs.Permanent(fmt.Errorf("pgconn: nothing provides logins of the kind %q", l.Kind))
 	}
-	if err := p.Deprovision(ctx, m.pool, l.public()); err != nil {
+	err := p.Deprovision(ctx, m.pool, l.public())
+	if errors.Is(err, errAwaitsBackup) {
+		return true, nil // the job of the backup queues this one again
+	}
+	if err != nil {
 		return false, fmt.Errorf("pgconn: deprovision: %w", err)
 	}
 	if r != nil {
@@ -629,6 +633,13 @@ func AsLogin(ctx context.Context, owner *pgxpool.Pool, l Login, fn func(ctx cont
 	if _, ok := KindOfRole(l.Role); !ok {
 		return errors.New("pgconn: not the role of a login")
 	}
+	return actAs(ctx, owner, l.Role, fn)
+}
+
+// actAs is AsLogin for any role that the owner role made. The caller holds
+// the lock of what the role belongs to: two at once would take the right from
+// each other.
+func actAs(ctx context.Context, owner *pgxpool.Pool, role string, fn func(ctx context.Context, conn *pgx.Conn) error) (err error) {
 	c, err := owner.Acquire(ctx)
 	if err != nil {
 		return err
@@ -641,13 +652,13 @@ func AsLogin(ctx context.Context, owner *pgxpool.Pool, l Login, fn func(ctx cont
 	if super {
 		return fn(ctx, c.Conn())
 	}
-	if err := execf(ctx, c, "GRANT %s TO CURRENT_USER WITH INHERIT TRUE, SET TRUE", l.Role); err != nil {
+	if err := execf(ctx, c, "GRANT %s TO CURRENT_USER WITH INHERIT TRUE, SET TRUE", role); err != nil {
 		return err
 	}
 	defer func() {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		err = errors.Join(err, execf(rctx, owner, "REVOKE %s FROM CURRENT_USER GRANTED BY CURRENT_USER", l.Role))
+		err = errors.Join(err, execf(rctx, owner, "REVOKE %s FROM CURRENT_USER GRANTED BY CURRENT_USER", role))
 	}()
 	return fn(ctx, c.Conn())
 }

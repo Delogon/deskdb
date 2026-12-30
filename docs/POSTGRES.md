@@ -26,7 +26,7 @@ The same happens to every app database when the [disk guard](OPERATIONS.md#disk-
 
 **Dropping** takes two steps. Switching a database off stops the login and ends its sessions. The database is kept for 7 days, and you can restore it. Then DeskDB drops it. You can also drop it at once; you type its name for that.
 
-**Backups.** App databases are not in DeskDB's backups. Back them up yourself. After a restore of DeskDB on another server, an app database does not exist there; setting a new password makes an empty one with the same name.
+**Backups.** Every backup of DeskDB holds the app databases too, and one is backed up a last time before it is dropped. You can restore one alone. [BACKUP.md](BACKUP.md#app-databases) describes it. After a restore of DeskDB on another server the databases are back with it; set a new password for each login.
 
 ## The default: nothing is on the network
 
@@ -199,6 +199,12 @@ DeskDB does not change the configuration of a server it did not set up. Do these
    hostssl app_shop deskdb_a_abcdefghij23 all scram-sha-256
    hostssl deskdb   /^deskdb_c_           all scram-sha-256
    host    all      all                   all reject
+   ```
+
+   Backups and restores of app databases sign in with short-lived logins, `deskdb_t_…`. Let them in from the addresses DeskDB connects from (here `192.0.2.10`), above the `reject` line:
+
+   ```
+   hostssl all      /^deskdb_t_           192.0.2.10/32 scram-sha-256
    ```
 
    Lines after `reject` never match, so put it last. On a server that others use, keep their lines above it too. A new app database needs a new line.

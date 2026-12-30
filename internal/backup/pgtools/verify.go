@@ -45,6 +45,28 @@ func DatabaseURLFor(raw, name string) (string, error) {
 	return u.String(), nil
 }
 
+// As returns a copy of t that talks to another database of the same server as
+// another role. Settings of the URL's own role ("options") are left out.
+func (t *Tools) As(database, role, password string) (*Tools, error) {
+	raw, err := DatabaseURLFor(t.DatabaseURL, database)
+	if err != nil {
+		return nil, err
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, errors.New("pgtools: the database URL is not a postgres:// URL")
+	}
+	u.User = url.UserPassword(role, password)
+	q := u.Query()
+	for _, k := range []string{"options", "user", "password", "dbname", "passfile", "service"} {
+		q.Del(k)
+	}
+	u.RawQuery = q.Encode()
+	c := *t
+	c.DatabaseURL = u.String()
+	return &c, nil
+}
+
 // List runs `pg_restore --list` on a custom-format dump read from r and
 // returns the number of entries of its table of contents. pg_restore parses
 // the whole table of contents, so a dump that is not a pg_dump archive, was

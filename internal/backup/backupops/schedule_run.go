@@ -399,6 +399,8 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 		s.settleOffsiteAlert(ctx)
 	}
 
+	s.settleAppsAlert(ctx, res.Trailer) // PC05
+
 	// M5-S06: read every copy back before the run counts as done, so that
 	// whoever sees it succeeded also sees whether it verified.
 	primaryReadable, err := s.verifyCopies(ctx, run, name, tg, extras)
@@ -416,8 +418,8 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 	finished := s.o.Now()
 	if _, err := s.o.Pool.Exec(context.WithoutCancel(ctx), `
 		UPDATE deskdb.backup_runs SET status = 'succeeded', size_bytes = $2, sha256 = $3, finished_at = $4, error = '',
-			warning = $5, protection = $6 WHERE id = $1`,
-		run.ID, rec.Size, rec.SHA256, finished, clip(warning, 2000), destinations.ProtectionOf(ctx, tg)); err != nil {
+			warning = $5, protection = $6, app_databases = $7 WHERE id = $1`,
+		run.ID, rec.Size, rec.SHA256, finished, clip(warning, 2000), destinations.ProtectionOf(ctx, tg), res.Trailer.GoodAppDatabases()); err != nil {
 		return fmt.Errorf("backup: record the result: %w", err)
 	}
 	// A primary copy that does not read back is no good backup: the failure
@@ -435,6 +437,7 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 		warnings = append(warnings, "Pruning old archives failed: "+err.Error())
 	}
 	warnings = append(warnings, s.pruneExtras(ctx, extras, cfg.Retention)...)
+	warnings = append(warnings, s.pruneApps(ctx, tg, extras, cfg.Retention)...)
 	if len(warnings) > 0 {
 		_, _ = s.o.Pool.Exec(context.WithoutCancel(ctx), `UPDATE deskdb.backup_runs SET warning = trim(both ' ' from warning || ' ' || $2) WHERE id = $1`,
 			run.ID, clip(strings.Join(warnings, " "), 2000))
@@ -445,6 +448,9 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 func warningFor(rec targets.Receipt, tr backup.Trailer) string {
 	var out []string
 	if w := tr.MissingFilesWarning(); w != "" {
+		out = append(out, w)
+	}
+	if w := tr.AppDatabasesWarning(); w != "" {
 		out = append(out, w)
 	}
 	if !rec.ChecksumVerified {

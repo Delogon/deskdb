@@ -379,6 +379,9 @@ const (
 	AppDatabaseRestore     Action = "app_database.restore"
 	// AppDatabaseDrop has no actor when the seven days are over.
 	AppDatabaseDrop Action = "app_database.drop"
+	// AppDatabaseRestoreBackup: its content was replaced from an archive (PC05).
+	AppDatabaseRestoreBackup Action = "app_database.restore_backup"
+	AppDatabaseStartEmpty    Action = "app_database.start_empty"
 )
 
 // M8-P01
@@ -638,6 +641,8 @@ var definitions = []Definition{
 	{AppDatabaseDisable, ScopeInstance, false},
 	{AppDatabaseRestore, ScopeInstance, false},
 	{AppDatabaseDrop, ScopeInstance, false},
+	{AppDatabaseRestoreBackup, ScopeInstance, false},
+	{AppDatabaseStartEmpty, ScopeInstance, false},
 
 	// M8-P01
 

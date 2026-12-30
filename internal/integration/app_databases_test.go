@@ -42,7 +42,16 @@ type appDBs struct {
 	c *client // an instance admin
 }
 
+// startAppDBs has no backups of its own: a drop just drops, unless the test
+// sets some.
 func startAppDBs(t *testing.T, configure func(*kernel.Config)) *appDBs {
+	t.Helper()
+	d := startAppDBsWithBackups(t, configure)
+	d.manager.AppDatabases.SetBackups(nil)
+	return d
+}
+
+func startAppDBsWithBackups(t *testing.T, configure func(*kernel.Config)) *appDBs {
 	t.Helper()
 	ctx := context.Background()
 	pool := testutil.DB(t)
@@ -93,7 +102,22 @@ func (d *appDBs) work(id uuid.UUID) error {
 	if err := d.pool.QueryRow(context.Background(), `SELECT login_id FROM deskdb.app_databases WHERE id = $1`, id).Scan(&login); err != nil {
 		d.t.Fatal(err)
 	}
-	return d.manager.PgConn.Manager.Apply(context.Background(), login)
+	ctx := context.Background()
+	if err := d.manager.PgConn.Manager.Apply(ctx, login); err != nil {
+		return err
+	}
+	// A drop goes on after the last backup, another job.
+	var waits bool
+	if err := d.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deskdb.app_databases WHERE id = $1 AND state = 'dropping')`, id).Scan(&waits); err != nil {
+		d.t.Fatal(err)
+	}
+	if !waits {
+		return nil
+	}
+	if err := d.manager.AppDatabases.BackUpBeforeDrop(ctx, login); err != nil {
+		return err
+	}
+	return d.manager.PgConn.Manager.Apply(ctx, login)
 }
 
 func (d *appDBs) mustWork(id uuid.UUID) {
@@ -346,22 +370,8 @@ func TestAppDatabaseSizeAndDisk(t *testing.T) {
 func TestAppDatabaseDeletion(t *testing.T) {
 	d := startAppDBs(t, nil)
 	ctx := context.Background()
-	var backups []string
-	var broken error
-	d.manager.AppDatabases.SetFinalBackup(func(ctx context.Context, owner *pgxpool.Pool, l pgconn.Login, x pgconn.FinalBackup) error {
-		if broken != nil {
-			return broken
-		}
-		// The database is still there and can be read.
-		return pgconn.AsLogin(ctx, owner, l, func(ctx context.Context, conn *pgx.Conn) error {
-			var size int64
-			if err := conn.QueryRow(ctx, `SELECT pg_database_size($1)`, x.Database).Scan(&size); err != nil {
-				return err
-			}
-			backups = append(backups, x.Database)
-			return nil
-		})
-	})
+	b := &fakeAppBackups{}
+	d.manager.AppDatabases.SetBackups(b)
 	made := d.create(api.AppDatabaseCreate{})
 	x := made.Database
 	if err := run(d.session(x), `CREATE TABLE kept (n int); INSERT INTO kept VALUES (7)`); err != nil {
@@ -407,14 +417,17 @@ func TestAppDatabaseDeletion(t *testing.T) {
 		t.Fatalf("state %s", got.State)
 	}
 	d.c.send(http.MethodPost, url("admin", "app-databases", x.ID.String(), "restore"), nil).wantStatus(http.StatusNotFound)
-	broken = errors.New("no room for the backup")
+	b.broken = errors.New("no room for the backup")
 	if err := d.work(x.ID); err == nil || !d.exists(x.Database) {
 		t.Fatalf("dropped without a backup: %v", err)
 	}
-	broken = nil
+	if got := d.one(x.ID); got.State != "dropping" || !strings.Contains(got.Error, "no room") {
+		t.Errorf("%+v", got)
+	}
+	b.broken = nil
 	d.mustWork(x.ID)
-	if d.exists(x.Database) || d.roleExists(x.Role) || !slices.Equal(backups, []string{x.Database}) {
-		t.Fatalf("left: database %v, role %v, backups %v", d.exists(x.Database), d.roleExists(x.Role), backups)
+	if d.exists(x.Database) || d.roleExists(x.Role) || !slices.Equal(b.done, []string{x.Database}) {
+		t.Fatalf("left: database %v, role %v, backups %v", d.exists(x.Database), d.roleExists(x.Role), b.done)
 	}
 	var list api.AppDatabaseList
 	d.c.ok(http.MethodGet, url("admin", "app-databases"), nil, &list)
@@ -428,8 +441,8 @@ func TestAppDatabaseDeletion(t *testing.T) {
 		refused(http.StatusUnprocessableEntity, y.Database)
 	d.post(y, "drop", api.AppDatabaseDrop{ConfirmDatabase: y.Database})
 	d.mustWork(y.ID)
-	if d.exists(y.Database) || d.roleExists(y.Role) || len(backups) != 2 {
-		t.Fatalf("left behind, backups %v", backups)
+	if d.exists(y.Database) || d.roleExists(y.Role) || len(b.done) != 2 {
+		t.Fatalf("left behind, backups %v", b.done)
 	}
 	for _, action := range []audit.Action{audit.AppDatabaseDisable, audit.AppDatabaseRestore, audit.AppDatabaseDrop} {
 		if err := d.pool.QueryRow(ctx, `SELECT count(*) FROM deskdb.audit_events WHERE action = $1`, string(action)).Scan(&n); err != nil || n == 0 {
