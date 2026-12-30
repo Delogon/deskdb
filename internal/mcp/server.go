@@ -435,7 +435,7 @@ func (s *Server) callTool(ctx context.Context, w http.ResponseWriter, req rpcReq
 		out.Meta = s.serverMeta()
 		writeRPC(w, http.StatusOK, req.ID, out, nil)
 	case errors.Is(err, errToolUnavailable):
-		if t.Denied != "" && !GroupAllowed(ctx, t.Group) {
+		if t.Denied != "" && !t.allowed(ctx) {
 			// The token's grant lacks the group: say how to get it.
 			out := errorResult(t.Denied)
 			out.Meta = s.serverMeta()

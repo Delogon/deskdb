@@ -54,7 +54,7 @@ type ButtonAction struct {
 // ButtonValue sets one field.
 type ButtonValue struct {
 	FieldID uuid.UUID `json:"fieldId" ref:"field" of:"tableId"`
-	Value   any       `json:"value,omitempty" desc:"A fixed value as the records API takes it, or {\"var\": name}. Without it the field is emptied."`
+	Value   any       `json:"value,omitempty" of:"fieldId" desc:"A fixed value as the records API takes it, or {\"var\": name}. Without it the field is emptied."`
 }
 
 func init() {
