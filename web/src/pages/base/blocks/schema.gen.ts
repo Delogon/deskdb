@@ -16,7 +16,7 @@ export interface BlockProps {
       /** For create_record and update_record: the fields to set, at most 50. */
       values?: Array<{
         fieldId: string
-        /** A fixed value as the records API takes it, or {"var": name}. Without it the field is emptied. */
+        /** A fixed value of the field as the records API takes it (a select field takes option ids), or {"var": name} of a variable that fits the field, me, today (date) or now (date and time). Without it the field is emptied. */
         value?: unknown
       }>
       /** For set_variable: the variable to set. */
@@ -32,7 +32,7 @@ export interface BlockProps {
     record?: string
     /** A danger button always asks before it acts. */
     style?: 'primary' | 'normal' | 'danger'
-    /** The table the button acts on. Who may not change its records cannot use the button. */
+    /** The table the button acts on. Who may not change its records cannot use it to write. */
     tableId?: string
   }
   divider: Record<string, never>
