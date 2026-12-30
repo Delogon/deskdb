@@ -48,7 +48,7 @@ A role allows an action or it does not; nothing else is consulted.
 | `snapshots.manage` | Take, list, restore, fork and delete the snapshots of a base ([`SNAPSHOTS.md`](SNAPSHOTS.md)) | ✓ | ✓ |   |   |   |
 | `pgconn.own`       | Make, list, describe and revoke one's own read connections to a base, and set a new password for them ([`POSTGRES.md`](POSTGRES.md#read-connections)). Making one and a new password also need a recent sign-in, so no API token can do either | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `pgconn.manage`    | See, describe and revoke everyone's read connections to a base; include personal data in one's own | ✓ |   |   |   |   |
-| `page.read`        | List and open the pages of a base ([PAGES.md](PAGES.md)); a draft is its creator's alone | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `page.read`        | List and open the pages of a base ([PAGES.md](PAGES.md)); chosen roles and drafts narrow this | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `page.write`       | Create, change, reorder and trash pages; read and restore their versions             | ✓ | ✓ | ✓ |   |   |
 | `page.access`      | Change who sees a page                                                               | ✓ | ✓ | ✓ |   |   |
 
@@ -195,8 +195,12 @@ Their results and their errors are hidden with them.
 - What is wrong with a page is told only to people who may change it. They
   see everything in the base, as a rule that narrows a member also refuses
   them `page.write` and `page.access`.
-- A draft is visible to its creator only, also in the trash, the list of
-  changes and realtime. To anybody else, owners included, it is not found.
+- A page is for everybody who may read the base, for chosen roles (owners,
+  admins and its creator always too), or a draft
+  ([PAGES.md](PAGES.md#who-sees-a-page)). To anybody else it is not found,
+  also in the trash and the list of changes.
+- A draft is visible to its creator only. To anybody else, owners included,
+  it is not found, and its changes are announced to its creator alone.
 
 ### Read-only fields
 

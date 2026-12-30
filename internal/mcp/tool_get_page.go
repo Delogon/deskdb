@@ -73,7 +73,7 @@ func listPages(ctx context.Context, env *Env, baseRef string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	list, err := env.Pages.List(ctx, env.Actor, base.ID)
+	list, err := env.Pages.List(ctx, env.Actor, base.ID, false)
 	if err != nil {
 		return Result{}, err
 	}

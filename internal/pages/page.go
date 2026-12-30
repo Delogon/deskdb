@@ -21,6 +21,9 @@ type Page struct {
 	Icon     string    `json:"icon"`
 	Position int       `json:"position"`
 	Access   string    `json:"access" enum:"base,roles,draft"`
+	// Roles are those a page of access roles is shown to, besides owners,
+	// admins and its creator.
+	Roles []string `json:"roles,omitempty" enum:"editor,commenter,viewer" nullable:"false"`
 	// Version counts the saved versions of the page's name, icon and document.
 	Version int `json:"version"`
 	// Document leaves out what names a table, field or view that is hidden

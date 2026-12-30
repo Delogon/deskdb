@@ -44,6 +44,7 @@ import {
 import { fill, useI18n } from '../lib/i18n'
 import { usePermissionsIn } from '../lib/permissions'
 import { useBaseRealtime } from '../lib/realtime-context'
+import { PagesSection, usePageCommands } from './base/PagesSidebar'
 
 const actionButton =
   'inline-flex min-h-7 items-center gap-1 rounded-md border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1 text-xs font-medium transition-colors hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-40'
@@ -99,7 +100,8 @@ export function BaseOverviewPage({
   const openTable = (tableId: string) =>
     navigate({ to: '/bases/$baseId/tables/$tableId', params: { baseId, tableId } })
 
-  const extraCommands = useMemo<PaletteCommand[]>(
+  const pageCommands = usePageCommands(baseId)
+  const tableCommands = useMemo<PaletteCommand[]>(
     () => [
       ...tables.map((table) => ({
         id: `table:${table.id}`,
@@ -121,6 +123,7 @@ export function BaseOverviewPage({
     ],
     [tables, t, baseId, navigate],
   )
+  const extraCommands = [...tableCommands, ...pageCommands]
 
   const handleCreate = async (name: string, storage?: NewTableStorage) => {
     try {
@@ -400,6 +403,10 @@ export function BaseOverviewPage({
             </ul>
           </section>
         )}
+
+        {overview.data ? (
+          <PagesSection baseId={baseId} canWrite={permissions.can('page.write')} />
+        ) : null}
 
         {overview.data && tables.length > 0 ? (
           <TableHealthPanel baseId={baseId} canChange={permissions.can('schema.edit')} />

@@ -33,11 +33,11 @@ and an example.
 
 | Request | What it does | Action |
 | --- | --- | --- |
-| `GET /bases/{id}/pages` | The pages you see, in order, without documents | `page.read` |
+| `GET /bases/{id}/pages` | The pages you see, in order, without documents. With `?problems=true`, people who may change pages also get [what no longer fits](#checks) | `page.read` |
 | `GET /pages/{id}` | One page with its document | `page.read` |
 | `POST /pages/{id}/data` | The data of its blocks, see [below](#the-data-of-blocks) | `page.read` |
 | `POST /bases/{id}/pages` | Adds a page at the end | `page.write` |
-| `PATCH /pages/{id}` | Changes name, icon, document or access | `page.write`; access also `page.access` |
+| `PATCH /pages/{id}` | Changes name, icon, document or access | `page.write`; access and roles also `page.access` |
 | `PUT /bases/{id}/pages/order` | Sets the order: the ids of all pages you see | `page.write` |
 | `DELETE /pages/{id}` | Moves the page to the trash | `page.write` |
 | `GET /pages/{id}/versions`, `…/versions/{version}` | The history of a page | `page.write` |
@@ -323,11 +323,25 @@ header `DeskDB-Source: page`; it counts only for a session, so an API token stay
 
 ## Who sees a page
 
-`access` is `base` (everybody who may read the base) or `draft` (its creator only). `roles` is
-reserved and refused for now. Only its creator can make a page a draft.
+| `access` | Who sees it |
+| --- | --- |
+| `base` (default) | Everybody who may read the base |
+| `roles` | The roles in `roles` (`editor`, `commenter`, `viewer`), and always owners, admins and the page's creator |
+| `draft` | Its creator only |
 
-What a page names is narrowed for each reader, see
-[PERMISSIONS.md](PERMISSIONS.md#pages).
+- The role that counts is the person's role **in the base**. Who loses it loses the page.
+- To everybody else the page is not found: not in the list, the search, the trash, the list of
+  changes or realtime. A template that somebody exports has the pages of `roles` that they see,
+  with their roles; drafts are never in a template.
+- Changing who sees a page takes `page.access`, which an API token has with `manage`. Only the
+  creator can make a page a draft, and publishes their own draft the same way. Nobody can take
+  away their own sight of a page.
+- The roles of a page go with snapshots, forks and templates.
+- The access decides who opens a page, not what its blocks show: that is narrowed for each reader,
+  see [PERMISSIONS.md](PERMISSIONS.md#pages).
+
+In the web app the list of pages is in the header of a base ("Pages") and on its overview, where
+people who may change pages also see which pages no longer fit the base, and why.
 
 ## Versions and undo
 
@@ -346,7 +360,7 @@ problems.
 
 Snapshots and forks hold the pages and their versions; in a fork every id is the copy's own
 ([SNAPSHOTS.md](SNAPSHOTS.md)). Templates hold pages that are not drafts
-([TEMPLATES.md](TEMPLATES.md)).
+and that the person who exports sees ([TEMPLATES.md](TEMPLATES.md)).
 
 ## Adding a kind of block
 

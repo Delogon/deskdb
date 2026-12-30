@@ -8339,6 +8339,17 @@
             },
             "type": "array"
           },
+          "roles": {
+            "items": {
+              "enum": [
+                "editor",
+                "commenter",
+                "viewer"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
           "updatedAt": {
             "format": "date-time",
             "type": "string"
@@ -8450,7 +8461,7 @@
         "additionalProperties": false,
         "properties": {
           "access": {
-            "description": "Who sees the page: base (the default) for everybody who may read the base, or draft for you alone. roles is not available yet.",
+            "description": "Who sees the page: base (the default) for everybody who may read the base, roles for the roles named in roles, or draft for you alone.",
             "enum": [
               "base",
               "roles",
@@ -8471,6 +8482,19 @@
             "description": "Name of the page.",
             "maxLength": 120,
             "type": "string"
+          },
+          "roles": {
+            "description": "With access roles: who sees the page, besides owners, admins and you.",
+            "items": {
+              "enum": [
+                "editor",
+                "commenter",
+                "viewer"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
           }
         },
         "required": [
@@ -8755,6 +8779,12 @@
             "format": "int64",
             "type": "integer"
           },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/PageProblem"
+            },
+            "type": "array"
+          },
           "version": {
             "format": "int64",
             "type": "integer"
@@ -8776,7 +8806,7 @@
         "additionalProperties": false,
         "properties": {
           "access": {
-            "description": "Who sees the page: base or draft. Only its creator can make a page a draft. roles is not available yet.",
+            "description": "Who sees the page: base, roles or draft. Only its creator can make a page a draft.",
             "enum": [
               "base",
               "roles",
@@ -8812,6 +8842,19 @@
               "array",
               "null"
             ]
+          },
+          "roles": {
+            "description": "With access roles: who sees the page, besides owners, admins and its creator.",
+            "items": {
+              "enum": [
+                "editor",
+                "commenter",
+                "viewer"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
           }
         },
         "type": "object"
@@ -12959,6 +13002,18 @@
           "name": {
             "maxLength": 120,
             "type": "string"
+          },
+          "roles": {
+            "items": {
+              "enum": [
+                "editor",
+                "commenter",
+                "viewer"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
           }
         },
         "required": [
@@ -24617,6 +24672,16 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Also say what no longer fits the base, for people who may change pages.",
+            "explode": false,
+            "in": "query",
+            "name": "problems",
+            "schema": {
+              "description": "Also say what no longer fits the base, for people who may change pages.",
+              "type": "boolean"
             }
           }
         ],

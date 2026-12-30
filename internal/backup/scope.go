@@ -60,6 +60,7 @@ var baseFilters = map[string]string{
 	"page_versions": "page_id IN (SELECT id FROM deskdb.pages WHERE base_id = '%B%')",
 
 	// M8-P11
+	"page_access": "page_id IN (SELECT id FROM deskdb.pages WHERE base_id = '%B%')",
 }
 
 // baseNeverLoad are the deskdb tables of baseFilters whose rows a base restore

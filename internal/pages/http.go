@@ -79,10 +79,6 @@ func (e *ProblemsError) MarshalJSON() ([]byte, error) {
 	}{http.StatusText(http.StatusUnprocessableEntity), http.StatusUnprocessableEntity, e.Error(), e.Problems})
 }
 
-type baseInput struct {
-	BaseID uuid.UUID `path:"baseId"`
-}
-
 type pageInput struct {
 	PageID uuid.UUID `path:"pageId"`
 }
@@ -99,8 +95,13 @@ type pageOutput struct {
 	Body   Page
 }
 
-func (s *Service) listHTTP(ctx context.Context, in *baseInput, actor auth.Actor) (*pageListOutput, error) {
-	list, err := s.List(ctx, actor, in.BaseID)
+type listInput struct {
+	BaseID   uuid.UUID `path:"baseId"`
+	Problems bool      `query:"problems" doc:"Also say what no longer fits the base, for people who may change pages."`
+}
+
+func (s *Service) listHTTP(ctx context.Context, in *listInput, actor auth.Actor) (*pageListOutput, error) {
+	list, err := s.List(ctx, actor, in.BaseID, in.Problems)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
