@@ -262,7 +262,7 @@ export default function ViewBlock({
   }
 
   return (
-    <BlockFrame title={name} dropped={data.dropped} fill>
+    <BlockFrame title={name} dropped={data.dropped} filterIncomplete={data.filterIncomplete} fill>
       {table.error ? (
         <Empty>{describeError(table.error)}</Empty>
       ) : !table.table ? (

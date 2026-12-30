@@ -38,6 +38,7 @@ export default function GalleryBlock({
     <BlockFrame
       title={props.title}
       dropped={data.dropped}
+      filterIncomplete={data.filterIncomplete}
       fill
       actions={
         typeof selected === 'string' && rows.some((row) => row.id === selected) ? (

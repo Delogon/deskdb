@@ -171,8 +171,8 @@ token, but callers must not rely on that.
 
 | Action | Object | Details |
 |---|---|---|
-| `trash.restore` | the restored kind | `label`, except for a record. |
-| `trash.purge` | the purged kind | `label`, except for a record. |
+| `trash.restore` | the restored kind | `label`, except for a record and for what only one person sees, such as a draft page. |
+| `trash.purge` | the purged kind | `label`, with the same exceptions. |
 
 ### Webhooks
 
@@ -528,7 +528,7 @@ Pages of a base ([PAGES.md](PAGES.md)). No entry holds the text of a block.
 
 | Action | Object | Details |
 |---|---|---|
-| `page.create` | page | `name`, `baseId`, `access`, `blocks` (how many). |
+| `page.create` | page | The name of a draft is left out of this event and the ones below: only its creator sees a draft. `name`, `baseId`, `access`, `blocks` (how many). |
 | `page.update` | page | `name`, `baseId`, `changed` (`name`, `icon`, `document`), `version`; also for an undo. For a new order of a base's pages the object is the base, with `changed` (`order`) and `pages` (how many). |
 | `page.delete` | page | `name`, `baseId`: moved to the trash. Restoring it from there is `trash.restore`, deleting it for good `trash.purge`. |
 | `page.restore` | page | `name`, `baseId`, `restored` (the version put back), `version` (the new one). |

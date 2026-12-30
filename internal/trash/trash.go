@@ -563,9 +563,10 @@ func scanEntry(row pgx.Row) (Snapshot, error) {
 }
 
 // auditDetails names the entry in its audit event. A record's label is one of
-// its values, which the audit log does not keep; its history has it.
+// its values, which the audit log does not keep; its history has it. The name of
+// something personal, such as a draft page, is its owner's alone.
 func (snap Snapshot) auditDetails() map[string]any {
-	if snap.Kind == "record" {
+	if snap.Kind == "record" || snap.OwnerID != nil {
 		return nil
 	}
 	return map[string]any{"label": snap.Label}

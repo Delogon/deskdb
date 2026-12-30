@@ -70,7 +70,8 @@ type AutomationChange struct {
 type AutomationEvent struct {
 	Record uuid.UUID
 	// Actor is who wrote; zero for an anonymous form submission.
-	Actor  uuid.UUID
+	Actor uuid.UUID
+	// At is when, in the time zone whose days the dates of the table count.
 	At     time.Time
 	Create bool
 	// Form is a record submitted through a form.
@@ -167,15 +168,15 @@ func automationByRecord(events []AutomationEvent) [][]*AutomationEvent {
 	return out
 }
 
-// automationSets are the ways the value of a change can be described. at and
-// person are those of the change: who counts as "me".
+// automationSets are the ways the value of a change can be described: a date
+// is today when it is the day of at in the time zone of at. at and person are those of the change: who counts as "me".
 func automationSets(kind AutomationFieldKind, value string, at time.Time, person uuid.UUID, me string) [][2]string {
 	if value == "" {
 		return nil
 	}
 	switch kind {
 	case AutomationDate:
-		if value == strconv.Quote(at.UTC().Format(time.DateOnly)) {
+		if value == strconv.Quote(at.Format(time.DateOnly)) {
 			return [][2]string{{SetToday, ""}}
 		}
 	case AutomationDateTime:

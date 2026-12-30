@@ -375,6 +375,8 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, p *
 	if _, err := s.authorizeWrite(ctx, tx, actor, p.WorkspaceID, p.BaseID); err != nil {
 		return Page{}, err
 	}
+	// Work on the document only for somebody who may write it.
+	p.Document = normalize(p.Document)
 	schema, err := s.schemaOf(ctx, tx, p.BaseID)
 	if err != nil {
 		return Page{}, err
@@ -419,7 +421,7 @@ func prepare(actor auth.Actor, baseID uuid.UUID, in CreateInput) (Stored, error)
 		return Stored{}, err
 	}
 	if in.Document != nil {
-		p.Document = normalize(*in.Document)
+		p.Document = *in.Document // createTx normalizes it
 	}
 	return p, nil
 }
@@ -660,9 +662,13 @@ func (s *Service) trashPage(ctx context.Context, tx pgx.Tx, actor auth.Actor, p 
 	return announce(ctx, tx, p, p.Access)
 }
 
-// auditPage records an event about a page.
+// auditPage records an event about a page. The admins who read the audit log do
+// not see a draft of somebody else, so its name is left out.
 func auditPage(ctx context.Context, tx pgx.Tx, actor auth.Actor, p Stored, action audit.Action, extra map[string]any) error {
-	details := map[string]any{"name": p.Name, "baseId": p.BaseID.String()}
+	details := map[string]any{"baseId": p.BaseID.String()}
+	if p.Access != AccessDraft {
+		details["name"] = p.Name
+	}
 	for k, v := range extra {
 		details[k] = v
 	}

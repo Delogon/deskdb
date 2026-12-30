@@ -166,7 +166,8 @@ export default function ButtonBlock({
   }, [])
 
   const why = reason(props, data, variables, target, text, t.loading)
-  const label = props.label ?? ''
+  // A viewer who may not see all that the button sets gets it without its label.
+  const label = props.label || text.pageBlockButton
   const shown = state && state.recordId === recordId ? state : undefined
   const working = shown && ['working', 'queued', 'running'].includes(shown.kind)
 

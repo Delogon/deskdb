@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/records"
@@ -45,10 +47,29 @@ func registerBuiltins(s *Service) {
 	s.RegisterAction(ActionRecordDelete, recordAction{kind: ActionRecordDelete})
 }
 
-// firing is the data every trigger starts a run with.
+// firing is the data every trigger starts a run with. enqueue adds firedOn,
+// the date in the time zone of the workspace.
 func firing(kind string) map[string]any {
-	now := time.Now().UTC()
-	return map[string]any{"type": kind, "firedAt": now.Format(time.RFC3339Nano), "firedOn": now.Format(time.DateOnly)}
+	return map[string]any{"type": kind, "firedAt": time.Now().UTC().Format(time.RFC3339Nano)}
+}
+
+// firedOn is today's date for each of the automations, in the time zone of
+// their workspace: the day the people who read the date live in.
+func firedOn(ctx context.Context, q db.Querier, automations []uuid.UUID) (map[uuid.UUID]string, error) {
+	rows, err := q.Query(ctx, `
+		SELECT a.id, to_char(clock_timestamp() AT TIME ZONE w.time_zone, 'YYYY-MM-DD')
+		FROM deskdb.automations a JOIN deskdb.workspaces w ON w.id = a.workspace_id
+		WHERE a.id = ANY($1)`, automations)
+	if err != nil {
+		return nil, fmt.Errorf("automations: read the date: %w", err)
+	}
+	out := make(map[uuid.UUID]string, len(automations))
+	var id uuid.UUID
+	var day string
+	if _, err := pgx.ForEachRow(rows, []any{&id, &day}, func() error { out[id] = day; return nil }); err != nil {
+		return nil, fmt.Errorf("automations: read the date: %w", err)
+	}
+	return out, nil
 }
 
 // ------------------------------------------------------------- records

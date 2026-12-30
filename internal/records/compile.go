@@ -407,6 +407,21 @@ func VisibleFilter(t tables.Table, f *api.Filter) *api.Filter {
 	}
 }
 
+// FilterVisible reports whether VisibleFilter keeps every condition of f.
+func FilterVisible(t tables.Table, f *api.Filter) bool {
+	if f == nil {
+		return true
+	}
+	if f.Operator == "and" || f.Operator == "or" {
+		return !slices.ContainsFunc(f.Args, func(arg api.Filter) bool { return !FilterVisible(t, &arg) })
+	}
+	if f.FieldID == nil {
+		return true
+	}
+	field, ok := t.Field(*f.FieldID)
+	return ok && !field.IsDerived()
+}
+
 // VisibleSorts returns the sorts on fields the table has and can still be
 // sorted by, like VisibleFilter.
 func VisibleSorts(t tables.Table, sorts []api.Sort) []api.Sort {

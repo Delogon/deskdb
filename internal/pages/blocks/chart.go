@@ -107,9 +107,9 @@ func checkChart(c *pages.Check, p ChartProps) {
 		case !date && !groupable(f.Type):
 			c.Add("groupBy", pages.CodeFieldType, "groupBy names %q: use a date, single select, checkbox or text field.", f.Name)
 		case !date && (p.Bucket != "" || p.Range != ""):
-			c.Add("bucket", pages.CodeInvalid, "bucket and range need a date field in groupBy. Remove them.")
+			c.Add("bucket", pages.CodeFieldType, "bucket and range need a date field in groupBy. Remove them.")
 		case dayOnly && (p.Bucket == "minute" || p.Bucket == "hour"):
-			c.Add("bucket", pages.CodeInvalid, "%q holds no time of day: use the bucket day or a coarser one.", f.Name)
+			c.Add("bucket", pages.CodeFieldType, "%q holds no time of day: use the bucket day or a coarser one.", f.Name)
 		}
 	}
 	if p.SplitBy != nil {

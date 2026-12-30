@@ -182,8 +182,9 @@ Their results and their errors are hidden with them.
   with the rights of the person who looks.
 - `POST /pages/{id}/data` works out those rights once for all blocks. A block
   about a hidden table answers `not_available`, exactly like one about a table
-  that is gone. Conditions, orders and columns on hidden fields are left out.
-  A number over a hidden field is not computed.
+  that is gone. Orders and columns on hidden fields are left out. Of a condition on a
+  hidden field, a list says that some filters do not apply, not which. A
+  number over a hidden field, or with a condition on one, is not computed.
 - Personal data comes as in views: in clear, reduced or not at all. A field
   that comes reduced cannot be filtered, sorted or summed; a pseudonym can be
   grouped by and counted.
@@ -191,7 +192,9 @@ Their results and their errors are hidden with them.
   record of a hidden table, counts as unset.
 - A page's document reaches a member without what names a hidden table, field
   or view: a block about a hidden table keeps its place and says nothing, and
-  a condition, an order or a column on a hidden field is left out.
+  a condition, an order or a column on a hidden field is left out. A button, a
+  number or a chart that names something hidden also loses its label or title,
+  as that could say what is hidden.
 - What is wrong with a page is told only to people who may change it. They
   see everything in the base, as a rule that narrows a member also refuses
   them `page.write` and `page.access`.

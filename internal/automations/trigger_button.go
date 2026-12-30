@@ -214,14 +214,18 @@ func (s *Service) Press(ctx context.Context, actor auth.Actor, pageID uuid.UUID,
 		if err := s.enqueue(ctx, tx, nil, uuid.Nil, []pending{run}); err != nil {
 			return err
 		}
+		details := map[string]any{
+			"baseId": p.BaseID.String(), "blockId": blockID, "action": props.Action.Type,
+			"automationId": a.ID.String(), "runId": run.id.String(),
+		}
+		if p.Access != pages.AccessDraft { // a draft is its creator's alone
+			details["name"] = p.Name
+		}
 		return audit.Record(ctx, tx, audit.Entry{
 			WorkspaceID: &p.WorkspaceID, ActorID: &actor.UserID, Action: audit.PageButtonPress,
 			ObjectType: "page", ObjectID: p.ID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-			Details: map[string]any{
-				"name": p.Name, "baseId": p.BaseID.String(), "blockId": blockID, "action": props.Action.Type,
-				"automationId": a.ID.String(), "runId": run.id.String(),
-			},
+			Details: details,
 		})
 	})
 	if err != nil {

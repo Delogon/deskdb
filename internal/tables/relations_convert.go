@@ -193,8 +193,64 @@ func (r *relationResolver) load(ctx context.Context, q db.Querier) error {
 	return nil
 }
 
+// currentUnder reports whether what load read in an earlier snapshot, whose
+// oldest running transaction was since, still holds. The caller has locked the
+// target, so writers wait: only the records written since then are read, not
+// the whole table. deleted also looks for records that are gone.
+func (r *relationResolver) currentUnder(ctx context.Context, tx pgx.Tx, since string, deleted bool) (bool, error) {
+	matched := make(map[uuid.UUID]bool, len(r.ids))
+	for _, id := range r.ids {
+		if id != uuid.Nil {
+			matched[id] = true
+		}
+	}
+	column := sqlbuilder.New().Ident(r.key.PhysicalName).Text()
+	table := qualified(r.target.SchemaName, r.target.PhysicalName)
+	rows, err := tx.Query(ctx, "SELECT id, "+column+"::text FROM "+table+" WHERE "+writtenSince, since)
+	if err != nil {
+		return false, fmt.Errorf("tables: read what changed: %w", err)
+	}
+	current := true
+	var id uuid.UUID
+	var value *string
+	if _, err := pgx.ForEachRow(rows, []any{&id, &value}, func() error {
+		key := ""
+		if value != nil {
+			key = r.keyOf(*value)
+		}
+		_, wanted := r.names[key]
+		known, found := r.ids[key]
+		switch {
+		case wanted && found && (known == id || known == uuid.Nil): // as it was, or no record's own name
+		case wanted, matched[id]:
+			current = false
+		}
+		return nil
+	}); err != nil {
+		return false, fmt.Errorf("tables: read what changed: %w", err)
+	}
+	if !current || !deleted || len(matched) == 0 {
+		return current, nil
+	}
+	ids := make([]string, 0, len(matched))
+	for id := range matched {
+		ids = append(ids, id.String())
+	}
+	var live int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+table+" WHERE id = ANY($1::uuid[])", ids).Scan(&live); err != nil {
+		return false, fmt.Errorf("tables: read what changed: %w", err)
+	}
+	return live == len(ids), nil
+}
+
+// writtenSince is the condition that a row version was written by the
+// transaction $1 or a later one. It may also hold for older ones, never the
+// other way round.
+const writtenSince = "age(xmin) <= age($1::text::xid)"
+
 // resolve returns the records a cell names and how many of its names have
-// none. A name two records share names neither.
+// none, or no room: a record holds MaxLinksPerRecord links. A name two records
+// share names neither.
 func (r *relationResolver) resolve(value string) (ids []string, missing int) {
 	for _, part := range r.parts(value) {
 		key := r.keyOf(part)
@@ -206,7 +262,11 @@ func (r *relationResolver) resolve(value string) (ids []string, missing int) {
 			missing++
 			continue
 		}
-		if text := id.String(); !slices.Contains(ids, text) && len(ids) < fieldtypes.MaxLinksPerRecord {
+		switch text := id.String(); {
+		case slices.Contains(ids, text):
+		case len(ids) == fieldtypes.MaxLinksPerRecord:
+			missing++
+		default:
 			ids = append(ids, text)
 		}
 	}
@@ -619,11 +679,94 @@ func (s *Service) previewRelation(ctx context.Context, actor auth.Actor, fieldID
 	return preview, err
 }
 
+// relationPrepared is what a confirmation reads before it locks anything.
+type relationPrepared struct {
+	plan relationPlan
+	head string // the fingerprint of the plan, without the values
+	// since is the oldest transaction that the snapshot did not see the end of.
+	since    string
+	resolver *relationResolver
+}
+
+func errRelationStale() error {
+	return kernel.Conflict("The field or its records changed. Preview the conversion again.")
+}
+
+// planHead is the fingerprint of a plan without the values.
+func (p relationPlan) planHead() (string, error) {
+	_, sum, err := p.digest()
+	return sum(), err
+}
+
+// needsResolver says whether the confirmation itself looks values up: for a
+// large table only the job does, unless missing records are to be created.
+func (p relationPlan) needsResolver() bool {
+	return p.to == fieldtypes.Link && (!p.large || p.spec.Unmatched == relationCreate)
+}
+
+// prepareRelation reads what takes long, all values of the field and of the
+// field they are looked up in, from a snapshot, while everybody can write.
+func (s *Service) prepareRelation(ctx context.Context, actor auth.Actor, fieldID uuid.UUID, to fieldtypes.ID, options json.RawMessage, token string) (relationPrepared, error) {
+	var out relationPrepared
+	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT pg_snapshot_xmin(pg_current_snapshot())::xid::text`).Scan(&out.since); err != nil {
+			return fmt.Errorf("tables: read snapshot: %w", err)
+		}
+		t, err := s.unlocked(ctx, tx, tableOfField(ctx, tx, fieldID))
+		if err != nil {
+			return err
+		}
+		if out.plan, err = s.relationPlanOf(ctx, tx, actor, t, fieldID, to, options); err != nil {
+			return err
+		}
+		if out.head, err = out.plan.planHead(); err != nil {
+			return err
+		}
+		if out.plan.blocked != "" {
+			return kernel.Conflict(out.plan.blocked)
+		}
+		if out.plan.needsResolver() {
+			out.resolver, err = s.relationResolverOf(ctx, tx, &out.plan)
+			return err
+		}
+		if to == fieldtypes.Lookup {
+			preview, err := s.relationEvaluate(ctx, tx, &out.plan, nil, false)
+			if err != nil {
+				return err
+			}
+			if preview.Token != token {
+				return errRelationStale()
+			}
+		}
+		return nil
+	})
+	if db.IsUndefined(err) {
+		err = errRelationStale()
+	}
+	return out, err
+}
+
+// writtenIn reports whether a record of the table was written since.
+func writtenIn(ctx context.Context, tx pgx.Tx, t Table, since string) (bool, error) {
+	var written bool
+	err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM "+qualified(t.SchemaName, t.PhysicalName)+" WHERE "+writtenSince+")", since).Scan(&written)
+	if err != nil {
+		return false, fmt.Errorf("tables: read what changed: %w", err)
+	}
+	return written, nil
+}
+
 // confirmRelation applies a previewed conversion, or starts it in the
-// background for a large table.
+// background for a large table. Under the locks it reads only what changed
+// since prepareRelation, and the values of a table small enough to convert at
+// once.
 func (s *Service) confirmRelation(ctx context.Context, actor auth.Actor, fieldID uuid.UUID, to fieldtypes.ID, options json.RawMessage, token string) (api.Field, error) {
 	var updated api.Field
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	before, err := s.prepareRelation(ctx, actor, fieldID, to, options, token)
+	if err != nil {
+		return updated, err
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		t, err := s.locked(ctx, tx, tableOfField(ctx, tx, fieldID))
 		if err != nil {
 			return err
@@ -635,25 +778,33 @@ func (s *Service) confirmRelation(ctx context.Context, actor auth.Actor, fieldID
 		if p.blocked != "" {
 			return kernel.Conflict(p.blocked)
 		}
-		stale := kernel.Conflict("The field or its records changed. Preview the conversion again.")
-		var r *relationResolver
-		if to == fieldtypes.Link {
+		head, err := p.planHead()
+		if err != nil {
+			return err
+		}
+		if head != before.head || p.field.PhysicalName != before.plan.field.PhysicalName ||
+			p.key.PhysicalName != before.plan.key.PhysicalName || p.key.Type != before.plan.key.Type {
+			return errRelationStale()
+		}
+		r := before.resolver
+		if r != nil {
 			// Writers of the target wait, so what the preview counted is what
 			// is linked.
 			if _, err := s.locked(ctx, tx, p.target.ID); err != nil {
 				return err
 			}
-			if r, err = s.relationResolverOf(ctx, tx, &p); err != nil {
-				return err
-			}
-		}
-		if p.large {
-			_, sum, err := p.digest()
+			// The job looks for records again, so there a deleted one is no matter.
+			current, err := r.currentUnder(ctx, tx, before.since, !p.large)
 			if err != nil {
 				return err
 			}
-			if sum() != token {
-				return stale
+			if !current {
+				return errRelationStale()
+			}
+		}
+		if p.large {
+			if head != token {
+				return errRelationStale()
 			}
 			if err := s.relationCreateMissing(ctx, tx, actor, &p, r); err != nil {
 				return err
@@ -662,12 +813,22 @@ func (s *Service) confirmRelation(ctx context.Context, actor auth.Actor, fieldID
 			updated, err = s.expandConversion(ctx, tx, actor, t, p.field, plan, nil)
 			return err
 		}
-		preview, err := s.relationEvaluate(ctx, tx, &p, r, false)
-		if err != nil {
-			return err
+		// prepareRelation compared the values that a lookup replaces; they are
+		// read again only when a record was written since.
+		again := to == fieldtypes.Link
+		if !again {
+			if again, err = writtenIn(ctx, tx, t, before.since); err != nil {
+				return err
+			}
 		}
-		if preview.Token != token {
-			return stale
+		if again {
+			preview, err := s.relationEvaluate(ctx, tx, &p, r, false)
+			if err != nil {
+				return err
+			}
+			if preview.Token != token {
+				return errRelationStale()
+			}
 		}
 		options := p.options
 		if to == fieldtypes.Link {
@@ -707,7 +868,7 @@ func (s *Service) confirmRelation(ctx context.Context, actor auth.Actor, fieldID
 // relationCreateMissing creates a record in the target for every value that
 // has none, when the person asked for it.
 func (s *Service) relationCreateMissing(ctx context.Context, tx pgx.Tx, actor auth.Actor, p *relationPlan, r *relationResolver) error {
-	if p.spec.Unmatched != relationCreate || len(r.unmatched) == 0 {
+	if p.spec.Unmatched != relationCreate || r == nil || len(r.unmatched) == 0 {
 		return nil
 	}
 	if reason := s.relationCreateBlocked(ctx, tx, actor, p, len(r.unmatched)); reason != "" {

@@ -185,8 +185,10 @@ counts bases, tables, fields, views and schemas before and after).
    Then the pages (`pages.ImportTx`): every reference gets its new id, and records named by
    a filter or a variable too when they are imported. What the template does not have, such
    as an automation or a page that was a draft, gets an identifier nothing has, so the page
-   shows a problem there and never names something else. A document that is wrong in any
-   other way is refused.
+   shows a problem there and never names something else. The same holds for a
+   page that no longer fitted its tables when it was exported, such as a chart over a field
+   that became a text. A document that is wrong in itself, such as one with an unknown
+   block, is refused.
 5. **Records** (`records.CreateBatchesTx`): the first pass validates required values
    including links and inserts every table's rows. The second pass checks link target
    membership and writes the edges. A link can name a row in a later table, and two
@@ -222,6 +224,8 @@ part of this version (§9).
 
 - A document is capped at 200 tables, 300 fields per table and 50 000 records; a larger
   one is refused, not truncated.
+- An uploaded document is at most 25 MiB, as an imported file is; a larger one is refused
+  with `413`.
 - The import is one transaction. A very large document holds its locks for as long as it
   runs; the caps keep that bounded.
 - The export reads records page by page in one repeatable-read snapshot, so a base being

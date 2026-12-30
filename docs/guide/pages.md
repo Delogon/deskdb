@@ -66,6 +66,9 @@ blocks use it.
   choose the variable as its value.
 - To choose a record with a click in a list, set "A click sets" to the variable.
 
+A list whose filter uses a field that is hidden from you says "Some filters do not apply to you." and
+can show more records. A number or a chart with such a filter is not shown to you.
+
 The page settings list the variables with the blocks that use them. A variable can start with a
 value.
 

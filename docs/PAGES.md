@@ -157,7 +157,8 @@ A `form` block adds a record to a table.
 - A `default` is a fixed value or `{"var": name}`. The variable has to fit the field: a record
   variable fills a link or a reference to its table, a person a collaborator, and a select
   variable only its own field. A link takes only a variable. So a form beside a record filter
-  creates records linked to the chosen one.
+  creates records linked to the chosen one. In copies, a fixed value is treated like
+  [one of a button](#buttons).
 - Every field that the table requires without a default has to be in the form. Computed fields
   and file fields cannot be.
 - The form is sent through the [records API](API.md) with your rights. A field that you may not
@@ -173,7 +174,15 @@ every id exists, that filters and orders work on their table, that every variabl
 fits the field it is compared with, and that a variable's `default` is a value of its type. If anything is wrong, nothing is saved. The answer is 422 with **all** problems in
 `problems`, each with a `code`, the `blockId`, the `path` and a sentence that says what to do.
 
-A value that a block writes and that is not one of its field has the code `bad_value`.
+A value that a block writes, or that a form starts with, and that is not one of its field has the
+code `bad_value`.
+
+A page can stop fitting its base later, when a field is deleted or changes its type. The page is
+kept, and the block says what is wrong. A [template](TEMPLATES.md) with such a page can still be
+imported. Only a document that is wrong in itself is refused, such as one with an unknown block or
+two blocks in one place.
+
+A document with more than 40 blocks is refused before anything else in it is looked at.
 
 `?dryRun=true` checks and saves nothing. The answer is 200 with the page as it would be stored,
 and its `problems`.
@@ -209,9 +218,16 @@ for each block, and `ok` says whether it has data:
 | `invalid` | The block no longer fits its table. People who may edit the page also get a `message`. |
 | `error` | Something went wrong; the server's log says what. |
 
-The data is read with **your** rights, see [PERMISSIONS.md](PERMISSIONS.md#pages). A condition, an
-order or a column on a field that you do not see is left out, as in a view. When a field is gone,
-people who may edit the page find what was left out in `dropped`.
+The data is read with **your** rights, see [PERMISSIONS.md](PERMISSIONS.md#pages). An order
+or a column on a field that you do not see is left out, as in a view. So is a condition, but never
+in silence, because the block then shows more than its filter says:
+
+- `list`, `board`, `gallery` and `view` answer `"filterIncomplete": true`, and the page shows "Some
+  filters do not apply to you." The answer does not say which condition, or whether its field is
+  hidden or gone.
+- `metric` and `chart` answer `not_available`: a number over other records would be wrong.
+
+When a field is gone, people who may edit the page find what was left out in `dropped`.
 
 A block takes at most 6 seconds and a page 12. Four blocks are read at the same time, two on the
 `pi` profile.
@@ -309,8 +325,9 @@ field). `percent` writes 12 as 12 %. Numbers from 10,000 on are abbreviated; the
 the title. `compare` puts a second number beside it:
 
 - `{"period": "month", "dateFieldId": "…"}` (`day`, `week`, `month`, `quarter`, `year`): the
-  number is that of the current calendar period, and it is compared with the whole period
-  before. Periods are those of the workspace's time zone, and weeks start on Monday.
+  number is that of the current calendar period up to now, and it is compared with the whole
+  period before. Records dated later than now do not count; with a date without a time, all of
+  today counts. Periods are those of the workspace's time zone, and weeks start on Monday.
 - `{"filter": {…}, "label": "Open"}`: the same aggregate over the records of another filter.
 
 A number over a field that you get in a reduced form is `not_available`, and groups that are

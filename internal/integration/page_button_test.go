@@ -122,7 +122,7 @@ func TestAButtonSaysWhetherItCanBePressed(t *testing.T) {
 
 // A copy keeps option ids, gives records their new ids, and says what has to
 // be chosen again. It never writes somebody or something else instead.
-func TestCopiesOfAButtonsValues(t *testing.T) {
+func TestCopiesOfFixedValues(t *testing.T) {
 	f := newAutomationFixture(t)
 	owner := addField(f.ada, f.tasks.ID, "Owner", "collaborator", nil)
 	stage := addField(f.ada, f.tasks.ID, "State", "singleSelect", map[string]any{"options": []any{map[string]any{"name": "Done"}}})
@@ -149,6 +149,11 @@ func TestCopiesOfAButtonsValues(t *testing.T) {
 					Type: "set_variable", Variable: "who", Value: me.String()}}),
 				button("b5", 4, blocks.ButtonProps{Label: "Entry", Action: blocks.ButtonAction{
 					Type: "set_variable", Variable: "entry", Value: entry.ID.String()}}),
+				// A form's defaults are fixed values too.
+				pageBlock("b6", "form", 5, blocks.FormProps{TableID: f.tasks.ID, Fields: []blocks.FormBlockField{
+					{FieldID: stage.ID, Default: done}, {FieldID: owner.ID, Default: me.String()}}}),
+				pageBlock("b7", "form", 6, blocks.FormProps{TableID: f.tasks.ID, Fields: []blocks.FormBlockField{
+					{FieldID: stage.ID, Default: done}, {FieldID: owner.ID, Default: pageVar("me")}}}),
 			}}}, &page)
 
 	doc, raw, _ := exportTemplate(f.ada, f.base.ID, true)
@@ -165,9 +170,9 @@ func TestCopiesOfAButtonsValues(t *testing.T) {
 			}
 			bad = append(bad, p.BlockID)
 		}
-		want := "b3 b4"
+		want := "b3 b4 b6"
 		if !records {
-			want = "b2 b3 b4 b5"
+			want = "b2 b3 b4 b5 b6"
 		}
 		if strings.Join(bad, " ") != want {
 			t.Errorf("with records %v: problems in %v, want %s", records, bad, want)

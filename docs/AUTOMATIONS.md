@@ -93,8 +93,10 @@ dates first; no record due means no run. The run's trigger has the record, as
 a record trigger does, and `trigger.creator.id`, who created it.
 
 A record trigger's data also has `trigger.actor.id`, who made the write (absent
-for an anonymous form submission), and every trigger has `trigger.firedOn`, the
-date it fired (UTC), for date fields.
+for an anonymous form submission). Every trigger has `trigger.firedAt`, the
+time it fired (UTC), for date-and-time fields, and `trigger.firedOn`, the date
+it fired in the workspace's time zone, for date fields. A schedule with a time
+zone of its own also gives the workspace's date.
 
 ### The button trigger
 
@@ -336,13 +338,16 @@ is involved. It reads the last 90 days, at most 200,000 history entries per
 base (50,000 on the `pi` profile), newest first, and only what people did in
 the app, on a page or through a form: writes by automations, imports, API
 tokens and agents are not habits. Personal data fields and tables are never
-looked at.
+looked at. Today and the end of a day are those of the workspace's time zone.
+The job begins with the bases it has not looked at for the longest time, so
+that a run stopped by its limit of 30 minutes goes on with the others the next
+day.
 
 | Pattern | When | Suggests |
 |---|---|---|
 | Follow-up edit | A single select or checkbox A becomes v, and the same person sets B (to today, now, a fixed option, checkbox or member, or themselves) within 10 minutes, at least 10 times and in at least 80 % of the changes. | When A becomes v, set B. |
 | Default on create | A field of at least 80 % of at least 20 new records gets the creator, today, now or a fixed option, checkbox or member within 10 minutes. | The field's default value for a fixed value; else an automation on record created. |
-| Overdue reminder | A table has a due date and a single select with a final option (such as Done or Erledigt), and at least 10 records, 30 % of those whose date passed, were not finished by that day. | A daily [due records](#due-records) schedule that notifies the collaborator field, or the creator. |
+| Overdue reminder | A table has a due date and a single select with a final option (such as Done or Erledigt), and at least 10 records, 30 % of those whose date passed, were not finished by that day. | A daily [due records](#due-records) schedule, at 8:00 in the workspace's time zone, that notifies the collaborator field, or the creator. |
 | Form follow-up | A table with one shared form: at least 70 % of at least 10 submissions were edited within an hour by the same one to three people. | A notification to them on submission. |
 
 A suggestion shows on the [Suggestions](guide/suggestions.md) tab of the base,

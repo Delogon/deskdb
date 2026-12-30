@@ -31,6 +31,7 @@ import (
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/tablehealth"
 	"github.com/Delogon/deskdb/internal/tables"
+	"github.com/Delogon/deskdb/internal/workspaces"
 )
 
 const (
@@ -93,10 +94,24 @@ func NewAutomations(d AutomationsDeps) (*Automations, error) {
 	return s, nil
 }
 
+// lookedAt begins the names of the marks that say when the job last looked at
+// a base; the id of the base follows. They stand in deskdb.instance_flags,
+// because a base without a suggestion leaves nothing else behind.
+const lookedAt = "automation_suggestions."
+
 // Run looks at every base and returns the history entries it read per base.
+// It begins with the bases it has not looked at for the longest time, so that
+// a run that is cut off by its time limit goes on with the rest the next day.
 // A base that fails is logged and left as it was.
 func (s *Automations) Run(ctx context.Context) (map[uuid.UUID]int, error) {
-	rows, err := s.d.Pool.Query(ctx, `SELECT id FROM deskdb.bases WHERE deleted_at IS NULL ORDER BY id`)
+	if _, err := s.d.Pool.Exec(ctx, `
+		DELETE FROM deskdb.instance_flags f WHERE starts_with(f.name, $1)
+		AND NOT EXISTS (SELECT 1 FROM deskdb.bases b WHERE f.name = $1 || b.id::text)`, lookedAt); err != nil {
+		return nil, fmt.Errorf("automation suggestions: forget bases: %w", err)
+	}
+	rows, err := s.d.Pool.Query(ctx, `
+		SELECT b.id FROM deskdb.bases b LEFT JOIN deskdb.instance_flags f ON f.name = $1 || b.id::text
+		WHERE b.deleted_at IS NULL ORDER BY f.set_at NULLS FIRST, b.id`, lookedAt)
 	if err != nil {
 		return nil, fmt.Errorf("automation suggestions: list bases: %w", err)
 	}
@@ -106,6 +121,12 @@ func (s *Automations) Run(ctx context.Context) (map[uuid.UUID]int, error) {
 	}
 	read := map[uuid.UUID]int{}
 	for _, id := range ids {
+		// Marked before the work: a base that takes all the time there is must
+		// not be the first again tomorrow.
+		if _, err := s.d.Pool.Exec(ctx, `INSERT INTO deskdb.instance_flags (name, set_at) VALUES ($1, clock_timestamp())
+			ON CONFLICT (name) DO UPDATE SET set_at = EXCLUDED.set_at`, lookedAt+id.String()); err != nil {
+			return read, fmt.Errorf("automation suggestions: mark a base: %w", err)
+		}
 		n, err := s.RunBase(ctx, id)
 		if ctx.Err() != nil {
 			return read, ctx.Err()
@@ -204,7 +225,12 @@ func (s *Automations) RunBase(ctx context.Context, baseID uuid.UUID) (int, error
 	if err != nil || len(ids) == 0 {
 		return 0, err
 	}
-	now := time.Now().UTC()
+	loc, err := s.location(ctx, baseID)
+	if err != nil {
+		return 0, err
+	}
+	// Dates are those of the workspace's time zone, as in the automations.
+	now := time.Now().In(loc)
 	since := now.AddDate(0, 0, -automationsDays)
 	// The bound of the base: entries older than the max-th newest are left.
 	var fromAt time.Time
@@ -232,7 +258,7 @@ func (s *Automations) RunBase(ctx context.Context, baseID uuid.UUID) (int, error
 			continue
 		}
 		fields, kinds := automationFields(t)
-		events, n, err := s.events(ctx, t.ID, fields, fromAt, fromID)
+		events, n, err := s.events(ctx, t.ID, fields, fromAt, fromID, loc)
 		if err != nil {
 			return read, err
 		}
@@ -294,10 +320,26 @@ func (s *Automations) RunBase(ctx context.Context, baseID uuid.UUID) (int, error
 	return read, nil
 }
 
+// location is the time zone of the base's workspace. A zone that the server
+// does not know, which only PostgreSQL may, counts as UTC.
+func (s *Automations) location(ctx context.Context, baseID uuid.UUID) (*time.Location, error) {
+	var zone string
+	if err := s.d.Pool.QueryRow(ctx, `SELECT w.time_zone FROM deskdb.bases b JOIN deskdb.workspaces w ON w.id = b.workspace_id
+		WHERE b.id = $1`, baseID).Scan(&zone); err != nil {
+		return nil, fmt.Errorf("read time zone: %w", err)
+	}
+	loc, err := workspaces.Location(zone)
+	if err != nil {
+		s.d.Log.Warn("automation suggestions: unknown time zone, using UTC", "zone", zone)
+		return time.UTC, nil
+	}
+	return loc, nil
+}
+
 // events reads the history of one table from the base's bound on, oldest
 // first, and keeps what people did: writes by automations, imports, tokens
 // and agents are not their habits. n counts every entry read.
-func (s *Automations) events(ctx context.Context, tableID uuid.UUID, fields []tables.Field, fromAt time.Time, fromID int64) ([]detect.AutomationEvent, int, error) {
+func (s *Automations) events(ctx context.Context, tableID uuid.UUID, fields []tables.Field, fromAt time.Time, fromID int64, loc *time.Location) ([]detect.AutomationEvent, int, error) {
 	index := make(map[uuid.UUID]int, len(fields))
 	for i, f := range fields {
 		index[f.ID] = i
@@ -325,6 +367,7 @@ func (s *Automations) events(ctx context.Context, tableID uuid.UUID, fields []ta
 			return nil, 0, fmt.Errorf("read history: %w", err)
 		}
 		n++
+		e.At = e.At.In(loc)
 		if (source != "web" && source != "page" && source != "form") || (action != "create" && action != "update") {
 			continue
 		}
@@ -372,7 +415,7 @@ func automationDone(f tables.Field) (done []string, ok bool) {
 }
 
 // overdue looks whether records of the table often pass their date without
-// being finished.
+// being finished. Days are those of now's time zone.
 func (s *Automations) overdue(ctx context.Context, t tables.Table, fields []tables.Field, events []detect.AutomationEvent, now time.Time) (*automationFound, error) {
 	var date, status, assignee *tables.Field
 	var done []string
@@ -419,11 +462,23 @@ func (s *Automations) overdue(ctx context.Context, t tables.Table, fields []tabl
 			}
 		}
 	}
-	today := now.Truncate(24 * time.Hour)
+	loc := now.Location()
+	midnight := func(at time.Time, days int) time.Time {
+		y, m, d := at.Date()
+		return time.Date(y, m, d+days, 0, 0, 0, 0, loc)
+	}
+	// A date is compared as a date, and a date and time with midnight.
+	bound := func(days int) any {
+		at := midnight(now, days)
+		if date.Type == fieldtypes.DateTime {
+			return at
+		}
+		return at.Format(time.DateOnly)
+	}
 	b := sqlbuilder.New()
-	b.SQL("SELECT ").Ident(tables.ColID).SQL(", ").Ident(date.PhysicalName).SQL("::timestamptz, ").Ident(status.PhysicalName).SQL("::text FROM ").
-		QualIdent(t.SchemaName, t.PhysicalName).SQL(" WHERE ").Ident(date.PhysicalName).SQL(" >= ").Param(today.AddDate(0, 0, -automationsDays)).
-		SQL(" AND ").Ident(date.PhysicalName).SQL(" < ").Param(today).
+	b.SQL("SELECT ").Ident(tables.ColID).SQL(", ").Ident(date.PhysicalName).SQL(", ").Ident(status.PhysicalName).SQL("::text FROM ").
+		QualIdent(t.SchemaName, t.PhysicalName).SQL(" WHERE ").Ident(date.PhysicalName).SQL(" >= ").Param(bound(-automationsDays)).
+		SQL(" AND ").Ident(date.PhysicalName).SQL(" < ").Param(bound(0)).
 		SQL(" ORDER BY ").Ident(date.PhysicalName).SQL(" DESC LIMIT ").Param(automationsDueRows)
 	sql, args := b.Build()
 	rows, err := s.d.Pool.Query(ctx, sql, args...)
@@ -440,11 +495,16 @@ func (s *Automations) overdue(ctx context.Context, t tables.Table, fields []tabl
 		if err := rows.Scan(&id, &due, &st); err != nil {
 			return nil, fmt.Errorf("read due records: %w", err)
 		}
+		if date.Type == fieldtypes.DateTime {
+			due = due.In(loc)
+		} else {
+			due = midnight(due, 0) // a date is read as midnight UTC
+		}
 		passed++
 		if st != nil && slices.Contains(done, *st) {
 			at, ok := finished[id]
 			// Finished without history, or by the end of the day it was due.
-			if !ok || at.Before(due.UTC().Truncate(24*time.Hour).Add(24*time.Hour)) {
+			if !ok || at.Before(midnight(due, 1)) {
 				continue
 			}
 		}

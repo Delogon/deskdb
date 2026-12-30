@@ -196,7 +196,7 @@ func (s *Automations) Accept(ctx context.Context, actor auth.Actor, baseID, tabl
 		out.FieldID = c.f.Field
 		return out, nil
 	}
-	draft, err := automationDraft(c, in)
+	draft, err := automationDraft(c, in, s.scheduleZone(ctx, c.t.WorkspaceID))
 	if err != nil {
 		return out, err
 	}
@@ -234,8 +234,19 @@ func sameJSON(a, b []byte) bool {
 	return json.Compact(&x, a) == nil && json.Compact(&y, b) == nil && bytes.Equal(x.Bytes(), y.Bytes())
 }
 
-// automationDraft is the automation a suggestion proposes.
-func automationDraft(c suggestion, in AutomationAccept) (api.AutomationInput, error) {
+// scheduleZone is the time zone of the workspace for a schedule. One that only
+// PostgreSQL knows would be refused, so it gives the default zone.
+func (s *Automations) scheduleZone(ctx context.Context, workspaceID uuid.UUID) string {
+	zone := workspaces.Zone(ctx, s.d.Pool, workspaceID)
+	if _, err := workspaces.Location(zone); err != nil {
+		return workspaces.DefaultTimeZone
+	}
+	return zone
+}
+
+// automationDraft is the automation a suggestion proposes. zone is the time
+// zone of its schedule.
+func automationDraft(c suggestion, in AutomationAccept, zone string) (api.AutomationInput, error) {
 	f, t := c.f, c.t
 	out := api.AutomationInput{Name: in.Name}
 	ref := func(path string) api.AutomationValue { return api.AutomationValue{Ref: path} }
@@ -299,7 +310,7 @@ func automationDraft(c suggestion, in AutomationAccept) (api.AutomationInput, er
 	case detect.PatternReminder:
 		out.Trigger = api.AutomationTrigger{
 			Type: "schedule", TableID: &t.ID, DueFieldID: f.DateField,
-			Schedule: &api.AutomationSchedule{Cron: "0 8 * * *", TimeZone: workspaces.DefaultTimeZone},
+			Schedule: &api.AutomationSchedule{Cron: "0 8 * * *", TimeZone: zone},
 		}
 		var conds []api.Filter
 		for _, id := range f.Done {

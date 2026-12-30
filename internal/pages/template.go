@@ -159,7 +159,7 @@ func (s *Service) ImportTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, see
 		}
 		p.Document = normalize(remap(doc, schema, ids, pageIDs))
 		for _, problem := range Validate(p.Document, schema) {
-			if !driftCodes[problem.Code] {
+			if structural(problem) {
 				return kernel.Invalid(fmt.Sprintf("The page %q of the template cannot be used. %s", p.Name, problem.Message))
 			}
 		}

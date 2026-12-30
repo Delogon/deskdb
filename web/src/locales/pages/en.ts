@@ -31,6 +31,7 @@ export const en = {
   pageContains: 'contains',
   pageNoRecordChosen: 'No record is chosen yet.',
   pageOpenRecord: 'Open record',
+  pageFilterIncomplete: 'Some filters do not apply to you.',
   pageFieldsMissing:
     'Parts of this block are missing: a field it names was removed, or you may not see it.',
   pageImageLarge: 'Show {name} large',

@@ -36,7 +36,7 @@ type FormBlockField struct {
 	Label    string    `json:"label,omitempty" desc:"Replaces the field's name, at most 120 characters."`
 	Help     string    `json:"help,omitempty" desc:"Replaces the field's description, at most 1000 characters."`
 	Required bool      `json:"required,omitempty" desc:"The form asks for a value. The table's own rules apply as well."`
-	Default  any       `json:"default,omitempty" desc:"What the field starts with: a fixed value as the records API takes it, or {\"var\": name}, such as a record variable for a link to it. A link takes only a variable."`
+	Default  any       `json:"default,omitempty" of:"fieldId" desc:"What the field starts with: a fixed value as the records API takes it (a select field takes option ids), or {\"var\": name}, such as a record variable for a link to it. A link takes only a variable."`
 }
 
 func init() {
@@ -44,8 +44,16 @@ func init() {
 		Name: "form", Summary: "A form that adds a record to a table, with chosen fields and default values.",
 		Example: FormProps{TableID: exampleID(1), Fields: []FormBlockField{{FieldID: exampleID(3), Required: true}},
 			SubmitLabel: "Add", After: formAfterMessage},
-		Validate: validateForm,
+		Validate: validateForm, Values: formValues,
 	})
+}
+
+// formValues lists the fixed defaults of a form, for copies of the page.
+func formValues(p *FormProps, fn func(pages.FixedValue)) {
+	for i := range p.Fields {
+		f := &p.Fields[i]
+		fn(pages.FixedValue{TableID: p.TableID, FieldID: f.FieldID, Value: &f.Default})
+	}
 }
 
 func validateForm(c *pages.Check, p FormProps) {
@@ -125,12 +133,12 @@ func validateFormField(c *pages.Check, tableID uuid.UUID, path string, field For
 		typ, known := fieldtypes.Builtin(f.Type)
 		switch {
 		case isLink:
-			c.Add(path+".default", pages.CodeInvalid, "the default of the link %q must be a record variable, such as {\"var\": \"task\"}.", f.Name)
+			c.Add(path+".default", pages.CodeBadValue, "the default of the link %q must be a record variable, such as {\"var\": \"task\"}.", f.Name)
 		case err != nil || !known:
-			c.Add(path+".default", pages.CodeInvalid, "the default cannot be used for the field %q.", f.Name)
+			c.Add(path+".default", pages.CodeBadValue, "the default cannot be used for the field %q.", f.Name)
 		default:
 			if _, err := typ.ValidateValue(f.Options, raw); err != nil {
-				c.Add(path+".default", pages.CodeInvalid, "the default is not a value of the field %q.", f.Name)
+				c.Add(path+".default", pages.CodeBadValue, "the default is not a value of the field %q.", f.Name)
 			}
 		}
 		return
