@@ -47,6 +47,9 @@ type AutomationTrigger struct {
 	// ViewID is the form view that form.submitted watches.
 	ViewID   *uuid.UUID          `json:"viewId,omitempty"`
 	Schedule *AutomationSchedule `json:"schedule,omitempty"`
+	// DueFieldID makes a schedule fire once for each record of TableID whose
+	// date in this field has passed and that meets the conditions.
+	DueFieldID *uuid.UUID `json:"dueFieldId,omitempty"`
 	// RequireSignature makes webhook.received accept only requests signed
 	// with the automation's signing secret, the way deskdb's own webhooks
 	// sign theirs (docs/WEBHOOKS.md).

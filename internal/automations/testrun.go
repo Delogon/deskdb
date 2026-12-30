@@ -102,6 +102,10 @@ func (s *Service) sampleData(ctx context.Context, actor auth.Actor, a stored, in
 		}
 	}
 	switch a.Trigger.Type {
+	case TriggerRecordCreated, TriggerRecordUpdated, TriggerRecordDeleted:
+		data["actor"] = map[string]any{"id": actor.UserID.String()}
+	}
+	switch a.Trigger.Type {
 	case TriggerFormSubmitted:
 		if a.Trigger.ViewID != nil {
 			data["viewId"] = a.Trigger.ViewID.String()
@@ -113,6 +117,9 @@ func (s *Service) sampleData(ctx context.Context, actor auth.Actor, a stored, in
 		}
 	case TriggerSchedule:
 		data["scheduledAt"] = time.Now().UTC().Format(time.RFC3339)
+		if a.Trigger.DueFieldID != nil {
+			data["creator"] = map[string]any{"id": actor.UserID.String()}
+		}
 	case TriggerWebhookReceived:
 		var body []byte
 		if in.Body != nil {

@@ -154,6 +154,8 @@ var instanceOnly = map[string]bool{
 	"app_database_archives": true,
 
 	// M8-P19
+	// Derived from the record history: the daily job finds them again.
+	"automation_suggestions": true,
 }
 
 func baseSelect(table string, columns []string, base uuid.UUID) string {

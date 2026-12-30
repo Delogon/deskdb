@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { HeartPulse } from 'lucide-react'
-import { useId, useState } from 'react'
+import { lazy, Suspense, useId, useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'
 import { type FindingView, useBaseHealth, useHealthActions } from '../lib/api/tableHealth'
 import { fill, useI18n } from '../lib/i18n'
@@ -8,6 +8,8 @@ import { AutoIndexSwitch } from './AutoIndexSwitch'
 import { HistoryKeep } from './HistoryKeep'
 import { FindingItem, JobList } from './TableHealthParts'
 import { count, sizeOf } from './tableHealthText'
+
+const AutomationSuggestion = lazy(() => import('./automationsSuggestion'))
 
 const classLabel = {
   small: 'healthClassSmall',
@@ -89,7 +91,9 @@ export function TableHealthPanel({ baseId, canChange }: { baseId: string; canCha
                   table.growthPerDay !== 0 || table.bytesGrowthPerDay !== 0
                     ? [
                         table.growthPerDay !== 0
-                          ? fill(t.healthGrowthRows, { count: count(table.growthPerDay, locale) })
+                          ? fill(t.healthGrowthRows, {
+                              count: count(table.growthPerDay, locale),
+                            })
                           : '',
                         table.bytesGrowthPerDay !== 0
                           ? fill(t.healthGrowthBytes, {
@@ -116,7 +120,9 @@ export function TableHealthPanel({ baseId, canChange }: { baseId: string; canCha
                       <HistoryKeep baseId={baseId} tableId={table.tableId} canChange={canChange} />
                     </th>
                     <td className="px-3 py-2 text-right tabular-nums">
-                      {fill(t.healthRecordsApprox, { count: count(table.rows, locale) })}
+                      {fill(t.healthRecordsApprox, {
+                        count: count(table.rows, locale),
+                      })}
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">
                       {sizeOf(table.totalBytes, locale)}
@@ -146,25 +152,46 @@ export function TableHealthPanel({ baseId, canChange }: { baseId: string; canCha
                         <span className="text-[var(--db-text-muted)]">{t.healthNoFindings}</span>
                       ) : (
                         <ul className="space-y-1.5">
-                          {findings.map((f: FindingView) => (
-                            <FindingItem
-                              key={`${f.kind}/${(f.fields ?? []).map((x) => x.id).join(',')}`}
-                              finding={f}
-                              tableName={table.name}
-                              canAct={canChange}
-                              pending={pending}
-                              onApply={(finding) =>
-                                apply.mutate({
-                                  tableId: table.tableId,
-                                  kind: finding.kind,
-                                  fieldIds: (finding.fields ?? []).map((x) => x.id),
-                                })
-                              }
-                              onDismiss={(finding) =>
-                                dismiss.mutate({ tableId: table.tableId, kind: finding.kind })
-                              }
-                            />
-                          ))}
+                          {findings.map((f: FindingView) =>
+                            f.kind.startsWith('automation.candidate.') ? (
+                              <Suspense key={f.kind} fallback={null}>
+                                <AutomationSuggestion
+                                  finding={f}
+                                  baseId={baseId}
+                                  tableId={table.tableId}
+                                  canAct={canChange}
+                                  pending={pending}
+                                  onDismiss={() =>
+                                    dismiss.mutate({
+                                      tableId: table.tableId,
+                                      kind: f.kind,
+                                    })
+                                  }
+                                />
+                              </Suspense>
+                            ) : (
+                              <FindingItem
+                                key={`${f.kind}/${(f.fields ?? []).map((x) => x.id).join(',')}`}
+                                finding={f}
+                                tableName={table.name}
+                                canAct={canChange}
+                                pending={pending}
+                                onApply={(finding) =>
+                                  apply.mutate({
+                                    tableId: table.tableId,
+                                    kind: finding.kind,
+                                    fieldIds: (finding.fields ?? []).map((x) => x.id),
+                                  })
+                                }
+                                onDismiss={(finding) =>
+                                  dismiss.mutate({
+                                    tableId: table.tableId,
+                                    kind: finding.kind,
+                                  })
+                                }
+                              />
+                            ),
+                          )}
                         </ul>
                       )}
                       {(table.jobs ?? []).length > 0 ? (

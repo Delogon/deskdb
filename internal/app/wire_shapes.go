@@ -49,6 +49,7 @@ func (a *App) wireDataShapes(opts Options, module moduleLogger) error {
 		// M8-P18
 
 		// M8-P19
+		func() error { return a.wireAutomationSuggestions(opts, module("automations")) },
 
 		// M8-P20
 	} {

@@ -1,5 +1,5 @@
 import { Copy, KeyRound } from 'lucide-react'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import {
   type Automation,
   type AutomationTrigger,
@@ -11,6 +11,8 @@ import { fill, useI18n } from '../../lib/i18n'
 import { useCopy } from '../../lib/useCopy'
 import type { BuilderContext } from './AutomationBuilder'
 import { inputClass, quietButton, triggerLabel } from './shared'
+
+const DueNote = lazy(() => import('../automationsSuggestion').then((m) => ({ default: m.DueNote })))
 
 export function TriggerEditor({
   trigger,
@@ -155,6 +157,11 @@ export function TriggerEditor({
         </fieldset>
       ) : null}
 
+      {trigger.type === 'schedule' && trigger.dueFieldId ? (
+        <Suspense fallback={null}>
+          <DueNote />
+        </Suspense>
+      ) : null}
       {trigger.type === 'schedule' ? (
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="block text-sm">

@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/tables"
 )
@@ -58,6 +59,9 @@ type Finding struct {
 	// Evidence holds numbers, durations, counts and names of views. Never a
 	// cell value.
 	Evidence map[string]any
+	// Needs is a right on the base without which the finding is not shown;
+	// empty: whoever may read the table gets it.
+	Needs authz.Action
 	// Action is what a click would do; nil when there is nothing to click.
 	Action *Action
 }

@@ -88,6 +88,7 @@ func (a *App) routes(s *httpx.Server) {
 	// M8-P11
 
 	// M8-P19
+	a.AutomationSuggestions.Register(s)
 
 	// M8-P20
 }

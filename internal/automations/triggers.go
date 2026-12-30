@@ -47,7 +47,8 @@ func registerBuiltins(s *Service) {
 
 // firing is the data every trigger starts a run with.
 func firing(kind string) map[string]any {
-	return map[string]any{"type": kind, "firedAt": time.Now().UTC().Format(time.RFC3339Nano)}
+	now := time.Now().UTC()
+	return map[string]any{"type": kind, "firedAt": now.Format(time.RFC3339Nano), "firedOn": now.Format(time.DateOnly)}
 }
 
 // ------------------------------------------------------------- records
@@ -83,6 +84,9 @@ func (t recordTrigger) Record(def api.AutomationTrigger) (*uuid.UUID, bool) {
 func (t recordTrigger) Fires(def api.AutomationTrigger, w records.Writes, r records.Write) (map[string]any, bool) {
 	data := firing(t.kind)
 	data["tableId"] = w.TableID.String()
+	if w.ActorID != uuid.Nil {
+		data["actor"] = map[string]any{"id": w.ActorID.String()}
+	}
 	switch t.kind {
 	case TriggerRecordCreated:
 		if r.Action != records.WriteCreate && r.Action != records.WriteRestore {
@@ -121,6 +125,8 @@ func (t recordTrigger) Fires(def api.AutomationTrigger, w records.Writes, r reco
 func (t recordTrigger) CheckRef(ctx context.Context, env *Env, def api.AutomationTrigger, path []string) (bool, error) {
 	switch {
 	case len(path) == 1 && path[0] == "tableId":
+		return true, nil
+	case len(path) == 2 && path[0] == "actor" && path[1] == "id":
 		return true, nil
 	case t.kind == TriggerRecordUpdated && len(path) == 1 && path[0] == "changedFieldIds":
 		return true, nil
@@ -197,11 +203,14 @@ const (
 // many minutes.
 type scheduleTrigger struct{}
 
-func (scheduleTrigger) Validate(_ context.Context, _ *Env, def *api.AutomationTrigger) error {
+func (scheduleTrigger) Validate(ctx context.Context, env *Env, def *api.AutomationTrigger) error {
 	if def.Schedule == nil {
 		return kernel.Invalid("A schedule trigger needs a schedule.")
 	}
-	def.TableID, def.FieldIDs, def.ViewID = nil, nil, nil
+	def.FieldIDs, def.ViewID = nil, nil
+	if err := validateDue(ctx, env, def); err != nil {
+		return err
+	}
 	sc := def.Schedule
 	sc.Cron = strings.TrimSpace(sc.Cron)
 	sc.TimeZone = strings.TrimSpace(sc.TimeZone)
@@ -222,7 +231,13 @@ func (scheduleTrigger) Validate(_ context.Context, _ *Env, def *api.AutomationTr
 	return err
 }
 
-func (scheduleTrigger) Record(api.AutomationTrigger) (*uuid.UUID, bool) { return nil, false }
+// Record is the due record of a schedule that runs once for each.
+func (scheduleTrigger) Record(def api.AutomationTrigger) (*uuid.UUID, bool) {
+	if def.DueFieldID == nil {
+		return nil, false
+	}
+	return def.TableID, true
+}
 
 func (scheduleTrigger) Next(def api.AutomationTrigger, after time.Time) (time.Time, error) {
 	if def.Schedule == nil {
@@ -235,7 +250,10 @@ func (scheduleTrigger) Next(def api.AutomationTrigger, after time.Time) (time.Ti
 	return sched.Next(after), nil
 }
 
-func (scheduleTrigger) CheckRef(_ context.Context, _ *Env, _ api.AutomationTrigger, path []string) (bool, error) {
+func (scheduleTrigger) CheckRef(_ context.Context, _ *Env, def api.AutomationTrigger, path []string) (bool, error) {
+	if def.DueFieldID != nil && len(path) == 2 && path[0] == "creator" && path[1] == "id" {
+		return true, nil
+	}
 	return len(path) == 1 && path[0] == "scheduledAt", nil
 }
 
