@@ -11,6 +11,7 @@ import type { BlockComponentProps } from '../blocks/types'
 import { useCellRegistry } from '../useCellRegistry'
 import { BlockFrame, Empty, LoadMore } from './BlockFrame'
 import { emptyText } from './emptyText'
+import { useTitleRoom } from './narrow'
 import { RecordPeek, useBlockPicker, useBlockWrites } from './RecordPeek'
 import { pick, recordsResult, useBlockRecords, useBlockTable } from './records'
 
@@ -50,6 +51,14 @@ export default function ListBlock({
     const ordered = pick(shown, props.fieldIds)
     return editable ? ordered : ordered.map((column) => ({ ...column, readOnly: true }))
   }, [table.columns, data.fieldIds, props.fieldIds, editable])
+  const [sizer, titleWidth] = useTitleRoom()
+  const sized = useMemo(
+    () =>
+      titleWidth
+        ? columns.map((column) => (column.isPrimary ? { ...column, width: titleWidth } : column))
+        : columns,
+    [columns, titleWidth],
+  )
   const rows = useMemo(
     () =>
       typed.length
@@ -117,6 +126,7 @@ export default function ListBlock({
       ) : (
         // biome-ignore lint/a11y/noStaticElementInteractions: the cells inside are the controls
         <div
+          ref={sizer}
           className="min-h-0 flex-1"
           onClick={(event) => select(event.target)}
           onKeyDown={(event) => {
@@ -125,7 +135,7 @@ export default function ListBlock({
         >
           <Grid
             ariaLabel={props.title || table.table.name}
-            columns={columns}
+            columns={sized}
             rows={rows}
             users={table.users}
             labels={labels}

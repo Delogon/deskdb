@@ -18,6 +18,7 @@ import type { BlockComponentProps } from '../blocks/types'
 import { useCellRegistry } from '../useCellRegistry'
 import { BlockFrame, Empty, LoadMore } from './BlockFrame'
 import { emptyText } from './emptyText'
+import { wrapCards, wrapRows } from './narrow'
 import { RecordPeek, useBlockWrites } from './RecordPeek'
 import { pick, recordsResult, useBlockRecords, useBlockTable } from './records'
 
@@ -270,7 +271,11 @@ export default function ViewBlock({
       ) : !table.table ? (
         <Empty>{t.loading}</Empty>
       ) : (
-        <div className="min-h-0 flex-1 overflow-auto">
+        <div
+          className={`min-h-0 flex-1 overflow-auto ${
+            data.kind === 'gallery' ? wrapCards : data.kind === 'list' ? wrapRows : ''
+          }`}
+        >
           <Suspense fallback={<Empty>{t.loading}</Empty>}>{content()}</Suspense>
         </div>
       )}
