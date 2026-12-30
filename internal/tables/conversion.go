@@ -219,6 +219,9 @@ func (c conversion) display(raw json.RawMessage, typ fieldtypes.ID) *string {
 }
 
 func (s *Service) PreviewFieldConversion(ctx context.Context, actor auth.Actor, fieldID uuid.UUID, target fieldtypes.ID, options json.RawMessage) (api.FieldConversionPreview, error) {
+	if target == fieldtypes.Link || target == fieldtypes.Lookup { // M8-P17
+		return s.previewRelation(ctx, actor, fieldID, target, options)
+	}
 	preview, _, err := s.convertField(ctx, actor, fieldID, target, options, "")
 	return preview, err
 }
@@ -226,6 +229,9 @@ func (s *Service) PreviewFieldConversion(ctx context.Context, actor auth.Actor, 
 func (s *Service) ConfirmFieldConversion(ctx context.Context, actor auth.Actor, fieldID uuid.UUID, target fieldtypes.ID, options json.RawMessage, token string) (api.Field, error) {
 	if token == "" {
 		return api.Field{}, kernel.Invalid("Preview the field conversion before confirming it.")
+	}
+	if target == fieldtypes.Link || target == fieldtypes.Lookup { // M8-P17
+		return s.confirmRelation(ctx, actor, fieldID, target, options, token)
 	}
 	_, field, err := s.convertField(ctx, actor, fieldID, target, options, token)
 	return field, err

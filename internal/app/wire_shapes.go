@@ -45,6 +45,7 @@ func (a *App) wireDataShapes(opts Options, module moduleLogger) error {
 		func() error { a.Automations.SetPages(a.Pages); return nil },
 
 		// M8-P17
+		func() error { a.wireRelations(opts); return nil },
 
 		// M8-P18
 		func() error { a.wireFieldTypes(opts.Pool); return nil },
