@@ -196,6 +196,10 @@ Because the record creation path is the only writer, conditional requirements
 and hidden values are enforced for every client, not only for the one the
 server rendered the form for.
 
+The app reads typed numbers by the person's language before it sends or compares them
+([rules](guide/tables-and-fields.md#typing-and-pasting-numbers)); the server only ever takes
+the machine form, `0.5`, in values and in conditions.
+
 ## 6. Published forms
 
 A published form link can accept anonymous submissions or require sign-in. The public

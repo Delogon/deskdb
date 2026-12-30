@@ -1,4 +1,11 @@
-import { type GridUser, getSelectOptions, parseClipboardCell } from '@deskdb/grid'
+import {
+  type GridColumn,
+  type GridUser,
+  getSelectOptions,
+  inputNumberText,
+  ownNumberPaste,
+  parseClipboardCell,
+} from '@deskdb/grid'
 import { Plus, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { Field, Filter } from '../lib/api/generated'
@@ -92,7 +99,9 @@ function toFilter(
     let value: unknown = node.value
     const type = valueTypeOf(field) ?? field.type
     if (['number', 'rating', 'checkbox'].includes(type)) {
-      value = parseClipboardCell(node.value, { id: field.id, name: field.name, type }, users)
+      const options = field.type === 'number' ? (field.options ?? undefined) : undefined
+      const column = { id: field.id, name: field.name, type, options }
+      value = parseClipboardCell(node.value, column as GridColumn, users)
     }
     if (type === 'link' && graphOperators.includes(node.operator)) {
       const { record, depth } = splitRecordValue(node.value)
@@ -252,12 +261,29 @@ function FilterValue({
       inputMode={type === 'number' || type === 'rating' ? 'decimal' : undefined}
       value={value}
       onChange={(e) => onChange(e.target.value)}
+      onPaste={(e) => {
+        const next = type === 'number' ? ownNumberPaste(e) : null
+        if (next === null) return
+        e.preventDefault()
+        onChange(next)
+      }}
     />
   )
 }
 
-function rootOf(filter: Filter | undefined): Group {
-  const saved = filter && nodeFromFilter(filter)
+// A saved number is in machine form; the input shows it as the person types.
+function written(node: Node, fields: readonly Field[]): Node {
+  if (node.kind === 'group') {
+    return { ...node, children: node.children.map((child) => written(child, fields)) }
+  }
+  const field = fields.find((candidate) => candidate.id === node.fieldId)
+  return (valueTypeOf(field) ?? field?.type) === 'number'
+    ? { ...node, value: inputNumberText(node.value) }
+    : node
+}
+
+function rootOf(filter: Filter | undefined, fields: readonly Field[]): Group {
+  const saved = filter && written(nodeFromFilter(filter), fields)
   return saved?.kind === 'group'
     ? saved
     : { id: crypto.randomUUID(), kind: 'group', operator: 'and', children: saved ? [saved] : [] }
@@ -306,7 +332,7 @@ export function GridFilters({
   const { t } = useI18n()
   const available = fields.filter((field) => field.filterOperators?.length)
   const [root, setRoot] = useState<Group>(() => {
-    const initial = rootOf(filter)
+    const initial = rootOf(filter, fields)
     return !startBlank || initial.children.length || !available[0]
       ? initial
       : { ...initial, children: [blankCondition(available[0])] }
@@ -487,7 +513,7 @@ export function GridFilters({
           users={users}
           operatorLabel={(operator) => operatorLabel(operator, t)}
           onApply={(suggested) => {
-            const next = rootOf(suggested)
+            const next = rootOf(suggested, fields)
             setRoot(next)
             onChange(toFilter(next, fields, users))
           }}

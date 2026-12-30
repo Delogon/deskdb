@@ -1,4 +1,5 @@
-import { numberFromText, numberToText } from '../../lib/api/exact'
+import { inputNumberText, parseClipboardCell } from '@deskdb/grid'
+import { numberToText } from '../../lib/api/exact'
 import type { Messages } from '../../lib/i18n'
 import { inputClassName } from './types'
 
@@ -20,7 +21,9 @@ export function formatDefault(type: string, value: unknown): string {
   if (value === undefined || value === null) return ''
   switch (type) {
     case 'number':
-      return typeof value === 'number' || typeof value === 'string' ? numberToText(value) : ''
+      return typeof value === 'number' || typeof value === 'string'
+        ? inputNumberText(numberToText(value))
+        : ''
     case 'checkbox':
       return typeof value === 'boolean' ? (value ? 'true' : 'false') : ''
     case 'rating':
@@ -65,7 +68,8 @@ export function parseDefault(
   switch (type) {
     case 'number':
       try {
-        return { ok: true, value: numberFromText(text) }
+        const number = parseClipboardCell(text, { id: 'default', name: '', type: 'number' })
+        return { ok: true, value: number }
       } catch {
         return { ok: false, error: t.fieldModalInvalidNumberDefault }
       }

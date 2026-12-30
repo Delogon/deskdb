@@ -60,7 +60,10 @@ export function detectLocale(): Locale {
 // preloadLocale fetches the catalogue the app starts in, so that the first
 // render is already in the right language. Call it before rendering.
 export async function preloadLocale(): Promise<void> {
-  await loadMessages(detectLocale())
+  const locale = detectLocale()
+  await loadMessages(locale)
+  // Numbers are written and read by the page's language from the first render.
+  document.documentElement.lang = locale
 }
 
 interface I18nContextValue {
@@ -109,6 +112,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     } catch {
       return false
     }
+    document.documentElement.lang = next
     // The choice is stored only once it has worked.
     try {
       localStorage.setItem(STORAGE_KEY, next)

@@ -1,4 +1,11 @@
 import { getSelectOptions, isNumericFormula } from './format.ts'
+import {
+  columnIsPlain,
+  inputNumberText,
+  type NumberReading,
+  readDecimal,
+  readPlainDecimal,
+} from './numbers.ts'
 import type { GridColumn, GridUser } from './types.ts'
 
 function quoteCell(value: string, separator: string): string {
@@ -56,6 +63,45 @@ export function parseTSV(text: string): string[][] {
   return parseDelimited(text, '\t')
 }
 
+// What was last copied here, so that a paste of it is read in machine form.
+let ownCopy: string | null = null
+const COPY_MARK = 'data-deskdb-copy'
+const lines = (text: string) => text.replace(/\r\n?/g, '\n')
+
+/** Records text as copied from DeskDB. */
+export function rememberCopy(text: string) {
+  ownCopy = lines(text)
+}
+
+/**
+ * Whether a paste is DeskDB's own copy. Its numbers are in machine form
+ * ("1.234" is one and a bit) whatever the person's locale.
+ */
+export function isOwnCopy(text: string, html = ''): boolean {
+  return html.includes(COPY_MARK) || (ownCopy !== null && lines(text) === ownCopy)
+}
+
+/**
+ * For a paste into a number input: the input's new text when a number copied
+ * from DeskDB is pasted, written the way the person types it. Null lets the
+ * browser paste as usual.
+ */
+export function ownNumberPaste(event: {
+  clipboardData: DataTransfer
+  currentTarget: HTMLInputElement
+}): string | null {
+  const text = event.clipboardData.getData('text/plain')
+  if (!isOwnCopy(text, event.clipboardData.getData('text/html'))) return null
+  const written = inputNumberText(text.trim())
+  if (written === text.trim()) return null
+  const { value, selectionStart, selectionEnd } = event.currentTarget
+  return (
+    value.slice(0, selectionStart ?? value.length) +
+    written +
+    value.slice(selectionEnd ?? value.length)
+  )
+}
+
 export function encodeClipboardHTML(rows: readonly (readonly string[])[]): string {
   const escapeHtml = (text: string) =>
     text
@@ -63,7 +109,8 @@ export function encodeClipboardHTML(rows: readonly (readonly string[])[]): strin
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;')
       .replace(/\r\n|\r|\n/g, '<br>')
-  return `<table><tbody>${rows
+  rememberCopy(encodeTSV(rows))
+  return `<table ${COPY_MARK}="1"><tbody>${rows
     .map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`)
     .join('')}</tbody></table>`
 }
@@ -101,20 +148,6 @@ export function readGridClipboard(clipboard: DataTransfer): string[][] | null {
     if (rows.length) return rows
   }
   return clipboard.types.includes('text/plain') ? [['']] : null
-}
-
-type Decimal = { coefficient: bigint; scale: number }
-
-function readDecimal(text: string): Decimal | null {
-  const match = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(text)
-  if (!match) return null
-  const digits = (match[2] ?? '') + (match[3] ?? '')
-  const exponent = Number(match[4] ?? 0)
-  if (digits.length === 0 || digits.length > 120 || Math.abs(exponent) > 120) return null
-  return {
-    coefficient: BigInt((match[1] === '-' ? '-' : '') + digits),
-    scale: (match[3]?.length ?? 0) - exponent,
-  }
 }
 
 function decimalCell(coefficient: bigint, scale: number): number | string {
@@ -163,7 +196,7 @@ export function seriesValue(values: readonly unknown[], index: number, type: str
     return /^\d{4}-/.test(iso) ? iso.slice(0, 10) : repeat()
   }
   if (type === 'number') {
-    const numbers = values.map((value) => readDecimal(numberText(value)))
+    const numbers = values.map((value) => readPlainDecimal(numberText(value)))
     if (!numbers.every((number) => number !== null)) return repeat()
     const scale = numbers.reduce((max, number) => Math.max(max, number.scale), -Infinity)
     const coefficients = numbers.map(
@@ -234,18 +267,42 @@ export function formatClipboardCell(
   }
 }
 
-/** Parses a spreadsheet cell without coercing numeric data through a float. */
+/**
+ * The reading of each pasted column: machine form for DeskDB's own copy and
+ * for a column that is plainly machine data, else the person's locale.
+ */
+export function pasteReadings(
+  matrix: readonly (readonly string[])[],
+  columns: readonly (GridColumn | undefined)[],
+  own: boolean,
+): NumberReading[] {
+  return columns.map((column, i) => ({
+    plain:
+      own ||
+      (column?.type === 'number' &&
+        columnIsPlain(
+          matrix.map((line) => line[i] ?? ''),
+          column.options,
+        )),
+  }))
+}
+
+/**
+ * Parses a typed or pasted value without coercing numeric data through a
+ * float. Numbers are read by the person's locale unless `reading` says plain.
+ */
 export function parseClipboardCell(
   text: string,
   column: GridColumn,
   users: readonly GridUser[] = [],
+  reading?: NumberReading,
 ): unknown {
   if (text === '') return null
   const value = text.trim()
   const lookup = (option: string) => option.trim().toLowerCase()
   switch (column.type) {
     case 'number': {
-      const decimal = readDecimal(value)
+      const decimal = readDecimal(value, column.options, reading)
       if (decimal) return decimalCell(decimal.coefficient, decimal.scale)
       break
     }

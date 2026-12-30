@@ -1,6 +1,6 @@
-import type { GridColumn, GridUser } from '@deskdb/grid'
+import { type GridColumn, type GridUser, inputNumberText } from '@deskdb/grid'
 import { CheckCircle2, Settings2 } from 'lucide-react'
-import { type CSSProperties, type FormEvent, useMemo, useState } from 'react'
+import { type CSSProperties, type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'
 import {
   accentPattern,
@@ -12,7 +12,14 @@ import {
 } from '../lib/formConditions'
 import { useI18n } from '../lib/i18n'
 import { coverHeights, type FormDraft, FormEditor } from './form/FormEditor'
-import { type Draft, FormField, initialValue, writeValue } from './form/FormField'
+import {
+  conditionValue,
+  type Draft,
+  FormField,
+  focusFirstInvalid,
+  initialValue,
+  writeValue,
+} from './form/FormField'
 import { button } from './form/styles'
 
 interface FormViewProps {
@@ -40,6 +47,36 @@ function formStyle(theme: FormTheme, accent: string): CSSProperties {
   }
   return style as CSSProperties
 }
+
+type Settings = NonNullable<FormSettings['fields']>
+
+/** Rewrites the values of conditions that compare a number field. */
+function withNumberConditions(
+  fields: readonly GridColumn[],
+  settings: Settings,
+  rewrite: (value: string, field: GridColumn) => string,
+): Settings {
+  return settings.map((setting) =>
+    setting.conditions
+      ? {
+          ...setting,
+          conditions: setting.conditions.map((condition) => {
+            const field = fields.find((candidate) => candidate.id === condition.fieldId)
+            return field?.type === 'number' && condition.value
+              ? { ...condition, value: rewrite(condition.value, field) }
+              : condition
+          }),
+        }
+      : setting,
+  )
+}
+
+// The editor holds a compared number as the person types it, "0,5"; the form
+// is saved, and previewed, with the machine form the server compares.
+const asTyped = (fields: readonly GridColumn[], settings: Settings) =>
+  withNumberConditions(fields, settings, (value) => inputNumberText(value))
+const inMachineForm = (fields: readonly GridColumn[], settings: Settings) =>
+  withNumberConditions(fields, settings, (value, field) => String(conditionValue(field, value)))
 
 interface PendingFile {
   fieldId: string
@@ -70,11 +107,17 @@ export function FormView({
   const [done, setDone] = useState(false)
   const [pending, setPending] = useState<PendingSubmission>()
   const [error, setError] = useState<string>()
+  const formRef = useRef<HTMLFormElement>(null)
+
+  // The fields are marked after the render that follows a refused submission.
+  useEffect(() => {
+    if (invalid.size && formRef.current) focusFirstInvalid(formRef.current)
+  }, [invalid])
 
   // While the editor is open its badges and decider choices follow the draft,
   // not the saved form, so a condition shows its effect before it is saved.
   const editorPlan = useMemo(
-    () => (builder ? formPlan(fields, { fields: builder.fields }) : plan),
+    () => (builder ? formPlan(fields, { fields: inMachineForm(fields, builder.fields) }) : plan),
     [builder, fields, plan],
   )
 
@@ -83,7 +126,10 @@ export function FormView({
   const values = useMemo(() => {
     const out: Record<string, unknown> = {}
     for (const entry of plan) {
-      out[entry.field.id] = draft[entry.field.id] ?? initialValue(entry.field)
+      out[entry.field.id] = conditionValue(
+        entry.field,
+        draft[entry.field.id] ?? initialValue(entry.field),
+      )
     }
     return out
   }, [plan, draft])
@@ -98,7 +144,10 @@ export function FormView({
       cover: settings?.cover,
       theme: settings?.theme ?? 'auto',
       accent: settings?.accent ?? '',
-      fields: entries.map((entry) => ({ ...entry.setting })),
+      fields: asTyped(
+        fields,
+        entries.map((entry) => ({ ...entry.setting })),
+      ),
     })
   }
 
@@ -115,7 +164,7 @@ export function FormView({
         ...(cover ? { cover } : {}),
         ...(builder.theme !== 'auto' ? { theme: builder.theme } : {}),
         ...(accentPattern.test(builder.accent) ? { accent: builder.accent } : {}),
-        fields: builder.fields,
+        fields: inMachineForm(fields, builder.fields),
       })
       setBuilder(undefined)
     } catch (error) {
@@ -264,7 +313,7 @@ export function FormView({
                 ) : null}
               </div>
               {shown.length ? (
-                <form onSubmit={submit} className="space-y-5">
+                <form ref={formRef} onSubmit={submit} className="space-y-5">
                   {!pending
                     ? shown.map(({ field, setting }) => (
                         <FormField

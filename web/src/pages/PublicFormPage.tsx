@@ -1,7 +1,14 @@
 import type { GridColumn } from '@deskdb/grid'
 import { useQuery } from '@tanstack/react-query'
-import { type FormEvent, useEffect, useMemo, useState } from 'react'
-import { type DraftValue, FormField, initialValue, writeValue } from '../components/form/FormField'
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  conditionValue,
+  type DraftValue,
+  FormField,
+  focusFirstInvalid,
+  initialValue,
+  writeValue,
+} from '../components/form/FormField'
 import { ApiError, GENERIC_ERROR, OFFLINE, unwrap, unwrapEmpty } from '../lib/api/errors'
 import { getPublishedForm, submitPublishedForm } from '../lib/api/generated'
 import { useSignIn } from '../lib/api/queries'
@@ -27,6 +34,12 @@ export function PublicFormPage({ token }: { token: string }) {
   const [password, setPassword] = useState('')
   const signIn = useSignIn()
   const { t } = useI18n()
+  const [invalid, setInvalid] = useState<ReadonlySet<string>>(new Set())
+  const formRef = useRef<HTMLFormElement>(null)
+
+  useEffect(() => {
+    if (invalid.size && formRef.current) focusFirstInvalid(formRef.current)
+  }, [invalid])
   let status: 'loading' | 'signin' | 'closed' | 'ready' | 'done' = 'loading'
   if (outcome) status = outcome
   else if (contract.error) {
@@ -72,18 +85,34 @@ export function PublicFormPage({ token }: { token: string }) {
       })),
     [form],
   )
-  const visible = visibleFormPlan(plan, values)
+  const visible = visibleFormPlan(
+    plan,
+    Object.fromEntries(
+      plan.map(({ field }) => [field.id, conditionValue(field, values[field.id] ?? '')]),
+    ),
+  )
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (busy) return
     setBusy(true)
     setError('')
+    const payload: Record<string, unknown> = {}
+    const wrong = new Set<string>()
+    for (const { field } of visible) {
+      if (field.type === 'attachment') continue
+      try {
+        payload[field.id] = writeValue(field, values[field.id] ?? '')
+      } catch {
+        wrong.add(field.id)
+      }
+    }
+    setInvalid(wrong)
+    if (wrong.size) {
+      setError(t.formFixFields)
+      setBusy(false)
+      return
+    }
     try {
-      const payload = Object.fromEntries(
-        visible
-          .filter(({ field }) => field.type !== 'attachment')
-          .map(({ field }) => [field.id, writeValue(field, values[field.id] ?? '')]),
-      )
       await unwrapEmpty(submitPublishedForm({ path: { token }, body: { values: payload } }))
       setOutcome('done')
     } catch (problem) {
@@ -149,6 +178,7 @@ export function PublicFormPage({ token }: { token: string }) {
       )}
       {status === 'ready' && form && (
         <form
+          ref={formRef}
           onSubmit={submit}
           className="space-y-5"
           style={form.accent ? ({ '--db-accent': form.accent } as React.CSSProperties) : undefined}
@@ -180,6 +210,7 @@ export function PublicFormPage({ token }: { token: string }) {
                 label={setting.label || field.name}
                 help={setting.help}
                 required={Boolean(setting.required && field.defaultValue == null)}
+                invalid={invalid.has(field.id)}
                 value={values[field.id]}
                 onChange={(value) => setValues((prev) => ({ ...prev, [field.id]: value }))}
               />

@@ -8,7 +8,9 @@ import {
 } from 'react'
 import {
   formatClipboardCell,
+  isOwnCopy,
   parseClipboardCell,
+  pasteReadings,
   readGridClipboard,
   writeGridClipboard,
 } from './clipboard.ts'
@@ -250,6 +252,14 @@ export function useGridRange({
       return
     }
 
+    const readings = pasteReadings(
+      matrix,
+      Array.from({ length: widest }, (_, j) => columns[range.left + j]),
+      isOwnCopy(
+        event.clipboardData.getData('text/plain'),
+        event.clipboardData.getData('text/html'),
+      ),
+    )
     const edits: GridCellEdit[] = []
     const additions: Record<string, unknown>[] = []
     try {
@@ -263,7 +273,7 @@ export function useGridRange({
           const column = columns[range.left + j]
           if (!column || column.readOnly) continue
           const text = line[repeatCell ? 0 : j] ?? ''
-          const value = parseClipboardCell(text, column, users)
+          const value = parseClipboardCell(text, column, users, readings[repeatCell ? 0 : j])
           if (newRow) {
             if (value != null) data[column.id] = value
           } else if (row) {

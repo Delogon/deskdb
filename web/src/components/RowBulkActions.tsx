@@ -7,9 +7,13 @@ import {
   type GridRow,
   type GridUser,
   getSelectOptions,
+  isOwnCopy,
+  ownNumberPaste,
   parseClipboardCell,
   parseTSV,
+  pasteReadings,
   readGridClipboard,
+  rememberCopy,
 } from '@deskdb/grid'
 import { ClipboardPaste, Copy, Files, Pencil, Trash2, X } from 'lucide-react'
 import { type FormEvent, useId, useState } from 'react'
@@ -144,6 +148,7 @@ export function RowBulkActions({
     ) {
       throw new Error(t.gridBulkPasteShape)
     }
+    const readings = pasteReadings(matrix, columns, isOwnCopy(text))
     const edits: GridCellEdit[] = []
     rows.forEach(({ id }, index) => {
       const line = matrix[matrix.length === 1 ? 0 : index]
@@ -154,7 +159,7 @@ export function RowBulkActions({
           edits.push({
             rowId: id,
             columnId: column.id,
-            value: parseClipboardCell(value, column, users),
+            value: parseClipboardCell(value, column, users, readings[i]),
           })
         } catch {
           throw new Error(fill(t.gridPasteInvalid, { field: column.name }))
@@ -281,7 +286,13 @@ export function RowBulkActions({
                   const parsed = readGridClipboard(event.clipboardData)
                   if (!parsed) return
                   event.preventDefault()
-                  setText(encodeTSV(parsed))
+                  const next = encodeTSV(parsed)
+                  const own = isOwnCopy(
+                    event.clipboardData.getData('text/plain'),
+                    event.clipboardData.getData('text/html'),
+                  )
+                  if (own) rememberCopy(next)
+                  setText(next)
                 }}
                 className={control}
                 rows={5}
@@ -393,6 +404,12 @@ export function RowBulkActions({
                       value={text}
                       disabled={pending}
                       onChange={(event) => setText(event.target.value)}
+                      onPaste={(event) => {
+                        const next = field.type === 'number' ? ownNumberPaste(event) : null
+                        if (next === null) return
+                        event.preventDefault()
+                        setText(next)
+                      }}
                     />
                   )}
                 </div>

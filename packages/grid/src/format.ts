@@ -1,3 +1,4 @@
+import { formatExactNumber, numberLocale } from './numbers.ts'
 import type { GridColumn, SelectOption } from './types.ts'
 
 /** Reads exact NUL-marked numbers (from web/src/lib/api/exact.ts) without losing digits. */
@@ -115,18 +116,20 @@ export function formatNumberValue(value: unknown, options?: Record<string, unkno
   if (!text) return ''
   const format = typeof options?.format === 'string' ? options.format : 'integer'
   const currency = typeof options?.currency === 'string' ? options.currency : undefined
+  const locale = numberLocale()
   // Keep large/high-precision numbers exact rather than passing through Intl float formatting.
   if (typeof value === 'string' && value.charCodeAt(0) === 0) {
-    if (format === 'percent') return `${text}%`
-    if (format === 'currency' && currency) return `${currency} ${text}`
-    return text
+    const exact = formatExactNumber(text, locale)
+    if (format === 'percent') return `${exact}%`
+    if (format === 'currency' && currency) return `${currency} ${exact}`
+    return exact
   }
   const num = Number(text)
   if (!Number.isFinite(num)) return text
   const precision = typeof options?.precision === 'number' ? options.precision : 0
   try {
     if (format === 'currency' && currency) {
-      return new Intl.NumberFormat(undefined, {
+      return new Intl.NumberFormat(locale, {
         style: 'currency',
         currency,
         minimumFractionDigits: precision,
@@ -134,18 +137,18 @@ export function formatNumberValue(value: unknown, options?: Record<string, unkno
       }).format(num)
     }
     if (format === 'percent') {
-      return `${new Intl.NumberFormat(undefined, {
+      return `${new Intl.NumberFormat(locale, {
         minimumFractionDigits: precision,
         maximumFractionDigits: precision,
       }).format(num)}%`
     }
     if (format === 'decimal') {
-      return new Intl.NumberFormat(undefined, {
+      return new Intl.NumberFormat(locale, {
         minimumFractionDigits: precision,
         maximumFractionDigits: precision,
       }).format(num)
     }
-    return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(num)
+    return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(num)
   } catch {
     return text
   }

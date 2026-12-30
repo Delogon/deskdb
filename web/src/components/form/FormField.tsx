@@ -3,6 +3,9 @@ import {
   type GridColumn,
   type GridUser,
   getSelectOptions,
+  inputNumberText,
+  numberLocale,
+  ownNumberPaste,
   parseClipboardCell,
 } from '@deskdb/grid'
 import { Flag, Flame, Heart, Star, ThumbsUp, X } from 'lucide-react'
@@ -42,7 +45,21 @@ export function initialValue(field: GridColumn): DraftValue {
     (field.type === 'longText' && field.options?.richText === true)
   )
     return typeof value === 'string' ? value : ''
-  return formatClipboardCell(value, field)
+  const text = formatClipboardCell(value, field)
+  return field.type === 'number' ? inputNumberText(text) : text
+}
+
+/**
+ * A draft as a form condition compares it: the server compares the stored
+ * number, so "0,5" is compared as 0.5.
+ */
+export function conditionValue(field: GridColumn, value: DraftValue): unknown {
+  if (field.type !== 'number' || typeof value !== 'string' || !value.trim()) return value
+  try {
+    return formatClipboardCell(parseClipboardCell(value, field), field)
+  } catch {
+    return value
+  }
 }
 
 export function writeValue(
@@ -93,7 +110,9 @@ function RatingInput({
       aria-label={label}
       aria-describedby={describedBy}
       aria-invalid={invalid}
-      className="m-0 flex min-w-0 flex-wrap items-center gap-0.5 border-0 p-0"
+      className={`m-0 flex min-w-0 flex-wrap items-center gap-0.5 p-0 ${
+        invalid ? 'rounded-lg border border-[var(--db-danger)]' : 'border-0'
+      }`}
     >
       {Array.from({ length: max }, (_, idx) => idx + 1).map((step) => (
         <button
@@ -141,7 +160,26 @@ export function FormField({
   const selected = Array.isArray(value)
     ? value.filter((item): item is string => typeof item === 'string')
     : []
-  const describedBy = help ? `${id}-help` : undefined
+  const helpId = help ? `${id}-help` : undefined
+  const errorId = `${id}-error`
+  const describedBy = [helpId, invalid ? errorId : ''].filter(Boolean).join(' ') || undefined
+  const empty = value === '' || value == null || (Array.isArray(value) && value.length === 0)
+  const example = new Intl.NumberFormat(numberLocale()).format(1.5)
+  const problem = !invalid
+    ? null
+    : empty
+      ? t.formFieldRequired
+      : field.type === 'number'
+        ? fill(t.formFieldNumber, { example })
+        : t.formFieldInvalid
+  const message = problem ? (
+    <p id={errorId} className="text-xs text-[var(--db-danger)]">
+      {problem}
+    </p>
+  ) : null
+  const border = invalid ? ' border-[var(--db-danger)]' : ''
+  const box = `${control}${border}`
+  const framed = invalid ? ' rounded-lg border border-[var(--db-danger)] p-2' : ''
   const labelText = (
     <>
       {label}
@@ -158,11 +196,11 @@ export function FormField({
       <fieldset aria-describedby={describedBy} aria-invalid={invalid} className="space-y-2">
         <legend className="text-sm font-medium">{labelText}</legend>
         {help ? (
-          <p id={describedBy} className="text-xs text-[var(--db-text-muted)]">
+          <p id={helpId} className="text-xs text-[var(--db-text-muted)]">
             {help}
           </p>
         ) : null}
-        <div className="flex flex-wrap gap-2">
+        <div className={`flex flex-wrap gap-2${framed}`}>
           {options.map((option) => (
             <label
               key={option.id}
@@ -183,6 +221,7 @@ export function FormField({
             </label>
           ))}
         </div>
+        {message}
       </fieldset>
     )
   }
@@ -193,7 +232,7 @@ export function FormField({
         {labelText}
       </label>
       {help ? (
-        <p id={describedBy} className="text-xs text-[var(--db-text-muted)]">
+        <p id={helpId} className="text-xs text-[var(--db-text-muted)]">
           {help}
         </p>
       ) : null}
@@ -211,8 +250,9 @@ export function FormField({
           id={id}
           type="file"
           multiple
-          className={control}
+          className={box}
           aria-describedby={describedBy}
+          aria-invalid={invalid}
           onChange={(event) => onChange(Array.from(event.currentTarget.files ?? []))}
         />
       ) : field.type === 'checkbox' ? (
@@ -220,7 +260,8 @@ export function FormField({
           id={id}
           type="checkbox"
           aria-describedby={describedBy}
-          className="size-5 accent-[var(--db-accent)]"
+          aria-invalid={invalid}
+          className="size-5 accent-[var(--db-accent)] aria-invalid:outline-2 aria-invalid:outline-[var(--db-danger)]"
           checked={Boolean(value)}
           onChange={(event) => onChange(event.target.checked)}
         />
@@ -228,7 +269,7 @@ export function FormField({
         <select
           id={id}
           value={text}
-          className={control}
+          className={box}
           aria-describedby={describedBy}
           aria-invalid={invalid}
           required={required}
@@ -260,7 +301,7 @@ export function FormField({
           <button
             id={id}
             type="button"
-            className={`${control} min-h-20 text-left`}
+            className={`${box} min-h-20 text-left`}
             aria-describedby={describedBy}
             aria-invalid={invalid}
             onClick={() => setRichOpen(true)}
@@ -273,7 +314,7 @@ export function FormField({
           id={id}
           rows={4}
           value={text}
-          className={control}
+          className={box}
           aria-describedby={describedBy}
           aria-invalid={invalid}
           required={required}
@@ -300,15 +341,32 @@ export function FormField({
           }
           step={field.type === 'dateTime' ? '0.001' : undefined}
           value={text}
-          className={control}
+          className={box}
           aria-describedby={describedBy}
           aria-invalid={invalid}
           required={required}
           onChange={(event) => onChange(event.target.value)}
+          onPaste={(event) => {
+            const next = field.type === 'number' ? ownNumberPaste(event) : null
+            if (next === null) return
+            event.preventDefault()
+            onChange(next)
+          }}
         />
       )}
+      {message}
     </div>
   )
 }
 
 /** conditionLabel renders what a condition means, for the editor and the row. */
+
+/** Moves the focus to the first field of a form that is marked as wrong. */
+export function focusFirstInvalid(form: HTMLElement) {
+  const marked = form.querySelector<HTMLElement>('[aria-invalid="true"]')
+  if (!marked) return
+  const control = marked.matches('input, select, textarea, button')
+    ? marked
+    : marked.querySelector<HTMLElement>('input, select, textarea, button')
+  control?.focus()
+}
