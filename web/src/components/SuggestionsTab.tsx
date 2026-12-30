@@ -25,6 +25,7 @@ import { Button } from './ui'
 
 const RelationFinding = lazy(() => import('./RelationFinding'))
 const AutomationSuggestion = lazy(() => import('./automationsSuggestion'))
+const PageSuggestion = lazy(() => import('./PageSuggestion'))
 
 const keyOf = (f: FindingView) => `${f.kind}/${(f.fields ?? []).map((x) => x.id).join(',')}`
 
@@ -121,7 +122,9 @@ function Suggestion({
 }) {
   const { t, locale } = useI18n()
   const s = useSuggestionText()
-  const field = finding.fields?.[0]
+  // A page is about the whole table, not about one of its fields.
+  const page = finding.kind.startsWith('page.')
+  const field = page ? undefined : finding.fields?.[0]
   const text = describeSuggestion(finding, t, locale) ?? describeFinding(finding, t, locale)
   // What a screen reader hears, so that two buttons of a kind can be told apart.
   const about = [table.name, field?.name].filter(Boolean).join(', ')
@@ -249,7 +252,19 @@ function Apply({
   const about = previewText(finding.kind, s)
 
   let button: ReactNode = null
-  if (finding.kind === 'field.type_candidate' && field) {
+  if (finding.kind.startsWith('page.')) {
+    button = (
+      <Suspense fallback={null}>
+        <PageSuggestion
+          baseId={baseId}
+          template={finding.kind.slice('page.'.length)}
+          text={s.apply}
+          label={named(s.apply)}
+          disabled={disabled}
+        />
+      </Suspense>
+    )
+  } else if (finding.kind === 'field.type_candidate' && field) {
     button = (
       <Button aria-label={named(s.preview)} disabled={disabled} onClick={() => setReview(true)}>
         {s.preview}
@@ -324,6 +339,7 @@ function previewText(kind: string, s: SuggestionMessages): string {
     'embedding.candidate': s.previewEmbedding,
     'table.timeseries_candidate': s.previewTimeSeries,
   }
+  if (kind.startsWith('page.')) return s.previewPage
   return words[kind] ?? ''
 }
 

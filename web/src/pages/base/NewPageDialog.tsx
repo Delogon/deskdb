@@ -1,4 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
+import { useEffect, useRef } from 'react'
 import { Modal } from '../../components/Modal'
 import { useToast } from '../../components/Toast'
 import { focusRing } from '../../components/ui'
@@ -17,11 +18,14 @@ const card = `block w-full rounded-xl border border-[var(--db-border)] bg-[var(-
 export default function NewPageDialog({
   baseId,
   busy,
+  chosen,
   onBlank,
   onClose,
 }: {
   baseId: string
   busy: boolean
+  /** The id of a template that a suggestion chose: marked and focused. */
+  chosen?: string
   onBlank: () => void
   onClose: () => void
 }) {
@@ -32,6 +36,11 @@ export default function NewPageDialog({
   const query = usePageTemplates(baseId, locale)
   const create = useCreateFromTemplate(baseId, locale)
   const pending = busy || create.isPending
+  const chosenRef = useRef<HTMLButtonElement>(null)
+  const loaded = !!query.data
+  useEffect(() => {
+    if (loaded) chosenRef.current?.focus()
+  }, [loaded])
   const list = (names: string[]) => new Intl.ListFormat(locale).format(names)
 
   const use = (template: PageTemplate) =>
@@ -71,7 +80,9 @@ export default function NewPageDialog({
               <li key={template.id}>
                 <button
                   type="button"
-                  className={card}
+                  ref={template.id === chosen ? chosenRef : undefined}
+                  aria-current={template.id === chosen || undefined}
+                  className={`${card} ${template.id === chosen ? 'border-[var(--db-accent)] ring-2 ring-[var(--db-accent)]' : ''}`}
                   disabled={pending || blocked}
                   onClick={() => use(template)}
                 >
