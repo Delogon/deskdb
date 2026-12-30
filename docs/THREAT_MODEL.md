@@ -71,4 +71,4 @@ The rating combines how likely an attempt is and how much harm it would do.
 
 ## Keeping it current
 
-A change that adds an entry point, a kind of credential, a new outgoing connection or a new role updates this page in the same pull request. The whole page is reviewed before every minor or major release. A confirmed vulnerability is checked against it: if the threat was missing or rated too low, the page changes with the fix.
+A change that adds an entry point, a kind of credential, a new outgoing connection or a new role should update this page in the same pull request. A confirmed vulnerability is checked against it: if the threat was missing or rated too low, the page changes with the fix.

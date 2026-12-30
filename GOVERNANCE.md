@@ -9,7 +9,7 @@ Who runs DeskDB, who can reach what, and how somebody gets more access. How to c
 | Maintainer | [@Delogon](https://github.com/Delogon) | Decides what goes in, reviews and merges pull requests, cuts releases, answers vulnerability reports and enforces the [Code of Conduct](CODE_OF_CONDUCT.md). |
 | Contributor | Everybody who opens an issue or a pull request | Proposes changes from a fork. Has no write access. |
 
-There is one maintainer today. Decisions are made in the open, in issues and pull requests. When there is disagreement, the maintainer decides and says why.
+There is one maintainer today, who works on DeskDB in their free time. Decisions are made in the open, in issues and pull requests. When there is disagreement, the maintainer decides and says why.
 
 ## Access to sensitive resources
 
@@ -30,6 +30,6 @@ Nobody gets write access, access to secrets or access to private reports by defa
 3. The account has two-factor authentication on.
 4. They get the lowest access that the task needs, and this page is updated in a pull request.
 
-Access is removed when it is no longer needed, after six months without activity, or at once when an account may be compromised.
+Access is removed when it is no longer needed, or when an account may be compromised.
 
-As soon as there is a second maintainer, changes to `main` will need an approval by somebody other than the author.
+As soon as there is a second maintainer, changes to `main` can require an approval by somebody other than the author.

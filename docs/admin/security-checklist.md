@@ -49,7 +49,7 @@ Skip this list if **Admin > AI and agents** has everything off, which is the def
 
 - [ ] **Backups** have an off-site target and a tested restore. See the [backup checklist](backup-checklist.md).
 - [ ] **Updates.** Subscribe to GitHub release notifications and security advisories for the repository. Apply patch releases of the latest minor version soon. Older versions get no fixes ([supported versions](../SECURITY.md#supported-versions)). Upgrade with [UPGRADING.md](../UPGRADING.md).
-- [ ] **Host and database updates.** Update the operating system, Docker and PostgreSQL. The images are rebuilt on every Go security release, so pull them regularly.
+- [ ] **Host and database updates.** Update the operating system, Docker and PostgreSQL. New DeskDB images carry the Go and Alpine updates that were out when they were built, so pull them regularly.
 - [ ] **Someone sees the alerts.** The banner in the app reaches only admins who open it; add an alert channel (e-mail, webhook or push URL) so that a failed backup or a full disk reaches you. See [Monitoring](README.md#monitoring).
 - [ ] **Audit log reviewed.** Someone looks at sign-ins, role changes, exports, published links and admin actions from time to time (**Audit log**, filter, **Export CSV**), and runs **Check integrity**. See [AUDIT.md](../AUDIT.md).
 - [ ] **Scorecard green.** Open **Admin** after every change. `deskdb doctor` in a deployment script fails the deploy when a check fails.
