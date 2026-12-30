@@ -148,7 +148,7 @@ PostgREST (MIT) for a PostgREST-compatible API, Meilisearch (MIT) for typo-toler
 
 **Development and CI only** (not distributed)
 
-`golangci-lint` (GPL-3.0), `gosec`, `staticcheck`, `govulncheck`, `go-licenses` (Apache-2.0), Biome (MIT or Apache-2.0), Vitest (MIT), Playwright (Apache-2.0), MSW (MIT), Testing Library (MIT), Trivy, osv-scanner, Syft and cosign (Apache-2.0), gitleaks, zizmor, actionlint, GoReleaser (MIT).
+`golangci-lint` (GPL-3.0), `staticcheck`, `govulncheck`, `go-licenses` (Apache-2.0), Biome (MIT or Apache-2.0), Vitest (MIT), Playwright (Apache-2.0), MSW (MIT), Testing Library (MIT), Trivy, osv-scanner, Syft and cosign (Apache-2.0), gitleaks, zizmor, actionlint, GoReleaser (MIT).
 
 ## 4. Dependency policy
 
@@ -400,7 +400,7 @@ The budgets add up to about 250 MB, which leaves room on a 1 GB machine. A 512 M
 
 **Every change must pass**
 
-- Server: `go vet`, `staticcheck`, `gosec`, unit and integration tests against a real Postgres with the race detector on, fuzz smoke runs, `govulncheck`, the licence check.
+- Server: `go vet`, `staticcheck`, `errcheck`, CodeQL, unit and integration tests against a real Postgres with the race detector on, fuzz smoke runs, `govulncheck`, the licence check.
 - Web: Biome, type check, unit tests, end-to-end tests for the sign-in and grid flows, licence and vulnerability checks.
 - Supply chain: secrets scan, workflow linting, pinned actions, no scanner job with secrets.
 

@@ -66,7 +66,7 @@ build: ## Build the server binary with the web app embedded
 lint: lint-server lint-web ## Run all linters
 
 .PHONY: lint-server
-lint-server: ## go vet, staticcheck, gosec and friends through golangci-lint
+lint-server: ## go vet, staticcheck, errcheck and friends through golangci-lint
 	@# `go run pkg@version` would otherwise build with the Go installed on the
 	@# machine, which may be older than this module's toolchain.
 	GOTOOLCHAIN=$$(go env GOVERSION) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run ./...

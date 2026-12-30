@@ -6,8 +6,8 @@ By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). To report
 
 ## Before you start
 
-- For a bug, search the issues first. Include the version, what you did, what you expected and what happened.
-- For a feature, open an issue before you write much code. We prefer small, focused changes over large ones.
+- For a bug, search the [issues](https://github.com/Delogon/deskdb/issues) first, then [open a new one](https://github.com/Delogon/deskdb/issues/new). Include the version, what you did, what you expected and what happened.
+- For a feature, open an issue before you write much code. Issues are also the place to discuss a change you have in mind. We prefer small, focused changes over large ones.
 - Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), especially section 4 (dependency policy), section 5 (core design) and section 6 (security baseline).
 
 ## Set up
@@ -52,11 +52,11 @@ cd web && pnpm vitest run src/components/Grid.test.tsx
 
 CI skips the integration tests, fuzzing, the end-to-end suite, the web job and the images for a pull request that only changes documentation (`docs/`, Markdown files, `LICENSE`; see `scripts/ci-changes.sh`).
 
-**What to test.** Every acceptance criterion of an issue gets a test where it is practical. Integration tests live in `internal/integration` and use the helpers of `harness_test.go`. They exercise the real HTTP API against a real database, as a browser would. Web tests use Vitest and Testing Library. Test what a person sees and does, not internal details. A bug fix starts with a test that fails.
+**What to test.** New functionality comes with automated tests in the same pull request, and a change without them is not merged unless the pull request says why a test is not practical. Every acceptance criterion of an issue gets a test where it is practical. Integration tests live in `internal/integration` and use the helpers of `harness_test.go`. They exercise the real HTTP API against a real database, as a browser would. Web tests use Vitest and Testing Library. Test what a person sees and does, not internal details. A bug fix starts with a test that fails.
 
 ## Code and documentation
 
-- **Go.** Standard library first. Run `gofmt`. `make lint-server` (golangci-lint with `go vet`, staticcheck and gosec) must pass. Errors are returned, not logged and swallowed. Every route checks authorisation through the matrix in `internal/authz` (see [docs/PERMISSIONS.md](docs/PERMISSIONS.md)).
+- **Go.** Standard library first. Run `gofmt`. `make lint-server` (golangci-lint with its standard linters, among them `go vet`, staticcheck and errcheck) must pass. Errors are returned, not logged and swallowed. Every route checks authorisation through the matrix in `internal/authz` (see [docs/PERMISSIONS.md](docs/PERMISSIONS.md)).
 - **SQL.** Never build SQL by joining strings. Names go through `internal/db/sqlbuilder`. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#5-core-design).
 - **Web.** TypeScript, formatted and linted by Biome (`pnpm format` fixes). Every user-visible string goes into both the English and German catalogues in `web/src/lib/i18n.tsx`. Keep the app keyboard-operable and accessible ([docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md)).
 - **API.** `api/openapi.json` and the TypeScript client are generated. Never edit them by hand. Run `make gen-api` after an API change and commit the result. CI fails if the document is stale. Inside `/api/v1` only additive changes are allowed ([docs/API.md](docs/API.md#versioning)). A breaking change needs the pull request label `breaking-api-change` and a reason.
@@ -104,7 +104,7 @@ Some shared files (application wiring, the audit catalogue, the translation cata
 - **Branch** from `main`. One topic per branch.
 - **Commit messages** use the form `type(scope): summary`, in the imperative, with the issue number where there is one, for example `feat(m4): scheduled backups (#83)` or `fix(web): keep field modal state when the table refetches`. Types: `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`. Explain *why* in the body when it is not obvious. Keep generated files in the commit that changes their source.
 - **Do not commit** build output, `.env` files, secrets, or the `deskdb` binary. Stage files by name.
-- **Pull requests** describe what changed and why, link the issue (`Closes #123`), and say how you tested. Keep them small enough to review in one sitting. Screenshots help for UI changes. CI must be green.
+- **Pull requests** describe what changed and why, link the issue (`Closes #123`), and say how you tested and which tests you added. Keep them small enough to review in one sitting. Screenshots help for UI changes. CI must be green.
 - **Review.** Expect questions. Reply, push fixes as new commits, and we squash or merge when it is ready.
 - **Licence.** DeskDB is released under the GNU Affero General Public License v3 ([LICENSE](LICENSE)). By contributing you agree that your work is released under it.
 
