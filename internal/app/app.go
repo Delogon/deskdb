@@ -223,6 +223,8 @@ type App struct {
 
 	// Pages stores the pages of bases.
 	Pages *pages.Service
+	// PageData answers with the data of a page's blocks.
+	PageData *pages.DataService
 
 	// M8-P04
 

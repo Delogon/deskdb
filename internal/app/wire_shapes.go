@@ -38,6 +38,7 @@ func (a *App) wireDataShapes(opts Options, module moduleLogger) error {
 		func() error { a.wirePages(opts.Pool); return nil },
 
 		// M8-P02
+		func() error { a.wirePageData(opts.Pool, module("pages")); return nil },
 
 		// M8-P04
 

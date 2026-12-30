@@ -148,21 +148,3 @@ func (t Type) Decode(raw json.RawMessage) (any, error) {
 	}
 	return p, nil
 }
-
-// ErrNotAvailable is what a block's Data returns when the person may not see
-// what the block shows, or when it is gone. Both look the same on purpose.
-var ErrNotAvailable = errors.New("pages: not available")
-
-// DataRequest is what a block's Data gets. Everything it reads must go
-// through services that apply the rights of Viewer.
-type DataRequest struct {
-	Viewer Viewer
-	Block  Block
-	// Vars are the values of the page's variables, checked against their
-	// types, the built-in ones included. An unset variable is absent.
-	Vars Values
-	// Cursor continues a list.
-	Cursor string
-	// Services reads records and views. The page data endpoint sets it.
-	Services DataServices
-}

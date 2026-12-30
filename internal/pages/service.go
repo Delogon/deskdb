@@ -119,14 +119,23 @@ func (s *Service) open(ctx context.Context, q db.Querier, actor auth.Actor, page
 	if err != nil {
 		return Stored{}, reach{}, err
 	}
-	r, err := s.reachOf(ctx, q, actor, p.WorkspaceID, p.BaseID)
+	r, err := s.enter(ctx, q, actor, p)
 	if err != nil {
 		return Stored{}, reach{}, err
 	}
-	if !p.visibleTo(actor) {
-		return Stored{}, reach{}, kernel.NotFound("page")
-	}
 	return p, r, nil
+}
+
+// enter checks that the actor may open the page.
+func (s *Service) enter(ctx context.Context, q db.Querier, actor auth.Actor, p Stored) (reach, error) {
+	r, err := s.reachOf(ctx, q, actor, p.WorkspaceID, p.BaseID)
+	if err != nil {
+		return reach{}, err
+	}
+	if !p.visibleTo(actor) {
+		return reach{}, kernel.NotFound("page")
+	}
+	return r, nil
 }
 
 // openToWrite is open for somebody who changes the page. lock holds the page
