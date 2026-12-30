@@ -139,3 +139,18 @@ func TestARowThatDeskDBDidNotWriteIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestTemporaryFilesOfAnAppLogin(t *testing.T) {
+	const gb = 1 << 30
+	for _, c := range []struct {
+		limit, size int64
+		want        string
+	}{
+		{0, 0, "16GB"}, {0, 10 * gb, "16GB"}, {0, 17 * gb, "32GB"}, {1 << 20, 0, "4GB"}, {4 * gb, 0, "4GB"}, {4*gb + 1, 0, "8GB"},
+		{5 * gb, 20 * gb, "32GB"}, {1 << 50, 0, "1024GB"},
+	} {
+		if got := appTempFiles(c.limit, c.size); got != c.want {
+			t.Errorf("limit %d, size %d: %s, want %s", c.limit, c.size, got, c.want)
+		}
+	}
+}

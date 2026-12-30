@@ -207,6 +207,14 @@ func (m *Manager) checkLogin(ctx context.Context, conn *pgx.Conn, id uuid.UUID, 
 		return nil // its job makes or removes it
 	}
 
+	if l.endSessions {
+		// The job that changed the password did not get to it. The rest of the
+		// check matters more than an error here; it is tried again next time.
+		if err := m.endOldSessions(ctx, conn, l); err != nil {
+			m.log.Warn("pgconn: sessions with an old password could not be ended", "role", l.Role, "err", err)
+		}
+	}
+
 	var findings []Finding
 	err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
 		if err := m.dropSelfGrant(ctx, tx, l.Role); err != nil {

@@ -142,6 +142,8 @@ await client.end()
 - It cannot create roles or databases. A tool that wants a second database, for tests or as a "shadow" database for migrations, needs another app database or a server of its own.
 - It may have 10 sessions at once unless your admin changed that. Set the pool of the program no larger.
 - A size limit is advisory. Far above it, the database stops taking writes ([app databases](../POSTGRES.md#app-databases)).
+- Building an index or sorting a large table may use temporary files of 4 GB or more for each session, depending on the size limit ([temporary files](../POSTGRES.md#app-databases)).
+- `ALTER DATABASE … CONNECTION LIMIT`, `ALLOW_CONNECTIONS` and `IS_TEMPLATE` do not last: DeskDB sets them back, because backups need to get in.
 - It is in DeskDB's backups. An admin can [restore it alone](../BACKUP.md#restore-one).
 
 ## When it does not connect
@@ -154,3 +156,4 @@ await client.end()
 | A TLS handshake error | The program lacks the key exchange above. |
 | `certificate verify failed` | Use the CA certificate of this server, and a host name that is in its certificate (`DESKDB_PG_TLS_HOSTS`). |
 | `too many connections for role` | Make the program's pool smaller. |
+| `temporary file size exceeds temp_file_limit` | For an app database, ask the admin for a larger size limit, then connect again. A read connection has 64 MB: ask for less data at once. |

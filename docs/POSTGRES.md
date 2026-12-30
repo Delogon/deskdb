@@ -24,6 +24,10 @@ The login may create schemas, tables and functions in its database, and the **tr
 
 A new database has `statement_timeout` 10 minutes, `lock_timeout` 1 minute and `idle_in_transaction_session_timeout` 5 minutes as its defaults. Its owner may change them.
 
+**What the owner cannot keep.** A backup, a restore and the drop need to get into the database. So before each of them, and every five minutes, DeskDB takes back `ALLOW_CONNECTIONS false`, `CONNECTION LIMIT` and `IS_TEMPLATE true` on the database, and a `CONNECT` right that the owner took from itself. The number of sessions is limited at the login, by the admin. Rights in the database that its owner grants to other logins are taken back when such a login is removed.
+
+**Temporary files.** Large sorts and `CREATE INDEX` write temporary files. One session may use as much as the size limit of the database allows, or as the database holds now if that is more: at least 4 GB, or 16 GB without a size limit, in doubling steps up to 1 TB. The owner cannot change it. If an index build fails with `temporary file size exceeds temp_file_limit`, raise the size limit; new sessions have the new value after some seconds. This needs the [right to set `temp_file_limit`](INSTALL.md#roles-for-postgres-connections); without it there is no limit of DeskDB's.
+
 **The size limit is advisory.** PostgreSQL has no quota per database. Every five minutes DeskDB measures each database:
 
 - above the limit, it raises the alert `pgconn.appdb_size`;

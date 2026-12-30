@@ -119,7 +119,7 @@ The database stores a data layout version (`deskdb.instance_meta`, key `layout_v
 
 ## App databases
 
-Status: PC05. Code: `internal/backup/appdb.go`, `internal/backup/backupops/appdb.go`, `internal/pgconn/appdb_copy.go`, `internal/pgconn/appdb_backup.go`, migration 0103.
+Status: PC05. Code: `internal/backup/appdb.go`, `internal/backup/backupops/appdb.go`, `internal/pgconn/appdb_copy.go`, `internal/pgconn/appdb_backup.go`, migrations 0103 and 0104.
 
 A backup of the instance (scheduled, "Back up now", `deskdb backup`) also dumps every [app database](POSTGRES.md#app-databases) into the same archive, with the same encryption. The copies on further targets, the read-back after each run and `deskdb backup verify` cover them; a damaged dump is reported with the name of its database. The backup before an upgrade leaves them out, because an upgrade does not touch them.
 
@@ -141,7 +141,7 @@ deskdb restore --app-database shop deskdb-backup-….tar.gz.enc
 docker compose -f deploy/compose.yml run --rm deskdb-maintain restore --app-database shop /data/backups/…
 ```
 
-The dump goes into a new database. When the whole archive was read, every checksum was right and `pg_restore` succeeded, the sessions on the app database end and the new one takes its name, in one transaction. Then the old one is dropped. Until that moment nothing changes, so a failed restore keeps the old database. There must be room on the disk for both.
+The dump goes into a new database. When the whole archive was read, every checksum was right and `pg_restore` succeeded, the sessions on the app database end and the new one takes its name, in one transaction. Then the old one is dropped. Until that moment nothing changes, so a failed restore keeps the old database. There must be room on the disk for both. If `deskdb maintain` stops after that moment, the job only finishes the rest when it runs again: what the app has written since stays.
 
 The login keeps its password. Settings of the database (`ALTER DATABASE … SET`) are kept as they are now. The app database must exist in DeskDB. For one that was dropped, make a new one with the same name first.
 

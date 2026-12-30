@@ -157,12 +157,14 @@ func (a *AppDatabases) skipFinalBackup(ctx context.Context, tx pgx.Tx, r appRow)
 }
 
 func (a *AppDatabases) runRestore(ctx context.Context, job jobs.Job[restoreArgs]) error {
-	return a.RestoreFrom(ctx, job.Args.ID, job.Args.Backup)
+	return a.RestoreFrom(ctx, job.ID, job.Args.ID, job.Args.Backup)
 }
 
 // RestoreFrom is the job KindRestore: it replaces an app database with its
-// copy in an archive and records how that ended.
-func (a *AppDatabases) RestoreFrom(ctx context.Context, id, archive uuid.UUID) error {
+// copy in an archive and records how that ended. A job that runs again after
+// its copy was put in place only finishes the rest: the database may have been
+// written to since.
+func (a *AppDatabases) RestoreFrom(ctx context.Context, job, id, archive uuid.UUID) error {
 	m := a.s.Manager
 	r, err := readApp(ctx, m.pool, id, "")
 	if kernel.AsNotFound(err) {
@@ -176,21 +178,34 @@ func (a *AppDatabases) RestoreFrom(ctx context.Context, id, archive uuid.UUID) e
 			UPDATE deskdb.app_databases SET restore_state = $2, restore_error = $3, restore_at = now() WHERE id = $1`, r.ID, state, safeText(text))
 		return err
 	}
-	if a.backups == nil || r.State != "active" {
+	swapped := func() (done bool, err error) {
+		err = m.pool.QueryRow(context.WithoutCancel(ctx), `SELECT restored_job IS NOT DISTINCT FROM $2::uuid FROM deskdb.app_databases WHERE id = $1`, r.ID, job).Scan(&done)
+		return done, err
+	}
+	done, err := swapped()
+	if err != nil {
+		return fmt.Errorf("pgconn: look for what the restore did: %w", err)
+	}
+	if !done && (a.backups == nil || r.State != "active") {
 		// Said, so that it does not stay "queued" for ever.
 		if err := note("failed", "the database could not be restored in its state"); err != nil {
 			return err
 		}
 		return jobs.Skip("the database cannot be restored now")
 	}
-	if err := note("running", ""); err != nil {
-		return err
-	}
-	if err := a.backups.RestoreApp(ctx, archive, "app_"+r.Slug); err != nil {
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return err // a shutdown: the next process starts again
+	if !done {
+		if err := note("running", ""); err != nil {
+			return err
 		}
-		return jobs.Permanent(errors.Join(err, note("failed", err.Error())))
+		if err := a.backups.RestoreApp(withRestoreJob(ctx, job), archive, "app_"+r.Slug); err != nil {
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return err // a shutdown: the next process starts again
+			}
+			// The connection may have been lost after the swap.
+			if done, serr := swapped(); serr != nil || !done {
+				return jobs.Permanent(errors.Join(err, note("failed", err.Error())))
+			}
+		}
 	}
 	err = pgx.BeginFunc(ctx, m.pool, func(tx pgx.Tx) error {
 		// A login that was switched off because its database was missing.
@@ -210,18 +225,6 @@ func (a *AppDatabases) RestoreFrom(ctx context.Context, id, archive uuid.UUID) e
 		m.log.Warn("pgconn: could not queue the check of the app databases", "err", err)
 	}
 	return note("done", "")
-}
-
-// reopen lets sessions into an app database again after a process died while
-// it replaced it. The caller holds the login's lock.
-func (m *Manager) reopen(ctx context.Context, l Login) error {
-	var closed bool
-	if err := m.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1 AND NOT datallowconn)`, l.Database).Scan(&closed); err != nil || !closed {
-		return err
-	}
-	return AsLogin(ctx, m.pool, l, func(ctx context.Context, c *pgx.Conn) error {
-		return execf(ctx, c, "ALTER DATABASE %s ALLOW_CONNECTIONS true", l.Database)
-	})
 }
 
 type listArchivesInput struct {

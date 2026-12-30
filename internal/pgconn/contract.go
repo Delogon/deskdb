@@ -143,6 +143,8 @@ type Login struct {
 
 	version  int64
 	verifier string // set while the role does not have the new password yet
+	// endSessions: sessions that signed in with an older password may be open.
+	endSessions bool
 }
 
 // Schema is the schema a read login reads.

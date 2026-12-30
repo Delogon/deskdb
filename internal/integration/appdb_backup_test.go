@@ -459,7 +459,7 @@ func TestARestoreThatCannotRunIsNotLeftQueued(t *testing.T) {
 	x := d.create(api.AppDatabaseCreate{}).Database
 	d.post(x, "disable", nil)
 	d.exec(d.pool, `UPDATE deskdb.app_databases SET restore_state = 'queued', restore_at = now() WHERE id = $1`, x.ID)
-	if err := d.manager.AppDatabases.RestoreFrom(context.Background(), x.ID, uuid.New()); err == nil {
+	if err := d.manager.AppDatabases.RestoreFrom(context.Background(), uuid.New(), x.ID, uuid.New()); err == nil {
 		t.Fatal("the job was not skipped")
 	}
 	if got := d.one(x.ID); got.RestoreState != "failed" || got.RestoreError == "" {
@@ -649,4 +649,198 @@ func TestAnAppDatabaseThatDoesNotDumpIsNamed(t *testing.T) {
 		t.Errorf("restored half a dump: %v", err)
 	}
 	d.clean()
+}
+
+// swappingBackups restores as the real thing does, from one archive file, and
+// can stop the process right after the swap.
+type swappingBackups struct {
+	fakeAppBackups
+	d     *appDBs
+	path  string
+	crash func()
+	runs  int
+}
+
+func (b *swappingBackups) RestoreApp(ctx context.Context, _ uuid.UUID, database string) error {
+	b.runs++
+	_, err := b.d.checker().RestoreApp(ctx, openArchive(b.d.t, b.path), crypt.KeySource{}, database, b.d.manager.AppDatabases.Apps())
+	if err == nil && b.crash != nil {
+		b.crash()
+		return ctx.Err()
+	}
+	return err
+}
+
+// A job that stopped after its copy was in place does not throw away what was
+// written since.
+func TestARestoreIsNotRepeatedAfterTheSwap(t *testing.T) {
+	d := startAppDBs(t, nil)
+	x := d.create(api.AppDatabaseCreate{}).Database
+	d.fill(x, "4")
+	path, _ := writeArchive(t, d.engine(), backup.Instance())
+	b := &swappingBackups{d: d, path: path}
+	d.manager.AppDatabases.SetBackups(b)
+	job, archive := uuid.New(), uuid.New()
+	ctx, cancel := context.WithCancel(context.Background())
+	b.crash = cancel
+	if err := d.manager.AppDatabases.RestoreFrom(ctx, job, x.ID, archive); err == nil {
+		t.Fatal("the job did not stop")
+	}
+	if got := d.one(x.ID); got.RestoreState != "running" {
+		t.Fatalf("%+v", got)
+	}
+	b.crash = nil
+	add := func() {
+		t.Helper()
+		if err := run(d.session(x), `INSERT INTO shop.items (name) VALUES ('newer')`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add()
+	if err := d.manager.AppDatabases.RestoreFrom(context.Background(), job, x.ID, archive); err != nil {
+		t.Fatal(err)
+	}
+	d.holds(x, 5)
+	if got := d.one(x.ID); got.RestoreState != "done" || b.runs != 1 {
+		t.Fatalf("%d runs, %+v", b.runs, got)
+	}
+	// Asked for once more, the same archive is restored again.
+	if err := d.manager.AppDatabases.RestoreFrom(context.Background(), uuid.New(), x.ID, archive); err != nil {
+		t.Fatal(err)
+	}
+	d.holds(x, 4)
+	d.clean()
+}
+
+// What an owner sets on the database keeps neither backups nor restores nor
+// the drop from working, and neither do its grants to temporary logins.
+func TestAnOwnerCannotLockDeskDBOut(t *testing.T) {
+	d := startAppDBs(t, nil)
+	ctx := context.Background()
+	x, y := d.create(api.AppDatabaseCreate{}).Database, d.create(api.AppDatabaseCreate{}).Database
+	d.fill(x, "3")
+	db := `ALTER DATABASE ` + sqlbuilder.Ident(x.Database)
+	hostile := func(more string) {
+		t.Helper()
+		c := d.session(x)
+		for _, sql := range []string{
+			db + ` SET local_preload_libraries = 'no_such_library'`, db + ` SET role = ` + x.Role, db + ` SET statement_timeout = 1`,
+			db + ` SET idle_session_timeout = 1`, `SET statement_timeout = 0`, `SET idle_session_timeout = 0`,
+			db + ` IS_TEMPLATE true`, `REVOKE CONNECT ON DATABASE ` + x.Database + ` FROM ` + x.Role, more,
+		} {
+			if err := run(c, sql); err != nil {
+				t.Fatalf("%s: %v", sql, err)
+			}
+		}
+		_ = c.Close(ctx)
+	}
+	tame := func() {
+		d.exec(d.admin, db+` RESET ALL`)
+		d.exec(d.admin, `GRANT CONNECT ON DATABASE `+x.Database+` TO `+x.Role)
+	}
+	hostile(db + ` CONNECTION LIMIT 0`)
+	path, res := writeArchive(t, d.engine(), backup.Instance())
+	if w := res.Trailer.AppDatabasesWarning(); w != "" {
+		t.Fatal(w)
+	}
+	tame()
+
+	// Rights for the login of a restore, in the database of another app.
+	copied, err := d.manager.AppDatabases.Apps().Copy(ctx, x.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run(d.session(y), `CREATE TABLE bait (n int); GRANT ALL ON bait TO `+copied.Login().Role+`; GRANT CONNECT ON DATABASE `+y.Database+` TO `+copied.Login().Role); err != nil {
+		t.Fatal(err)
+	}
+	copied.Discard()
+	d.clean()
+
+	// The old copy is dropped, also when it is left to the sweep.
+	hostile(db + ` CONNECTION LIMIT 0`)
+	if _, err := d.checker().RestoreApp(ctx, openArchive(t, path), crypt.KeySource{}, x.Database, d.manager.AppDatabases.Apps()); err != nil {
+		t.Fatal(err)
+	}
+	d.clean()
+	tame()
+	d.holds(x, 3)
+	left := `deskdb_appold_` + copyTagOf(d) + `_0123abcd`
+	d.exec(d.admin, `CREATE DATABASE `+left+` OWNER `+x.Role+` TEMPLATE template0`)
+	d.exec(d.admin, `ALTER DATABASE `+left+` IS_TEMPLATE true CONNECTION LIMIT 0`)
+	d.maintain()
+	d.clean()
+
+	// Closed for good, it is opened for the last backup and dropped.
+	b := &fakeAppBackups{}
+	d.manager.AppDatabases.SetBackups(b)
+	hostile(`SELECT 1`)
+	d.exec(d.admin, db+` ALLOW_CONNECTIONS false`)
+	d.post(x, "drop", api.AppDatabaseDrop{ConfirmDatabase: x.Database})
+	d.mustWork(x.ID)
+	if d.exists(x.Database) || d.roleExists(x.Role) || len(b.done) != 1 {
+		t.Error("the database is still there")
+	}
+}
+
+func copyTagOf(d *appDBs) string {
+	d.t.Helper()
+	var tag string
+	if err := d.admin.QueryRow(context.Background(), `SELECT left(encode(sha256(convert_to($1, 'UTF8')), 'hex'), 8)`,
+		d.pool.Config().ConnConfig.Database).Scan(&tag); err != nil {
+		d.t.Fatal(err)
+	}
+	return tag
+}
+
+// Sessions DeskDB's owner role may not end by itself do not stop a drop: those
+// of another app that the owner let in. (An autovacuum worker is ended by the
+// plain DROP DATABASE.)
+func TestADropEndsTheSessionsOfVisitors(t *testing.T) {
+	d := startAppDBs(t, nil)
+	x, y := d.create(api.AppDatabaseCreate{}).Database, d.create(api.AppDatabaseCreate{}).Database
+	if err := run(d.session(x), `GRANT CONNECT ON DATABASE `+x.Database+` TO `+y.Role); err != nil {
+		t.Fatal(err)
+	}
+	visitor := d.mustConnect(pgconn.Login{Role: y.Role}, x.Database)
+	home := d.session(y)
+	d.post(x, "drop", api.AppDatabaseDrop{ConfirmDatabase: x.Database})
+	d.mustWork(x.ID)
+	if d.exists(x.Database) || visitor.Ping(context.Background()) == nil {
+		t.Error("the database is still there")
+	}
+	if err := home.Ping(context.Background()); err != nil {
+		t.Errorf("a session of the other app in its own database ended: %v", err)
+	}
+}
+
+// The limit on temporary files leaves room for an index of a big table, and
+// follows the size limit.
+func TestTemporaryFilesOfAnAppDatabase(t *testing.T) {
+	d := startAppDBs(t, nil)
+	x := d.create(api.AppDatabaseCreate{}).Database
+	limit := func() (v string) {
+		t.Helper()
+		if err := d.session(x).QueryRow(context.Background(), `SHOW temp_file_limit`).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if got := limit(); got != "16GB" {
+		t.Errorf("without a size limit %s", got)
+	}
+	for bytes, want := range map[int64]string{1 << 30: "4GB", 50 << 30: "64GB"} {
+		d.patch(x, api.AppDatabaseUpdate{SizeLimitBytes: &bytes})
+		d.maintain()
+		if got := limit(); got != want {
+			t.Errorf("with a size limit of %d %s, want %s", bytes, got, want)
+		}
+	}
+	c := d.session(x)
+	if err := run(c, `SET temp_file_limit = -1`); err == nil {
+		t.Error("the owner can lift the limit")
+	}
+	// More than the 64 MB of a read login.
+	if err := run(c, `SET work_mem = '64kB'; SELECT count(*) FROM (SELECT i, repeat('x', 100) AS t FROM generate_series(1, 800000) i ORDER BY t, i DESC OFFSET 1) s`); err != nil {
+		t.Errorf("a big sort: %v", err)
+	}
 }
