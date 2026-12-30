@@ -24,7 +24,7 @@ A suggested page needs more than the right field types, so that an ordinary tabl
 | A link to another table | A column holds names that match the records of a table. See [Links and lookups](table-health.md#links-and-lookups-from-your-data). | **Review** counts what matches, then you confirm. |
 | A lookup instead of a copy | A column repeats a field of the linked record. | **Review**, then confirm. |
 | A hierarchy | A link of a table to itself has one parent per record and no loop. | **Apply** switches the hierarchy option on. |
-| Personal data | A field may hold personal data, by its name, type or a sample of values that is read on the server and never shown. | **Apply** marks the field. Check it first: members without the permission to see personal data no longer get it. |
+| Personal data | A field may hold personal data, by its name, type or a sample of values that is read on the server and never shown. | **Apply** marks the field. Check it first: members without the permission to see personal data no longer get it, and can no longer change the base’s tables, fields, shared views, share links or pages. |
 | Search by meaning | A long text in at least 200 records, with pgvector and an AI provider ready. | Switch it on in the field's settings. It sends text to the provider and costs money. |
 | A time series | A large table of readings. See [Converting a table](converting-a-table.md). | Convert it from the table's menu. |
 | A page | The tables fit a [page template](../PAGES.md) well, for example a table with a status, a date and a person for the task tracker. No page shows the table that way yet. | **Apply** opens “New page” with the template chosen. Nothing is created until you pick it. |

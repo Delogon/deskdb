@@ -2539,7 +2539,7 @@ export const en = {
     '{links} records point to one parent each, and there is no loop. Marking the field as a hierarchy gives the tree view and the "below" and "above" filters.',
   healthPersonalTitle: 'This field may hold personal data',
   healthPersonalBody:
-    'It looks like {kind} ({by}). Check the field and mark it as personal data if it is. Nothing is marked by itself.',
+    'It looks like {kind} ({by}). Check the field and mark it as personal data if it is. Nothing is marked by itself. Members without the permission to see personal data then no longer get the field, and cannot change tables, fields, shared views, share links or pages of this base.',
   healthPersonalKinds:
     'e-mail addresses|phone numbers|IBANs|postal addresses|national id numbers|dates of birth|names|pay or health data',
   healthPersonalByName: 'from its name',

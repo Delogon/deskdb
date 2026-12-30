@@ -6,6 +6,9 @@ export const de: PageMessages = {
   pageGone: 'Diese Seite gibt es nicht oder sie ist für Sie nicht verfügbar.',
   pageToBase: 'Zurück zur Base',
   pageEmpty: 'Diese Seite hat noch keine Blöcke.',
+  pageEditNarrowed:
+    'Sie können diese Seite nicht ändern, weil Teile dieser Base für Sie ausgeblendet sind.',
+  pageRecordsOf: 'Datensätze: {name}',
   pageBlockBroken: 'Dieser Block konnte nicht angezeigt werden.',
   pageBlockUnknown: 'Diese Art von Block gibt es in dieser Version nicht.',
   pageBlockTimeout: 'Das Laden dieses Blocks hat zu lange gedauert.',

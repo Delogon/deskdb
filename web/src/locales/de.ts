@@ -2598,7 +2598,7 @@ export const de: Messages = {
     '{links} Datensätze zeigen auf je einen Eltern-Datensatz, und es gibt keinen Kreis. Als Hierarchie markiert, gibt es die Baumansicht und die Filter „unterhalb“ und „oberhalb“.',
   healthPersonalTitle: 'Dieses Feld enthält vielleicht personenbezogene Daten',
   healthPersonalBody:
-    'Es sieht nach {kind} aus ({by}). Prüfen Sie das Feld und markieren Sie es als personenbezogen, wenn es das ist. Nichts wird von selbst markiert.',
+    'Es sieht nach {kind} aus ({by}). Prüfen Sie das Feld und markieren Sie es als personenbezogen, wenn es das ist. Nichts wird von selbst markiert. Mitglieder ohne das Recht, personenbezogene Daten zu sehen, bekommen das Feld dann nicht mehr und können in dieser Base keine Tabellen, Felder, geteilten Ansichten, Freigabelinks oder Seiten ändern.',
   healthPersonalKinds:
     'E-Mail-Adressen|Telefonnummern|IBANs|Postadressen|Ausweis- oder Steuernummern|Geburtsdaten|Namen|Gehalts- oder Gesundheitsdaten',
   healthPersonalByName: 'nach dem Namen',

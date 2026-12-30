@@ -17,6 +17,7 @@ import { useMediaQuery } from '../../lib/useMediaQuery'
 import { usePageText } from '../../locales/pages'
 import { PageBody } from './PageBody'
 import type { PageSearch } from './pageVariables'
+import { useScrolls } from './ScrollBody'
 import { TableTabBar } from './TableTabBar'
 import { useTableCommands } from './useTableCommands'
 
@@ -79,18 +80,25 @@ export function PagePage({
   }, [page?.name, base?.name, t.appName])
 
   const onSearch = useCallback(
-    (change: (search: PageSearch) => PageSearch) =>
+    (change: (search: PageSearch) => PageSearch, push = false) =>
       void navigate({
         to: '/bases/$baseId/pages/$pageId',
         params: { baseId, pageId },
         search: (current) => change(current as PageSearch),
-        replace: true,
+        // A choice is a step that the back button undoes.
+        replace: !push,
         resetScroll: false,
       }),
     [navigate, baseId, pageId],
   )
 
   const stacked = !useMediaQuery('(min-width: 768px)')
+  const scroll = useScrolls()
+  // The role would allow it, but something of the base is kept from the person.
+  const narrowed =
+    page?.canEdit === false &&
+    !permissions.can('page.write') &&
+    ['owner', 'admin', 'editor'].includes(permissions.role ?? '')
   const [connecting, setConnecting] = useState(false)
   const setEditing = (on: boolean) =>
     onSearch(({ edit: _, ...rest }) => (on ? { ...rest, edit: 1 } : rest))
@@ -123,8 +131,12 @@ export function PagePage({
           />
         </Suspense>
       ) : (
-        <div className="min-h-0 flex-1 overflow-auto">
-          <div className="mx-auto w-full max-w-6xl px-3 py-4 md:px-6 md:py-6">
+        <div
+          ref={scroll.box}
+          tabIndex={scroll.scrolls ? 0 : undefined}
+          className="min-h-0 flex-1 overflow-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+        >
+          <div ref={scroll.content} className="mx-auto w-full max-w-6xl px-3 py-4 md:px-6 md:py-6">
             {gone ? (
               <div className="space-y-2 text-sm">
                 <p>{text.pageGone}</p>
@@ -148,6 +160,11 @@ export function PagePage({
                     </Button>
                   ) : null}
                 </h1>
+                {narrowed ? (
+                  <p className="mb-4 text-sm text-[var(--db-text-muted)]">
+                    {text.pageEditNarrowed}
+                  </p>
+                ) : null}
                 <PageBody page={page} timeZone={timeZone} search={search} onSearch={onSearch} />
               </>
             ) : query.isError ? (

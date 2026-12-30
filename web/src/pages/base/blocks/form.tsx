@@ -3,10 +3,12 @@
 // marks as required before it sends anything.
 import type { GridColumn } from '@deskdb/grid'
 import { useQueries } from '@tanstack/react-query'
-import { type FormEvent, useId, useState } from 'react'
+import { type FormEvent, useId, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import {
   type DraftValue,
   FormField as FieldInput,
+  focusFirstInvalid,
   initialValue,
   writeValue,
 } from '../../../components/form/FormField'
@@ -114,29 +116,44 @@ function RecordInput({
   invalid: boolean
   onChange: (value: string[]) => void
 }) {
+  const { t } = useI18n()
   const id = useId()
+  const errorId = `${id}-error`
+  const inputs = useRef<HTMLDivElement>(null)
   const { field, target, setting, required } = entry
   const label = setting.label || field.name
   const help = setting.help || field.description
   const many = field.type === 'link'
   return (
-    <fieldset aria-labelledby={id} aria-invalid={invalid} className="min-w-0 space-y-1.5">
+    <fieldset
+      aria-labelledby={id}
+      aria-describedby={invalid ? errorId : undefined}
+      aria-invalid={invalid}
+      className="min-w-0 space-y-1.5"
+    >
       <p id={id} className="text-sm font-medium">
         {label}
         {required ? (
-          <span className="ml-1 text-[var(--db-danger)]" aria-hidden="true">
-            *
-          </span>
+          <>
+            <span className="ml-1 text-[var(--db-danger)]" aria-hidden="true">
+              *
+            </span>
+            <span className="sr-only"> ({t.formRequired})</span>
+          </>
         ) : null}
       </p>
       {help ? <p className="text-xs text-[var(--db-text-muted)]">{help}</p> : null}
-      <div className="flex flex-wrap items-center gap-2">
+      <div ref={inputs} className="flex flex-wrap items-center gap-2">
         {value.map((recordId) => (
           <RecordChip
             key={recordId}
             table={target}
             recordId={recordId}
-            onRemove={() => onChange(value.filter((item) => item !== recordId))}
+            onRemove={() => {
+              // The chip goes: the focus moves to where another is chosen.
+              inputs.current?.querySelector('input')?.focus()
+              onChange(value.filter((item) => item !== recordId))
+            }}
           />
         ))}
         {/* Enter picks a record here; it never sends the form. */}
@@ -151,6 +168,11 @@ function RecordInput({
           />
         </div>
       </div>
+      {invalid ? (
+        <p id={errorId} className="text-xs text-[var(--db-danger)]">
+          {t.formFieldRequired}
+        </p>
+      ) : null}
     </fieldset>
   )
 }
@@ -209,6 +231,7 @@ export default function FormBlock({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
+    const form = event.currentTarget as HTMLFormElement
     if (create.isPending) return
     setError(undefined)
     setDone(false)
@@ -235,9 +258,11 @@ export default function FormBlock({
         wrong.add(field.id)
       }
     }
-    setInvalid(wrong)
+    // Rendered at once, so that the marked field can take the focus.
+    flushSync(() => setInvalid(wrong))
     if (wrong.size) {
       setError(t.formFixFields)
+      focusFirstInvalid(form)
       return
     }
     try {
@@ -294,7 +319,8 @@ export default function FormBlock({
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={create.isPending}>
+        {/* Not disabled while sending: that would drop the focus. */}
+        <Button type="submit" aria-disabled={create.isPending} className="aria-disabled:opacity-50">
           {props.submitLabel || text.pageFormSubmit}
         </Button>
         <p role="status" className={after === 'message' ? 'text-sm' : 'sr-only'}>

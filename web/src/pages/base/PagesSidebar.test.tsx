@@ -44,7 +44,7 @@ vi.mock('../../lib/api/pageTemplates', () => ({
     },
     error: null,
   }),
-  useCreateFromTemplate: () => ({ mutate: useTemplate, isPending: false }),
+  useCreateFromTemplate: () => ({ mutate: useTemplate, reset: vi.fn(), isPending: false }),
 }))
 vi.mock('../../lib/api/pageList', () => ({
   usePageList: vi.fn(),
@@ -98,7 +98,11 @@ beforeEach(() => {
   create.mockReset()
   save.mockReset()
   vi.mocked(list.useReorderPages).mockReturnValue({ mutate: reorder } as never)
-  vi.mocked(list.useCreatePage).mockReturnValue({ mutate: create, isPending: false } as never)
+  vi.mocked(list.useCreatePage).mockReturnValue({
+    mutate: create,
+    reset: vi.fn(),
+    isPending: false,
+  } as never)
   vi.mocked(list.usePageAccess).mockReturnValue({
     mutate: save,
     isPending: false,
@@ -161,6 +165,15 @@ describe('the pages of a base on its overview', () => {
     expect(reorder).toHaveBeenLastCalledWith(['p2', 'p3', 'p1'], expect.anything())
   })
 
+  it('keeps an arrow at the end of the list focusable, where it does nothing', async () => {
+    await show(<PagesSection baseId="b1" canWrite />)
+    const up = screen.getByRole('button', { name: 'Move Sales up' })
+    expect(up.getAttribute('aria-disabled')).toBe('true')
+    expect((up as HTMLButtonElement).disabled).toBe(false)
+    fireEvent.click(up)
+    expect(reorder).not.toHaveBeenCalled()
+  })
+
   it('offers a reader nothing to change', async () => {
     stored([page('p1', 'Sales', { canEdit: false })])
     await show(<PagesSection baseId="b1" canWrite={false} />)
@@ -173,6 +186,30 @@ describe('the pages of a base on its overview', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'New page' }))
     fireEvent.click(await screen.findByRole('button', { name: /Blank page/, hidden: true }))
     await waitFor(() => expect(create).toHaveBeenCalledWith('New page', expect.anything()))
+  })
+
+  it('makes one page for two clicks', async () => {
+    await show(<PagesSection baseId="b1" canWrite />)
+    fireEvent.click(screen.getByRole('button', { name: 'New page' }))
+    const blank = await screen.findByRole('button', { name: /Blank page/, hidden: true })
+    fireEvent.click(blank)
+    fireEvent.click(blank)
+    expect(create).toHaveBeenCalledTimes(1)
+  })
+
+  it('says inside the dialog why no page was made', async () => {
+    vi.mocked(list.useCreatePage).mockReturnValue({
+      mutate: create,
+      reset: vi.fn(),
+      isPending: false,
+      error: new Error('A base can have at most 100 pages.'),
+    } as never)
+    await show(<PagesSection baseId="b1" canWrite />)
+    fireEvent.click(screen.getByRole('button', { name: 'New page' }))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    expect((await within(dialog).findByRole('alert', { hidden: true })).textContent).toContain(
+      'at most 100 pages',
+    )
   })
 })
 
