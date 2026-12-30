@@ -20,6 +20,7 @@ function blockNames(blocks: readonly PageBlock[], text: PageMessages): string[] 
     heading: text.pageBlockHeading,
     text: text.pageBlockText,
     links: text.pageBlockLinks,
+    totals: text.pageBlockTotals,
   }
   const seen = new Map<string, number>()
   return blocks.map(({ type, props }) => {
