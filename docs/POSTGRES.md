@@ -28,6 +28,33 @@ The same happens to every app database when the [disk guard](OPERATIONS.md#disk-
 
 **Backups.** App databases are not in DeskDB's backups. Back them up yourself. After a restore of DeskDB on another server, an app database does not exist there; setting a new password makes an empty one with the same name.
 
+## How many connections
+
+Each login has a limit of sessions: 3 for a read connection and 10 for an app database by default. A member can have ten read connections for each base. All limits together must fit into what `max_connections` leaves after DeskDB's own needs: the pools of the server and of `deskdb maintain`, three more sessions (server lock, read-only SQL, the dump of a backup) and the connections PostgreSQL reserves for superusers. Replication connections have their own limit (`max_wal_senders`) and are not counted. Making a connection, switching one on again or raising a limit that does not fit is refused, and the message has the numbers. Switched-off connections do not count.
+
+With `max_connections` 20, as on the `pi` profile, this leaves room for one read connection and no app database. Raise it first:
+
+- **All-in-one:** `-e AIO_POSTGRES_ARGS="-c max_connections=40"`.
+- **Compose:** add `-c max_connections=…` to the `command` of the `postgres` service.
+- **Your own server:** set it in `postgresql.conf` and restart PostgreSQL.
+
+## Monitoring
+
+Every five minutes `deskdb maintain` notes which logins have a session ("last seen"). A session shorter than that can be missed. It also measures the app databases; **Admin > Table health** lists them with size, limit and growth, never their contents.
+
+[Metrics](OPERATIONS.md#metrics): `deskdb_pg_connections_open` and `deskdb_app_database_bytes`.
+
+The setup scorecard has four rows:
+
+| Row | Fails or warns when |
+|---|---|
+| Postgres endpoint accepts only TLS 1.3 and SCRAM | `ssl` is off, `ssl_min_protocol_version` is not `TLSv1.3`, or a line of `pg_hba.conf` lets a login in without TLS or SCRAM. |
+| Outside logins have only their own rights | The check of the logins found more than the design. |
+| App databases are inside their size limits | One is above its limit, read-only, or was not measured lately. |
+| Unused Postgres connections | One was not seen for 90 days. |
+
+To check the lines of `pg_hba.conf`, `deskdb_owner` needs the right to read them. The all-in-one image and the compose init scripts grant it; [INSTALL.md](INSTALL.md#roles-for-postgres-connections) has the statements. Without it the row says "not checked". An existing compose install runs `40-deskdb-pgconn.sh` again, as [below](#what-deskdbs-owner-role-needs).
+
 ## The default: nothing is on the network
 
 Without the settings below, the compose file keeps PostgreSQL on its internal network and the all-in-one image listens on a Unix socket only. Nothing changes until you turn the endpoint on.

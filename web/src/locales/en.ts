@@ -2957,6 +2957,11 @@ export const en = {
   // PC06
 
   // PC07
+  healthAdminAppDatabases: 'App databases',
+  healthColDatabase: 'Database',
+  healthColLimit: 'Limit',
+  healthColSizeGrowth: 'Growth per day',
+  healthNoLimit: 'None',
 
   // M8-P03
   pageNotAvailable: 'Not available to you',

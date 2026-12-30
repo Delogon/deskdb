@@ -42,6 +42,7 @@ func NewScorecard() *scorecard.Scorecard {
 		sqlaccess.ScorecardChecks(),   // M6-A15
 		tables.ScorecardChecks(),      // M6-A21
 		auth.PersonalChecks(),         // M6-A21
+		admin.PgConnChecks(),          // PC07
 	} {
 		sc.Add(checks...)
 	}

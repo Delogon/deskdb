@@ -35,7 +35,7 @@ func adminChecks() []scorecard.Check {
 	var all []scorecard.Check
 	for _, g := range [][]scorecard.Check{
 		EntryChecks(), AccessChecks(), PostgresChecks(), ServerChecks(), DatabaseChecks(),
-		FilesystemChecks(), RoleChecks(), TLSChecks(), PostQuantumChecks(),
+		FilesystemChecks(), RoleChecks(), TLSChecks(), PostQuantumChecks(), PgConnChecks(),
 	} {
 		all = append(all, g...)
 	}

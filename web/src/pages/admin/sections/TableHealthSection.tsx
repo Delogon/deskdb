@@ -25,6 +25,9 @@ export function TableHealthSection() {
   const largest = data.largest ?? []
   const attention = data.attention ?? []
   const jobs = data.jobs ?? []
+  const appDatabases = data.appDatabases ?? []
+  // A size of 0 is a database that was not measured yet.
+  const bytes = (n: number) => (n > 0 ? sizeOf(n, locale) : '–')
 
   const sizeTable = (rows: Row[], caption: string) => (
     <div className="overflow-x-auto rounded-xl border border-[var(--db-border)]">
@@ -136,6 +139,50 @@ export function TableHealthSection() {
         <h3 className="text-sm font-semibold">{t.healthAdminLargest}</h3>
         {sizeTable(largest, t.healthAdminLargest)}
       </section>
+
+      {appDatabases.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">{t.healthAdminAppDatabases}</h3>
+          <div className="overflow-x-auto rounded-xl border border-[var(--db-border)]">
+            <table className="w-full text-left text-sm">
+              <caption className="sr-only">{t.healthAdminAppDatabases}</caption>
+              <thead className="bg-[var(--db-surface)] text-xs text-[var(--db-text-muted)]">
+                <tr>
+                  <th scope="col" className={th}>
+                    {t.healthColDatabase}
+                  </th>
+                  <th scope="col" className={`${th} text-right`}>
+                    {t.healthColSize}
+                  </th>
+                  <th scope="col" className={`${th} text-right`}>
+                    {t.healthColLimit}
+                  </th>
+                  <th scope="col" className={`${th} text-right`}>
+                    {t.healthColSizeGrowth}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {appDatabases.map((d) => (
+                  <tr key={d.name} className="border-t border-[var(--db-border-subtle)]">
+                    <th scope="row" className="px-3 py-2 font-medium">
+                      {d.database}
+                    </th>
+                    <td className="px-3 py-2 text-right tabular-nums">{bytes(d.sizeBytes)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {d.sizeLimitBytes > 0 ? sizeOf(d.sizeLimitBytes, locale) : t.healthNoLimit}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {d.bytesGrowthPerDay < 0 ? '−' : ''}
+                      {sizeOf(Math.abs(d.bytesGrowthPerDay), locale)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </div>
   )
 }

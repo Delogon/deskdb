@@ -24,7 +24,8 @@ func TestScorecardHasEveryCheckInOrder(t *testing.T) {
 		" ai_tls ai_private_endpoint ai_redaction" +
 		" agents_https agents_unused agents_manage agents_idle_power" +
 		" sql_role sql_unused" +
-		" personal_unflagged personal_idle_token"
+		" personal_unflagged personal_idle_token" +
+		" pg_endpoint pg_login_rights pg_appdb_size pg_unused"
 	if got := strings.Join(ids, " "); got != want {
 		t.Fatalf("checks:\n%s\nwant\n%s", got, want)
 	}

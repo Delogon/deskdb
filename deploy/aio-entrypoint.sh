@@ -66,7 +66,8 @@ TLS_DIR="$DATA/pgtls"
 HBA_DIR="$DATA/pg_hba.d"
 HBA_INCLUDE="$HBA_DIR/pgconn.conf"
 # Written once deskdb_owner has what the database logins need (see pgconn_sql).
-PGCONN_GRANTS="$DATA/pgconn.grants"
+# A new grant gets a new number, so that an existing install runs them again.
+PGCONN_GRANTS="$DATA/pgconn.grants.2"
 
 log() { printf 'aio: %s\n' "$*"; }
 
@@ -428,6 +429,8 @@ pgconn_sql() {
 		"DO \$\$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'deskdb_owner' AND NOT rolcreaterole) THEN ALTER ROLE deskdb_owner CREATEROLE; END IF; END \$\$;" \
 		"GRANT EXECUTE ON FUNCTION pg_catalog.pg_reload_conf() TO deskdb_owner;" \
 		"GRANT SET ON PARAMETER temp_file_limit TO deskdb_owner;" \
+		"GRANT SELECT ON pg_catalog.pg_hba_file_rules TO deskdb_owner;" \
+		"GRANT EXECUTE ON FUNCTION pg_catalog.pg_hba_file_rules() TO deskdb_owner;" \
 		"REVOKE EXECUTE ON FUNCTION lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea), lo_put(oid, bigint, bytea), lowrite(integer, bytea) FROM PUBLIC;"
 }
 mark_pgconn_grants() {

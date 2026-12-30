@@ -15,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/pgconn"
 )
 
 // The instance-wide list for administrators: the largest tables, the tables
@@ -47,6 +48,8 @@ type AdminOverview struct {
 	Attention []AdminTable `json:"attention" nullable:"false"`
 	// Jobs are the queued and running heavy jobs of the whole instance.
 	Jobs []jobs.HeavyStatus `json:"jobs" nullable:"false"`
+	// AppDatabases are the app databases with size and growth (PC07).
+	AppDatabases []pgconn.AppSize `json:"appDatabases" nullable:"false"`
 }
 
 // Overview builds the instance-wide view.
@@ -120,6 +123,9 @@ func (s *Service) Overview(ctx context.Context) (AdminOverview, error) {
 		out.Attention = out.Attention[:adminAttention]
 	}
 	out.Jobs = append(out.Jobs, heavy...)
+	if out.AppDatabases, err = pgconn.AppSizes(ctx, s.o.Pool); err != nil {
+		return AdminOverview{}, err
+	}
 	return out, nil
 }
 

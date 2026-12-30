@@ -33,6 +33,7 @@ func (a *App) wireDataShapes(opts Options, module moduleLogger) error {
 		func() error { return a.wireAppDatabases(opts) },
 
 		// PC07
+		func() error { a.Metrics.RegisterPgConnections(opts.Pool); return nil },
 
 		// M8-P01
 		func() error { a.wirePages(opts.Pool); return nil },

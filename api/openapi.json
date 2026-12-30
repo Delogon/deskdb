@@ -476,6 +476,12 @@
       "AdminOverview": {
         "additionalProperties": false,
         "properties": {
+          "appDatabases": {
+            "items": {
+              "$ref": "#/components/schemas/AppSize"
+            },
+            "type": "array"
+          },
           "attention": {
             "items": {
               "$ref": "#/components/schemas/AdminTable"
@@ -513,7 +519,8 @@
           "largeRows",
           "largest",
           "attention",
-          "jobs"
+          "jobs",
+          "appDatabases"
         ],
         "type": "object"
       },
@@ -1247,6 +1254,43 @@
             "type": "integer"
           }
         },
+        "type": "object"
+      },
+      "AppSize": {
+        "additionalProperties": false,
+        "properties": {
+          "bytesGrowthPerDay": {
+            "description": "Average over the last 30 days, 0 on the first day.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "database": {
+            "type": "string"
+          },
+          "measuredAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "0 before the first measurement.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sizeLimitBytes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "database",
+          "sizeBytes",
+          "sizeLimitBytes",
+          "bytesGrowthPerDay"
+        ],
         "type": "object"
       },
       "ApproveBody": {

@@ -140,6 +140,11 @@ ALTER ROLE deskdb_owner CREATEROLE;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_reload_conf() TO deskdb_owner;
 -- Optional: lets DeskDB limit the temporary files of each login (64 MB).
 GRANT SET ON PARAMETER temp_file_limit TO deskdb_owner;
+-- Optional, in DeskDB's database: lets the check read the rules of pg_hba.conf,
+-- for the scorecard row about the endpoint. Read-only. If your rules hold a
+-- password (LDAP or RADIUS options), the role can then read it.
+GRANT SELECT ON pg_catalog.pg_hba_file_rules TO deskdb_owner;
+GRANT EXECUTE ON FUNCTION pg_catalog.pg_hba_file_rules() TO deskdb_owner;
 -- Optional, in DeskDB's database: functions that PostgreSQL lets every role
 -- call and that write (POSTGRES.md, "What a read connection can still do").
 REVOKE EXECUTE ON FUNCTION lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea),

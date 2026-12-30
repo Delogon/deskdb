@@ -152,6 +152,12 @@ func PostgresMaxConnections(p Profile) int {
 // administrator's psql.
 const ConnectionHeadroom = 5
 
+// MaintainPoolSize is the owner pool of `deskdb maintain`: two job workers,
+// the queue's own polling, the server lock's connection, and the second
+// connection of a job on a PostgreSQL login, whose first one holds the login's
+// lock. Connections are opened when they are needed.
+const MaintainPoolSize = 6
+
 // PostgresConf renders the settings as a postgresql.conf snippet.
 func PostgresConf(p Profile, walCompression string) string {
 	var b strings.Builder

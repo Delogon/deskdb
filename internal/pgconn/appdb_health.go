@@ -137,7 +137,7 @@ func (a *AppDatabases) Maintain(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
-	errs = append(errs, a.alert(ctx))
+	errs = append(errs, a.noteSizes(ctx), a.alert(ctx)) // PC07: noteSizes
 	return errors.Join(errs...)
 }
 

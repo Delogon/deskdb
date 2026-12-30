@@ -38,6 +38,8 @@ const sectionLabels: Record<string, keyof Messages> = {
   storage: 'opsSectionStorage',
   system: 'opsSectionSystem',
   encryption: 'encryptionSection',
+  alerts: 'alertsSection',
+  'table-health': 'healthAdminSection',
 }
 
 /** The translation of a check's title or reason, or what the server sent (a check a module added). */

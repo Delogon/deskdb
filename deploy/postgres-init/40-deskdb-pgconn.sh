@@ -16,6 +16,9 @@ ALTER ROLE deskdb_owner CREATEROLE;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_reload_conf() TO deskdb_owner;
 -- Each login gets a limit on the disk its queries may use for temporary files.
 GRANT SET ON PARAMETER temp_file_limit TO deskdb_owner;
+-- The check reads the rules of pg_hba.conf for the setup scorecard. Read-only.
+GRANT SELECT ON pg_catalog.pg_hba_file_rules TO deskdb_owner;
+GRANT EXECUTE ON FUNCTION pg_catalog.pg_hba_file_rules() TO deskdb_owner;
 -- By default every role may store large objects.
 REVOKE EXECUTE ON FUNCTION lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea),
 	lo_put(oid, bigint, bytea), lowrite(integer, bytea) FROM PUBLIC;
