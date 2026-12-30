@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -69,23 +70,31 @@ func TestLoginsCannotFillTheNotificationQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stop atomic.Bool
-	flooded := make(chan struct{})
-	go func() {
-		defer close(flooded)
-		// Bounded, whatever happens: 400 kB in each round.
-		for range 400 {
-			if stop.Load() || notify(flood) != nil {
-				return
+	// Several at once: they wait for each other's commits, which is what shows them.
+	flooding := []*pgx.Conn{flood}
+	for range 3 {
+		flooding = append(flooding, f.mustConnect(writer, writer.Database))
+	}
+	var flooded sync.WaitGroup
+	for _, c := range flooding {
+		flooded.Go(func() {
+			// Bounded, whatever happens: 400 kB in each round.
+			for range 200 {
+				if stop.Load() || notify(c) != nil {
+					return
+				}
 			}
-		}
-	}()
+		})
+	}
 	if err := w.Check(ctx); err != nil {
 		t.Errorf("check: %v", err)
 	}
 	stop.Store(true)
-	<-flooded
-	if flood.Ping(ctx) == nil {
-		t.Error("the session that notifies goes on")
+	flooded.Wait()
+	for i, c := range flooding {
+		if c.Ping(ctx) == nil {
+			t.Errorf("session %d that notifies goes on", i)
+		}
 	}
 	if holder.Ping(ctx) == nil {
 		t.Error("the session that holds the queue goes on")
@@ -113,7 +122,7 @@ func TestLoginsCannotFillTheNotificationQueue(t *testing.T) {
 			said = fmt.Sprint(a.Severity, a.Args["logins"])
 		}
 	}
-	if !strings.Contains(said, "warning") || !strings.Contains(said, reader.Role) {
+	if !strings.Contains(said, "warning") || !strings.Contains(said, reader.Role) || !strings.Contains(said, writer.Database) {
 		t.Errorf("the alert says %q", said)
 	}
 }

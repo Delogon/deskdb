@@ -332,6 +332,10 @@ func urlQuery(s string) string {
 // compares words.
 func TestFullTextMixedStateFallsBack(t *testing.T) {
 	f := newFTFixture(t, 1500)
+	// The job must not index the last field while the test looks at it.
+	if err := f.s.app.Settings.Update(context.Background(), userID(f.s, adminEmail), map[string]any{advisor.KeyAutoIndex: false}); err != nil {
+		t.Fatal(err)
+	}
 	var others []uuid.UUID // every text field but the passport field
 	for _, id := range f.textFields() {
 		if id != f.passprt.ID {
