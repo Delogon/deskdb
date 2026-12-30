@@ -1,5 +1,3 @@
-//go:build integration
-
 package integration
 
 // M7-D13 review fixes: failed requests are rate limited, a repeat key covers

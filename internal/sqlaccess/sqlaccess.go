@@ -198,13 +198,23 @@ func (s *Service) EnabledBases(ctx context.Context, baseIDs []uuid.UUID) (map[uu
 // that drop them.
 func lockKey(baseID uuid.UUID) string { return "sqlaccess:" + baseID.String() }
 
+// lockViews takes that lock until tx ends. It comes before the row of the base
+// in deskdb.sql_bases, always: taken the other way round, a change of the
+// setting and a schema change wait for each other.
+func lockViews(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey(baseID)); err != nil {
+		return fmt.Errorf("sqlaccess: lock the views: %w", err)
+	}
+	return nil
+}
+
 // ensureViews builds the views of a base when they are stale or missing and
 // returns their layout.
 func (s *Service) ensureViews(ctx context.Context, baseID uuid.UUID) (*Layout, error) {
 	var out *Layout
 	err := pgx.BeginFunc(ctx, s.opts.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey(baseID)); err != nil {
-			return fmt.Errorf("sqlaccess: lock the views: %w", err)
+		if err := lockViews(ctx, tx, baseID); err != nil {
+			return err
 		}
 		st, stored, err := settingOf(ctx, tx, baseID)
 		if err != nil {
@@ -267,8 +277,8 @@ func dropViews(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) error {
 	}
 	// Wait for a build of the views that is under way, so that what it made
 	// is dropped too.
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey(baseID)); err != nil {
-		return fmt.Errorf("sqlaccess: lock the views: %w", err)
+	if err := lockViews(ctx, tx, baseID); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `DROP SCHEMA IF EXISTS `+sqlbuilder.Ident(viewSchema(schema))+` CASCADE`); err != nil {
 		return fmt.Errorf("sqlaccess: drop the views: %w", err)

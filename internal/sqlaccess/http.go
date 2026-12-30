@@ -162,6 +162,9 @@ func (s *Service) UpdateAccess(ctx context.Context, actor auth.Actor, baseID uui
 
 func setEnabled(ctx context.Context, tx pgx.Tx, actor auth.Actor, workspaceID, baseID uuid.UUID, enabled bool) error {
 	var before bool
+	if err := lockViews(ctx, tx, baseID); err != nil {
+		return err
+	}
 	err := tx.QueryRow(ctx, `SELECT enabled FROM deskdb.sql_bases WHERE base_id = $1 FOR UPDATE`, baseID).Scan(&before)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("sqlaccess: read the setting: %w", err)
@@ -191,6 +194,9 @@ func setEnabled(ctx context.Context, tx pgx.Tx, actor auth.Actor, workspaceID, b
 // either way drops the views, so the next statement builds them anew.
 func setPersonalData(ctx context.Context, tx pgx.Tx, actor auth.Actor, workspaceID, baseID uuid.UUID, on bool) error {
 	var enabled, before bool
+	if err := lockViews(ctx, tx, baseID); err != nil {
+		return err
+	}
 	err := tx.QueryRow(ctx, `SELECT enabled, personal_data FROM deskdb.sql_bases WHERE base_id = $1 FOR UPDATE`, baseID).Scan(&enabled, &before)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("sqlaccess: read the setting: %w", err)

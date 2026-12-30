@@ -1,5 +1,3 @@
-//go:build integration
-
 package integration
 
 // PC04: app databases. The admin API runs on a server process, and the test
