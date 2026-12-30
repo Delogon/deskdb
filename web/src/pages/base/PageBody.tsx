@@ -2,7 +2,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import type { Page, PageBlock } from '../../lib/api/pages'
 import { useSession } from '../../lib/api/queries'
-import { type Messages, useI18n } from '../../lib/i18n'
+import { type PageMessages, usePageText } from '../../locales/pages'
 import { BlockHost } from './BlockHost'
 import { BlockPageContext } from './blocks/context'
 import { builtinVariables, type PageSearch, readVariables, writeVariable } from './pageVariables'
@@ -15,18 +15,18 @@ export function readingOrder(blocks: readonly PageBlock[]): PageBlock[] {
 }
 
 /** A name for every block's landmark; blocks of the same name are numbered. */
-function blockNames(blocks: readonly PageBlock[], t: Messages): string[] {
+function blockNames(blocks: readonly PageBlock[], text: PageMessages): string[] {
   const kinds: Record<string, string> = {
-    heading: t.pageBlockHeading,
-    text: t.pageBlockText,
-    links: t.pageBlockLinks,
+    heading: text.pageBlockHeading,
+    text: text.pageBlockText,
+    links: text.pageBlockLinks,
   }
   const seen = new Map<string, number>()
   return blocks.map(({ type, props }) => {
     const own = [props.title, props.label, type === 'heading' ? props.text : undefined].find(
       (value): value is string => typeof value === 'string' && value.trim() !== '',
     )
-    const name = own ?? kinds[type] ?? t.pageBlockGeneric
+    const name = own ?? kinds[type] ?? text.pageBlockGeneric
     const count = (seen.get(name) ?? 0) + 1
     seen.set(name, count)
     return count > 1 ? `${name} ${count}` : name
@@ -44,7 +44,7 @@ export function PageBody({
   search: PageSearch
   onSearch: (change: (search: PageSearch) => PageSearch) => void
 }) {
-  const { t } = useI18n()
+  const text = usePageText()
   const { session } = useSession()
   const declared = page.document.variables ?? []
   const set = readVariables(declared, search)
@@ -60,7 +60,7 @@ export function PageBody({
   )
 
   const blocks = readingOrder(page.document.blocks)
-  const names = blockNames(blocks, t)
+  const names = blockNames(blocks, text)
   const hasTitle = blocks.some((block) => block.type === 'heading' && block.props.level === 1)
   const context = useMemo(
     () => ({ baseId: page.baseId, pageId: page.id, headingOffset: hasTitle ? 0 : 1 }),
@@ -68,7 +68,7 @@ export function PageBody({
   )
 
   if (blocks.length === 0) {
-    return <p className="text-sm text-[var(--db-text-muted)]">{t.pageEmpty}</p>
+    return <p className="text-sm text-[var(--db-text-muted)]">{text.pageEmpty}</p>
   }
   return (
     <BlockPageContext.Provider value={context}>

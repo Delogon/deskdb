@@ -10,6 +10,7 @@ import { useI18n } from '../../lib/i18n'
 import { lazyDialog } from '../../lib/lazyDialog'
 import { usePermissionsIn } from '../../lib/permissions'
 import { useBaseRealtime, useWorkspaceRealtime } from '../../lib/realtime-context'
+import { usePageText } from '../../locales/pages'
 import { PageBody } from './PageBody'
 import type { PageSearch } from './pageVariables'
 import { TableTabBar } from './TableTabBar'
@@ -32,6 +33,7 @@ export function PagePage({
   search: PageSearch
 }) {
   const { t } = useI18n()
+  const text = usePageText()
   const navigate = useNavigate()
   const { session } = useSession()
   const baseQuery = useBase(baseId)
@@ -87,13 +89,13 @@ export function PagePage({
         <div className="mx-auto w-full max-w-6xl px-3 py-4 md:px-6 md:py-6">
           {gone ? (
             <div className="space-y-2 text-sm">
-              <p>{t.pageGone}</p>
+              <p>{text.pageGone}</p>
               <Link
                 to="/bases/$baseId"
                 params={{ baseId }}
                 className={`rounded text-[var(--db-accent)] underline ${focusRing}`}
               >
-                {t.pageToBase}
+                {text.pageToBase}
               </Link>
             </div>
           ) : page ? (
@@ -113,7 +115,7 @@ export function PagePage({
             <div role="alert" className="space-y-2 text-sm">
               <p>{describeError(query.error)}</p>
               <Button variant="quiet" onClick={() => void query.refetch()}>
-                {t.pageBlockRetry}
+                {text.pageBlockRetry}
               </Button>
             </div>
           ) : (

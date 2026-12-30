@@ -2966,20 +2966,6 @@ export const en = {
   healthNoLimit: 'None',
 
   // M8-P03
-  pageNotAvailable: 'Not available to you',
-  pageGone: 'This page does not exist or is not available to you.',
-  pageToBase: 'Back to the base',
-  pageEmpty: 'This page has no blocks yet.',
-  pageBlockBroken: 'This block could not be shown.',
-  pageBlockUnknown: 'This kind of block is not available in this version.',
-  pageBlockTimeout: 'This block took too long to load.',
-  pageBlockRetry: 'Try again',
-  pageDrift: 'This block needs attention',
-  pageBlockHeading: 'Heading',
-  pageBlockText: 'Text',
-  pageBlockLinks: 'Links',
-  pageBlockGeneric: 'Block',
-
   // M8-P04
   automationTriggerButton: 'A button on a page is pressed',
   automationButtonTable: 'Table of the record it passes',
