@@ -59,6 +59,28 @@ export interface BlockProps {
     /** Text with *emphasis*, **bold**, lists and [links](https://example.org). No HTML and no images. At most 10000 characters. */
     markdown: string
   }
+  view: {
+    /** Narrows the view further. A value can be a variable of the page. */
+    filter?: {
+      args?: Array<Filter>
+      fieldId?: string
+      operator: string
+      value?: unknown
+    }
+    /** How many records to show at once. */
+    pageSize?: number
+    /** The table of the view. */
+    tableId: string
+    /** A shared view of the table. */
+    viewId: string
+  }
 }
 
 export type BlockType = keyof BlockProps
+
+export interface Filter {
+  args?: Array<Filter>
+  fieldId?: string
+  operator: string
+  value?: unknown
+}

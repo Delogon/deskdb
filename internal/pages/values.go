@@ -2,19 +2,14 @@ package pages
 
 import (
 	"encoding/json"
+	"slices"
 
 	"github.com/Delogon/deskdb/internal/api"
-	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/records"
+	"github.com/Delogon/deskdb/internal/tables"
 )
-
-// Viewer is the person who looks at a page.
-type Viewer struct {
-	Actor auth.Actor
-}
-
-// DataServices is what blocks read with. The page data endpoint defines the
-// methods.
-type DataServices interface{}
 
 // Values are the values of page variables by name, as JSON.
 type Values map[string]json.RawMessage
@@ -36,54 +31,158 @@ func VarName(value any) (string, bool) {
 	return "", false
 }
 
-// ResolveFilter puts the values of variables into a filter. A condition whose
-// variable is unset matches everything, and so do an "or" with such a
-// condition and a group left without conditions. A nil result matches
-// everything. The filter given is not changed.
-func ResolveFilter(f *api.Filter, vars Values) *api.Filter {
+// binder puts the values of variables into filters.
+//
+// A condition whose variable is unset matches everything, and so do an "or"
+// with such a condition and a group left without conditions. A value is
+// fitted to the field it is compared with:
+//
+//   - a date or a range compared with a date and time stands for whole days in
+//     the workspace's time zone, and now compared with a date for today;
+//   - with a range, "is" means within it, "is not" outside it, and the other
+//     comparisons look at its start or its end;
+//   - several chosen options match any of them, or none of them when the
+//     condition is negative.
+type binder struct {
+	vars Values
+	// types are the variables' types by name, the built-in ones included.
+	types map[string]string
+	// days says when a day begins and ends in the workspace's time zone.
+	days map[string]daySpan
+}
+
+// daySpan is a day as two moments: its start, and that of the next day.
+type daySpan struct{ start, end string }
+
+// dateRange is the value of a dateRange variable. An open end is absent.
+type dateRange struct {
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
+}
+
+// bind returns the filter with values in the place of its variables; nil
+// matches everything. The filter given is not changed.
+func (b binder) bind(t tables.Table, f *api.Filter) *api.Filter {
 	if f == nil {
 		return nil
 	}
-	out := *f
-	if name, ok := VarName(f.Value); ok {
-		raw, set := vars[name]
-		var v any
-		if !set || json.Unmarshal(raw, &v) != nil || v == nil {
-			return nil
-		}
-		out.Value = v
-		return &out
-	}
 	if len(f.Args) == 0 {
-		return &out
+		name, ok := VarName(f.Value)
+		if !ok {
+			return f
+		}
+		return b.condition(t, *f, name)
 	}
-	out.Args = make([]api.Filter, 0, len(f.Args))
+	args := make([]api.Filter, 0, len(f.Args))
 	for i := range f.Args {
-		arg := ResolveFilter(&f.Args[i], vars)
+		arg := b.bind(t, &f.Args[i])
 		switch {
 		case arg != nil:
-			out.Args = append(out.Args, *arg)
+			args = append(args, *arg)
 		case f.Operator == "or":
 			return nil
 		}
 	}
-	if len(out.Args) == 0 {
-		return nil
-	}
-	return &out
+	return group(f.Operator, args)
 }
 
-// FilterVars lists the variables a filter uses.
-func FilterVars(f *api.Filter) []string {
-	if f == nil {
+// group joins conditions; without any it is nil.
+func group(operator string, args []api.Filter) *api.Filter {
+	if len(args) == 0 {
 		return nil
 	}
-	var out []string
-	if name, ok := VarName(f.Value); ok {
-		out = append(out, name)
+	return &api.Filter{Operator: operator, Args: args}
+}
+
+func (b binder) condition(t tables.Table, f api.Filter, name string) *api.Filter {
+	raw, set := b.vars[name]
+	var value any
+	if !set || kernel.Unmarshal(raw, &value) != nil || value == nil {
+		return nil
 	}
-	for i := range f.Args {
-		out = append(out, FilterVars(&f.Args[i])...)
+	if list, ok := value.([]any); ok {
+		return anyOf(f, list)
 	}
-	return out
+	granularity := ""
+	if f.FieldID != nil {
+		if field, ok := t.Field(*f.FieldID); ok {
+			granularity = records.DateGranularity(field)
+		}
+	}
+	switch {
+	case granularity == "":
+	case name == VarNow:
+		if granularity == "date" {
+			return b.condition(t, f, VarToday)
+		}
+	case b.types[name] == VarDateRange:
+		var span dateRange
+		if json.Unmarshal(raw, &span) != nil {
+			return nil
+		}
+		return b.within(f, span, granularity)
+	case b.types[name] == VarDate && granularity == "moment":
+		day, _ := value.(string)
+		return b.within(f, dateRange{From: day, To: day}, granularity)
+	}
+	f.Value = value
+	return &f
+}
+
+// anyOf compares a field with several options.
+func anyOf(f api.Filter, options []any) *api.Filter {
+	operator := "or"
+	if f.Operator == string(fieldtypes.OpNeq) || f.Operator == string(fieldtypes.OpNotContains) {
+		operator = "and"
+	}
+	args := make([]api.Filter, len(options))
+	for i, option := range options {
+		args[i] = f
+		args[i].Value = option
+	}
+	return group(operator, args)
+}
+
+// within compares a date field with a range of days.
+func (b binder) within(f api.Filter, span dateRange, granularity string) *api.Filter {
+	compare := func(op fieldtypes.Operator, value string) api.Filter {
+		return api.Filter{Operator: string(op), FieldID: f.FieldID, Value: value}
+	}
+	// The four edges, each absent when that end of the range is open.
+	edge := func(day string, onDate, onMoment fieldtypes.Operator, moment func(daySpan) string) []api.Filter {
+		if day == "" {
+			return nil
+		}
+		if granularity == "date" {
+			return []api.Filter{compare(onDate, day)}
+		}
+		return []api.Filter{compare(onMoment, moment(b.days[day]))}
+	}
+	start := func(d daySpan) string { return d.start }
+	end := func(d daySpan) string { return d.end }
+	notBefore := edge(span.From, fieldtypes.OpGte, fieldtypes.OpGte, start)
+	before := edge(span.From, fieldtypes.OpLt, fieldtypes.OpLt, start)
+	notAfter := edge(span.To, fieldtypes.OpLte, fieldtypes.OpLt, end)
+	after := edge(span.To, fieldtypes.OpGt, fieldtypes.OpGte, end)
+
+	switch fieldtypes.Operator(f.Operator) {
+	case fieldtypes.OpEq:
+		return group("and", slices.Concat(notBefore, notAfter))
+	case fieldtypes.OpNeq:
+		outside := slices.Concat(before, after)
+		if len(outside) == 0 {
+			return nil
+		}
+		// As for any "is not", an empty value is not in the range.
+		return group("or", append(outside, api.Filter{Operator: string(fieldtypes.OpIsEmpty), FieldID: f.FieldID}))
+	case fieldtypes.OpGte:
+		return group("and", notBefore)
+	case fieldtypes.OpLt:
+		return group("and", before)
+	case fieldtypes.OpLte:
+		return group("and", notAfter)
+	case fieldtypes.OpGt:
+		return group("and", after)
+	}
+	return &f // a test for empty takes no value
 }
