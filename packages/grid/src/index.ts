@@ -2,6 +2,7 @@ export {
   encodeClipboardHTML,
   encodeTSV,
   formatClipboardCell,
+  formatPlainCell,
   isOwnCopy,
   numberText,
   ownNumberPaste,

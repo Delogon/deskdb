@@ -217,6 +217,18 @@ export function formatClipboardCell(
   column: GridColumn,
   users: readonly GridUser[] = [],
 ): string {
+  if (column.type === 'longText' && column.options?.richText === true && value != null) {
+    return htmlText(inertHTML(String(value).replace(/<\/(p|div|li)>/gi, '</$1><br>'))).trimEnd()
+  }
+  return formatPlainCell(value, column, users)
+}
+
+/** The same without reading rich text: its markup stays as it is. */
+export function formatPlainCell(
+  value: unknown,
+  column: GridColumn,
+  users: readonly GridUser[] = [],
+): string {
   if (value == null) return ''
   switch (column.type) {
     case 'attachment':
@@ -257,11 +269,6 @@ export function formatClipboardCell(
             .map((id) => column.linkLabels?.[id] ?? id)
             .join(', ')
         : ''
-    case 'longText':
-      if (column.options?.richText === true) {
-        return htmlText(inertHTML(String(value).replace(/<\/(p|div|li)>/gi, '</$1><br>'))).trimEnd()
-      }
-      return String(value)
     default:
       return String(value)
   }

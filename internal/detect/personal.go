@@ -2,7 +2,6 @@ package detect
 
 import (
 	"net/mail"
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -43,18 +42,18 @@ type PersonalHit struct {
 }
 
 var (
-	phonePattern    = regexp.MustCompile(`^[+\d][\d\s().\-/]{5,24}\d$`)
-	ssnPattern      = regexp.MustCompile(`^(\d{3})-(\d{2})-(\d{4})$`)
-	ninoPattern     = regexp.MustCompile(`^[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z]\s?\d{2}\s?\d{2}\s?\d{2}\s?[A-D]$`)
-	ahvPattern      = regexp.MustCompile(`^756\.\d{4}\.\d{4}\.\d{2}$`)
-	steuerIDPattern = regexp.MustCompile(`^[1-9]\d{10}$`)
+	phonePattern    = pattern(`^[+\d][\d\s().\-/]{5,24}\d$`)
+	ssnPattern      = pattern(`^(\d{3})-(\d{2})-(\d{4})$`)
+	ninoPattern     = pattern(`^[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z]\s?\d{2}\s?\d{2}\s?\d{2}\s?[A-D]$`)
+	ahvPattern      = pattern(`^756\.\d{4}\.\d{4}\.\d{2}$`)
+	steuerIDPattern = pattern(`^[1-9]\d{10}$`)
 	// A postal code and a town: 10115 Berlin, 1011 AB Amsterdam, SW1A 1AA.
-	postalTownPattern = regexp.MustCompile(`^(\d{5}|\d{4}\s?[A-Z]{2})\s+\p{L}[\p{L}.\-' ]{1,40}$`)
-	datePattern       = regexp.MustCompile(`^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})$`)
-	ukPostcodePattern = regexp.MustCompile(`^[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}$`)
+	postalTownPattern = pattern(`^(\d{5}|\d{4}\s?[A-Z]{2})\s+\p{L}[\p{L}.\-' ]{1,40}$`)
+	datePattern       = pattern(`^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})$`)
+	ukPostcodePattern = pattern(`^[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}$`)
 	// A street and a house number, in either order.
-	streetFirstPattern  = regexp.MustCompile(`^\p{Lu}[\p{L}.\-' ]{2,40}\s\d{1,4}\s?[a-zA-Z]?(\s?[-/]\s?\d{1,4})?$`)
-	streetLastPattern   = regexp.MustCompile(`^\d{1,4}[a-zA-Z]?\s\p{Lu}[\p{L}.\-' ]{2,40}$`)
+	streetFirstPattern  = pattern(`^\p{Lu}[\p{L}.\-' ]{2,40}\s\d{1,4}\s?[a-zA-Z]?(\s?[-/]\s?\d{1,4})?$`)
+	streetLastPattern   = pattern(`^\d{1,4}[a-zA-Z]?\s\p{Lu}[\p{L}.\-' ]{2,40}$`)
 	streetWordSuffixes  = []string{"straße", "strasse", "str.", "weg", "allee", "platz", "gasse", "ring", "damm", "ufer", "chaussee", "street", "road", "avenue", "lane", "drive", "boulevard", "way", "st.", "rd.", "ave."}
 	streetWordInfixOnly = []string{" street", " road", " avenue", " lane", " drive", " boulevard", " way"}
 )
@@ -121,7 +120,7 @@ func IsEmail(s string) bool {
 
 // IsPhone checks the shape of a phone number: 7 to 15 digits, and not a date.
 func IsPhone(s string) bool {
-	if !phonePattern.MatchString(s) || datePattern.MatchString(s) {
+	if !phonePattern().MatchString(s) || datePattern().MatchString(s) {
 		return false
 	}
 	digits := 0
@@ -166,16 +165,16 @@ func IsIBAN(s string) bool {
 // digit).
 func IsNationalID(s string) bool {
 	switch {
-	case ssnPattern.MatchString(s):
-		m := ssnPattern.FindStringSubmatch(s)
+	case ssnPattern().MatchString(s):
+		m := ssnPattern().FindStringSubmatch(s)
 		return m[1] != "000" && m[1] != "666" && m[1][0] != '9' && m[2] != "00" && m[3] != "0000"
-	case ninoPattern.MatchString(strings.ToUpper(s)):
+	case ninoPattern().MatchString(strings.ToUpper(s)):
 		up := strings.ToUpper(s)
 		return !strings.HasPrefix(up, "BG") && !strings.HasPrefix(up, "GB") && !strings.HasPrefix(up, "NK") &&
 			!strings.HasPrefix(up, "KN") && !strings.HasPrefix(up, "TN") && !strings.HasPrefix(up, "NT") && !strings.HasPrefix(up, "ZZ")
-	case ahvPattern.MatchString(s):
+	case ahvPattern().MatchString(s):
 		return ean13Valid(strings.ReplaceAll(s, ".", ""))
-	case steuerIDPattern.MatchString(s):
+	case steuerIDPattern().MatchString(s):
 		return steuerIDValid(s)
 	}
 	return false
@@ -222,10 +221,10 @@ func IsPostalAddress(s string) bool {
 	if utf8.RuneCountInString(s) > 60 {
 		return false
 	}
-	if postalTownPattern.MatchString(s) || ukPostcodePattern.MatchString(strings.ToUpper(s)) {
+	if postalTownPattern().MatchString(s) || ukPostcodePattern().MatchString(strings.ToUpper(s)) {
 		return true
 	}
-	if !streetFirstPattern.MatchString(s) && !streetLastPattern.MatchString(s) {
+	if !streetFirstPattern().MatchString(s) && !streetLastPattern().MatchString(s) {
 		return false
 	}
 	low := strings.ToLower(s)

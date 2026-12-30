@@ -7,7 +7,6 @@
 package detect
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -35,7 +34,7 @@ const (
 	fieldTypesMaxPrecision     = 10
 )
 
-var fieldTypesDayPattern = regexp.MustCompile(`^(\d{1,2})([./\-])(\d{1,2})[./\-](\d{2,4})(?:[ T].*)?$`)
+var fieldTypesDayPattern = pattern(`^(\d{1,2})([./\-])(\d{1,2})[./\-](\d{2,4})(?:[ T].*)?$`)
 
 // FieldTypeNumber is one cell read as a number.
 type FieldTypeNumber struct {
@@ -97,7 +96,7 @@ func FieldTypeOf(values []string, decimal string, r FieldTypeReader) *FieldTypeS
 	}
 	// Values shaped like dates are dates or nothing: an ambiguous day and
 	// month must not end up as a select or a phone number.
-	if fieldTypesAll(filled, func(s string) bool { return datePattern.MatchString(s) || fieldTypesDayPattern.MatchString(s) }) {
+	if fieldTypesAll(filled, func(s string) bool { return datePattern().MatchString(s) || fieldTypesDayPattern().MatchString(s) }) {
 		if len(filled) < fieldTypesMinFilled {
 			return nil
 		}
@@ -156,7 +155,7 @@ func fieldTypesYesNo(filled []string, records int) bool {
 func fieldTypesDates(filled []string, r FieldTypeReader, found func(FieldTypeSuggestion) *FieldTypeSuggestion) *FieldTypeSuggestion {
 	var slash, dot, dmy, mdy bool
 	for _, v := range filled {
-		m := fieldTypesDayPattern.FindStringSubmatch(v)
+		m := fieldTypesDayPattern().FindStringSubmatch(v)
 		if m == nil {
 			continue
 		}

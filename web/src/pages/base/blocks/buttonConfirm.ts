@@ -1,6 +1,6 @@
 // What the question before a button acts names: the record and the values, by
 // what a person calls them.
-import { formatClipboardCell } from '@deskdb/grid'
+import { formatClipboardCell, formatPlainCell } from '@deskdb/grid'
 import { useQueryClient } from '@tanstack/react-query'
 import { numberToText } from '../../../lib/api/exact'
 import type { Field, Table } from '../../../lib/api/generated'
@@ -23,7 +23,7 @@ export function useConfirmation(props: BlockProps['button']) {
 
   const table = (id: string) => queryClient.fetchQuery(tableOptions(id))
 
-  const show = (field: Field, value: unknown): string => {
+  const show = (field: Field, value: unknown, format = formatPlainCell): string => {
     if (field.type === 'number') {
       const exact = numberToText(value as number | string)
       return new Intl.NumberFormat(locale, { maximumFractionDigits: 10 }).format(exact as never)
@@ -39,7 +39,7 @@ export function useConfirmation(props: BlockProps['button']) {
         return new Intl.DateTimeFormat(locale, style).format(at)
       }
     }
-    return formatClipboardCell(value, toGridColumn(field), members)
+    return format(value, toGridColumn(field), members)
   }
 
   /** What a record is called. */
@@ -47,7 +47,10 @@ export function useConfirmation(props: BlockProps['button']) {
     const record = await queryClient.fetchQuery(recordOptions(of.id, recordId))
     const primary = primaryField(of)
     const value = primary ? record.values?.[primary.id] : undefined
-    return (primary && value != null && show(primary, value).trim()) || t.viewUntitled
+    return (
+      (primary && value != null && show(primary, value, formatClipboardCell).trim()) ||
+      t.viewUntitled
+    )
   }
 
   const written = async (field: Field, value: unknown): Promise<string> => {
