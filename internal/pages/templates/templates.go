@@ -47,6 +47,11 @@ type template struct {
 	slots       []slot
 	build       func(*builder)
 	hidden      bool
+	// minScore and byName say when a fit is meant enough to be suggested
+	// (Fit.Meant): the least Score, and whether the name of the first slot's
+	// table has to say what it is.
+	minScore int
+	byName   bool
 }
 
 // slot is a placeholder for a table.
@@ -148,7 +153,7 @@ var (
 
 var all = []template{
 	{
-		id: TaskTracker, icon: "✅",
+		id: TaskTracker, icon: "✅", minScore: 24,
 		name:  words{"Task tracker", "Aufgabenübersicht"},
 		about: words{"My open tasks, all tasks by status, what is overdue, and a button to mark a task done.", "Meine offenen Aufgaben, alle Aufgaben nach Status, was überfällig ist und eine Schaltfläche zum Erledigen."},
 		slots: []slot{{
@@ -170,7 +175,7 @@ var all = []template{
 		build: taskTracker,
 	},
 	{
-		id: CRM, icon: "🤝",
+		id: CRM, icon: "🤝", minScore: 40,
 		name:  words{"Small CRM", "Kleines CRM"},
 		about: words{"A pipeline board, deals by month and a form for new contacts.", "Eine Pipeline-Tafel, Geschäfte je Monat und ein Formular für neue Kontakte."},
 		slots: []slot{
@@ -198,7 +203,7 @@ var all = []template{
 		build: crm,
 	},
 	{
-		id: Inventory, icon: "📦",
+		id: Inventory, icon: "📦", byName: true,
 		name:  words{"Inventory", "Lagerbestand"},
 		about: words{"Items that run low and a button to restock the selected one.", "Artikel, die knapp werden, und eine Schaltfläche, um den ausgewählten aufzufüllen."},
 		slots: []slot{{
@@ -228,7 +233,7 @@ var all = []template{
 		build: monitor,
 	},
 	{
-		id: TeamDirectory, icon: "👥",
+		id: TeamDirectory, icon: "👥", byName: true,
 		name:  words{"Team directory", "Teamverzeichnis"},
 		about: words{"People as cards, with the details of the one you choose.", "Personen als Karten, mit den Angaben zur ausgewählten Person."},
 		slots: []slot{{

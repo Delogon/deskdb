@@ -25,6 +25,9 @@ type Fit struct {
 	Missing []string
 	// Score ranks fits: names that say what a table or field is count more.
 	Score int
+	// Meant says that the fit is complete and good enough to be suggested
+	// unasked. A table with a status, an address or a number alone is not.
+	Meant bool
 }
 
 // Match reports, for every template that can be chosen and in the order they
@@ -73,6 +76,10 @@ func matchTemplate(t template, list []tables.Table, pinned map[string]uuid.UUID)
 		}
 	}
 	out.Complete = len(out.Missing) == 0
+	out.Meant = out.Complete && out.Score >= t.minScore &&
+		(!t.byName || slices.ContainsFunc(list, func(x tables.Table) bool {
+			return x.ID == out.Tables[t.slots[0].key] && named(x.Name, t.slots[0].hints)
+		}))
 	return out
 }
 
