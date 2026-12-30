@@ -218,13 +218,15 @@ whole record back.
 
 ### Structure of a narrowed base
 
-While any rule narrows a role in a base, that role cannot change the base's
-structure, shared views or share links: creating, changing, duplicating,
+While any rule narrows a role in a base, or the base holds personal data that
+the member or token may not see, they cannot change the base's
+structure, shared views, pages or share links: creating, changing, duplicating,
 reordering or trashing tables and fields, editing shared views or pages, exporting
 the base as a template or trashing the base answer 403. Each would change,
 copy or name back something the member cannot see. Personal views and record
 changes work as the role allows. `GET /bases/{baseId}` reports the caller's
-`role` in the base and its `capabilities` there, without these actions.
+`role` in the base and its `capabilities` there, without these actions, so the
+app offers none of them; an open page says why it cannot be changed.
 
 ### Changing permissions
 

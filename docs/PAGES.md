@@ -154,6 +154,9 @@ The variable's type decides the control:
 | `checkbox` | Yes or no |
 | `record` | A search for one record of its table, by the primary field |
 
+Each choice is a step in the browser's history, so the back button undoes it. What somebody types
+in a search or a date is one step, from the first value on.
+
 Unset, a filter shows **Any**. Several blocks may set the same variable. `number` and `date`
 variables have no filter, and `me`, `today` and `now` cannot be set. A date range chosen by name
 is stored as its two days, so a shared link keeps those days.
