@@ -567,6 +567,7 @@ function VirtualGrid({
         selectedCount={selectedCount}
         loadingMore={loadingMore}
         columnCount={columns.length}
+        columnCountLabel={labels.fieldCount}
       />
     </div>
   )

@@ -453,6 +453,8 @@ export const de: Messages = {
   gridGroupExpandAll: 'Alle ausklappen',
   gridGroupCollapseAll: 'Alle einklappen',
   gridGroupCount: '{count} Datensätze',
+  gridFieldCountOne: '1 Feld',
+  gridFieldCount: '{count} Felder',
   gridGroupLoadedCount: '{count} geladene Datensätze',
   gridGroupAddRecord: 'Datensatz zur Gruppe {value} in {field} hinzufügen',
   gridColor: 'Farbe',

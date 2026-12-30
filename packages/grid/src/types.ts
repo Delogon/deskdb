@@ -262,6 +262,8 @@ export interface GridLabels {
   addColumn: string
   /** Optional unit label for the footer row count, e.g. "records". */
   recordCount?: string
+  /** The footer's count of columns, e.g. "4 fields". */
+  fieldCount?: (count: number) => string
   a11y: GridA11yLabels
 }
 

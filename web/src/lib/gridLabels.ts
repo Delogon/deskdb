@@ -55,6 +55,8 @@ export function useGridLabels(): AppGridLabels {
       addRow: t.addRecord,
       addColumn: t.addField,
       recordCount: t.records,
+      fieldCount: (count) =>
+        count === 1 ? t.gridFieldCountOne : fill(t.gridFieldCount, { count }),
       a11y: {
         cellUpdated: (column, row, value) =>
           fill(t.a11yCellUpdated, { column, row, value: value || t.a11yEmptyCell }),
