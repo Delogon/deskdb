@@ -15,7 +15,8 @@ If you run the server, read the [admin guide](../admin/README.md) instead.
 - [Using the grid with the keyboard](grid-keyboard.md): move, edit, copy and fill cells without a mouse.
 - [Links, lookups and formulas](links-and-lookups.md): connect tables and calculate.
 - [Hierarchies and networks](hierarchies-and-networks.md): everything below a record, the chain above it, and how two records are connected.
-- [Pages](pages.md): put lists, charts, totals and forms together on one page.
+- [Build a page by hand](pages.md): put lists, charts, totals and forms together on one page.
+- [Build a page with your AI agent](pages-with-ai.md): describe the page you want.
 - [Charts](charts.md): draw counts and totals by month, by status or by the hour.
 - [Search by meaning](search-by-meaning.md): find records that are about what you type, not only those with the same words.
 - [Forms](forms.md): collect records from other people, inside or outside your workspace.

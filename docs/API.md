@@ -134,6 +134,8 @@ The same endpoints manage tokens from a signed-in session:
 | Automations | `GET`/`POST /bases/{id}/automations`, `GET`/`PATCH`/`DELETE /automations/{id}`, `GET /automations/{id}/runs`, `POST /automations/{id}/test`, `POST /automations/{id}/webhook/rotate`, and the public `POST /hooks/{token}` of a webhook trigger ([AUTOMATIONS.md](AUTOMATIONS.md)) |
 | Audit log  | `GET /workspaces/{id}/audit` (filters, cursor paging), `GET /workspaces/{id}/audit/export` (CSV); owners and admins, see [AUDIT.md](AUDIT.md) |
 | Table health | `GET /bases/{id}/health`, `GET /bases/{id}/tables/{tableId}/health` (`read`); `POST …/health/actions`, `POST …/health/dismissals`, `POST /bases/{id}/health/jobs/{jobId}/cancel` (`schema`); see [the guide](guide/table-health.md) |
+| Suggestions | They are the findings of table health with `suggestion: true`; `GET /bases/{id}/suggestions/count`, `POST /bases/{id}/tables/{tableId}/suggestions/dismissals`, and `GET`/`POST …/tables/{tableId}/automation-suggestions/{key}…` to preview, accept and undo a suggested automation ([guide](guide/suggestions.md)) |
+| Database logins | `GET`/`POST /bases/{id}/pg-connections`, `DELETE /pg-connections/{id}`, `…/rotate`, `…/describe`, `GET /postgres/ca`, and for instance admins `/admin/app-databases…`; making a login and a new password need a recent sign-in, so no token can do either ([POSTGRES.md](POSTGRES.md)) |
 
 Record values are keyed by **field id**, never by name, so renaming a field
 breaks no script.

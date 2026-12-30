@@ -123,12 +123,20 @@ Two different things send data to an AI, and they work differently. An **agent**
 | `read` (always) | List bases, read the structure of a base, read, search and count records, read a record's history, check a filter or formula, and run read-only SQL where a base is open to it (below). |
 | `records` | Add and change records and undo its own changes. |
 | `delete` | Move records to the trash. They stay there and can be restored. |
-| `schema` | Add tables, add and rename fields, and write field descriptions. It cannot change a field's type or remove fields, tables or views. |
+| `schema` | Add tables, add and rename fields, write field descriptions, and create, change and trash [pages](../PAGES.md). It cannot change a field's type or remove fields, tables or views, or change who sees a page. |
 | `personal` | See fields flagged as personal data in clear, but only if its owner may see them too (section 4). |
 
 - **Every call is checked at the base level again** by the same code the web app uses, as the person who owns the grant: a hidden table, a hidden field and a base outside the grant are as good as absent, in lists, search, filters, counts and history.
 - **Changes are marked and can be taken back.** A change made over MCP carries the source `mcp` in a record's history and the token or app in the audit log. A write can be run as a dry run first. The agent can undo its own changes to records and pages, and so can you from the history. Deleting only moves to the trash. New tables and fields that an agent makes are not undone by the undo tool: remove them in the app.
 - **SQL is a separate door.** It is off on the instance until an admin gives it a database role and off in every base until a workspace owner opens that base. An agent then reads views of that base, never the stored tables, and never writes. It is not offered at all to a token whose owner is narrowed in the base by table or field rules, because SQL cannot apply them. Personal fields are not in the views unless the owner chose "personal data in SQL" for that base (section 4). Statements are limited in time and rows and every one is in the audit log. What it can still see in PostgreSQL's catalog: the names of tables and fields of **other bases that are open to SQL**, how many tables and columns every base has (their storage names are generated ids), and approximate row counts. Open a base only if that is acceptable ([SQL.md](../SQL.md#what-an-agent-can-still-see)).
+
+### What a page can and cannot do
+
+A [page](../PAGES.md) is data, never code. It grants nothing: each block reads and writes with the rights of the person who looks, so a hidden table or field stays hidden on it. A button that creates or changes a record does so with those rights too.
+
+One thing is different. A button that **runs an automation** starts it as the automation's **owner**, so the person who presses can cause what they could not do themselves. Whoever may see the page and change records of the button's table can press it. Use the button trigger only for steps that any of them may start ([AUTOMATIONS.md](../AUTOMATIONS.md#the-button-trigger)). API tokens and agents cannot press buttons.
+
+Text and links in a page are seen by everybody who sees the page. Check a page that somebody else or an agent wrote before you follow its links.
 
 ### What an agent can never do
 

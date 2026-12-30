@@ -176,6 +176,7 @@ internal/
   workspaces/  bases/   organisation
   tables/               tables, fields, schema changes
   records/              query engine
+  pages/                pages: the document, its checks and versions, the data of blocks; blocks/ one kind of block each, templates/ the built-in pages (docs/PAGES.md)
   views/  formulas/  shares/
   outbox/  realtime/    change events and WebSocket hub
   jobs/  storage/  mail/  audit/  admin/
@@ -198,7 +199,7 @@ packages/grid/          our grid
 deploy/                 Dockerfile, compose files, systemd unit
 ```
 
-Extension points are registries: field types, view types, storage backends, sign-in providers, automation triggers and actions, import sources. Optional modules such as S3 storage or OpenID Connect are inert until configured.
+Extension points are registries: field types, view types, storage backends, sign-in providers, automation triggers and actions, page blocks, import sources. Optional modules such as S3 storage or OpenID Connect are inert until configured.
 
 ### 5.2 How a base is stored
 

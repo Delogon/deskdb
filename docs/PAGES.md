@@ -24,7 +24,7 @@ What a page shows is one JSON document:
   `{"var": "status"}` stands in the place of a value. `me`, `today` and `now` are always there.
 - Documents name tables, fields, views, automations and pages by **id**, never by name. AI agents
   can write names, which the MCP tools turn into ids ([MCP.md](MCP.md#building-pages)).
-- At most 40 blocks and 64 KB, at most 200 pages in a base.
+- At most 40 blocks, 20 variables and 64 KB, at most 200 pages in a base.
 
 `GET /api/v1/page-blocks` lists the kinds of block with a summary, the JSON Schema of their props
 and an example.
@@ -44,6 +44,16 @@ its name has to say it, in English or German.
 | --- | --- | --- |
 | `GET /bases/{id}/page-templates` | The templates, which tables each uses and what it would create | `page.write` |
 | `POST /bases/{id}/page-templates/{templateId}` | Makes the page. With `createTables` the missing tables too; `tables` names the table of a slot | `page.write`; creating tables also `schema.edit` |
+
+`Fit.Meant` says that a fit is complete and good enough to be proposed unasked: the task
+tracker needs telling names, the small CRM one table named like contacts or deals, the inventory
+and the team directory a table named like one. [Suggestions](guide/suggestions.md) then
+offer the page to people with `page.write`, until a page (a draft too) has at least half of the
+template's kinds of block over that table, or somebody hides the suggestion. The code is
+`internal/pages/templates/suggest.go`.
+
+Without `access` the new page is seen by everybody who may read the base; the web app asks for a
+draft.
 
 Tables and page are made in one transaction, through the same services as everywhere, so the
 rights, the audit log and history apply. Undo takes the page back, not the tables. Names of pages,
