@@ -42,6 +42,9 @@ func ssoServerWith(t *testing.T, more func(*kernel.Config), configure func(*kern
 				ClientID: idp.ClientID, ClientSecret: idp.ClientSecret, Scopes: []string{"read:user", "user:email"},
 			},
 		}
+		for _, p := range cfg.SSO.Providers {
+			idp.RegisterRedirect(cfg.PublicOrigin + apiPrefix + "/auth/sso/" + p.ID + "/callback")
+		}
 		cfg.SSO.Proxy = kernel.ProxyAuthConfig{UserHeader: "Remote-User", EmailHeader: "Remote-Email", NameHeader: "Remote-Name"}
 		if configure != nil {
 			configure(&cfg.SSO)

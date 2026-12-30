@@ -187,7 +187,10 @@ database verifies them.
 
 `.github/workflows/scorecard.yml` runs OpenSSF Scorecard on main and weekly, publishes the result
 and uploads it to code scanning, so a regression in the repository's own supply-chain practices
-(unpinned actions, wide token permissions, missing branch protection) shows up as an alert.
+(unpinned actions, wide token permissions, missing branch protection) shows up as an alert. Some of its points need a second maintainer:
+Code-Review counts approvals by another person, and most of Branch-Protection asks for required
+approvals. With one maintainer nobody could approve, so `main` requires a pull request and green
+checks instead, and those scores stay low until someone else joins.
 
 The nightly workflow repeats the dependency scans, since a new advisory appears without a change to
 the code, and runs the long fuzz.
