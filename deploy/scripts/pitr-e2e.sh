@@ -206,13 +206,13 @@ ais on "show archive_mode" || die "aio: archive_mode is not on"
 asql "create table public.marks (id int primary key)"
 wait_until 300 "aio: a verified base backup" ais t "select exists (select from deskdb.pitr_base_backups where status = 'done' and verify = 'ok')"
 asql "create database app_e2e" # after the base backup; as good as one that DeskDB makes
-aapp "create table marks (id int primary key)"
+aapp "create table public.marks (id int primary key)"
 asql "insert into public.marks values (1)"
-aapp "insert into marks values (1)"
+aapp "insert into public.marks values (1)"
 sleep 2
 T=$(asql "select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US')")
 sleep 2
-aapp "insert into marks values (2)"
+aapp "insert into public.marks values (2)"
 seg=$(asql "insert into public.marks values (2); select pg_walfile_name(pg_current_wal_insert_lsn())" | tail -n 1)
 # archive_timeout (5 s) finishes the segment; the shipper takes it from there.
 wait_until 120 "aio: $seg shipped" ais t "select exists (select from deskdb.pitr_segments where name >= '$seg' and shipped_at is not null)"
@@ -227,7 +227,7 @@ aio_run
 wait_until 300 "aio healthy after the restore" aio_healthy
 got=$(asql "select string_agg(id::text, ',' order by id) from public.marks")
 [ "$got" = 1 ] || die "aio: marks after the restore: '$got', want '1'"
-got=$(aapp "select string_agg(id::text, ',' order by id) from marks")
+got=$(aapp "select string_agg(id::text, ',' order by id) from public.marks")
 [ "$got" = 1 ] || die "aio: marks in the app database after the restore: '$got', want '1'"
 echo "all-in-one restored: marks = $got"
 say "point-in-time recovery end to end: passed"

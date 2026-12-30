@@ -92,7 +92,7 @@ func walkStruct(v reflect.Value, path string, scope map[string]uuid.UUID, w walk
 	if v.Kind() != reflect.Struct {
 		return
 	}
-	inner := make(map[string]uuid.UUID, len(scope)+2)
+	inner := make(map[string]uuid.UUID)
 	for k, id := range scope {
 		inner[k] = id
 	}
