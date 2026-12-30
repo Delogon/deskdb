@@ -1,8 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { ChevronDown, Eye, Plus, Shield, Table2 } from 'lucide-react'
 import { useState } from 'react'
-import { PermissionsModal } from '../../components/PermissionsModal'
-import { PersonalDataModal } from '../../components/PersonalDataModal'
 import { PersonalHiddenNotice } from '../../components/PersonalHiddenNotice'
 import { ShellMenu } from '../../components/ShellMenu'
 import { SqlAccessButton } from '../../components/SqlAccess'
@@ -11,9 +9,17 @@ import { TimeSeriesHint } from '../../components/TimeSeriesHint'
 import type { Base, Table, TableSummary } from '../../lib/api/queries'
 import { useI18n } from '../../lib/i18n'
 import { initials } from '../../lib/initials'
+import { lazyDialog } from '../../lib/lazyDialog'
 import type { Permissions } from '../../lib/permissions'
 import { selectColorFor } from '../../lib/selectColors'
 import { useMediaQuery } from '../../lib/useMediaQuery'
+
+const PermissionsModal = lazyDialog(() =>
+  import('../../components/PermissionsModal').then((m) => m.PermissionsModal),
+)
+const PersonalDataModal = lazyDialog(() =>
+  import('../../components/PersonalDataModal').then((m) => m.PersonalDataModal),
+)
 
 const iconButton =
   'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
