@@ -275,11 +275,16 @@ func (s *server) qualified(tableID uuid.UUID) string {
 	return `"` + schema + `"."` + table + `"`
 }
 
-// outboxQuiet waits until the relay has delivered everything in the outbox.
+// outboxQuiet waits until the relay has delivered everything in the outbox and
+// the webhooks it set off have been sent. One statement reads all three tables,
+// so an event cannot be missed while it moves from one to the next.
 func (s *server) outboxQuiet() {
 	s.t.Helper()
-	testutil.Eventually(s.t, 10*time.Second, "the outbox to empty", func() bool {
-		return s.count(`SELECT count(*) FROM deskdb.outbox`) == 0
+	testutil.Eventually(s.t, 15*time.Second, "the outbox and the webhooks to empty", func() bool {
+		return s.count(`
+			SELECT (SELECT count(*) FROM deskdb.outbox)
+				+ (SELECT count(*) FROM deskdb.webhook_events WHERE failed_at IS NULL)
+				+ (SELECT count(*) FROM deskdb.webhook_deliveries WHERE status IN ('waiting', 'pending'))`) == 0
 	})
 }
 
