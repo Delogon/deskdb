@@ -81,6 +81,7 @@ export default defineConfig({
             'reference/automations',
             'reference/formulas',
             'reference/tables',
+            'reference/pages',
             'reference/links',
             'reference/forms',
             'reference/templates',

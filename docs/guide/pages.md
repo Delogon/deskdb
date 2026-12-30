@@ -1,7 +1,9 @@
-# Pages
+# Build a page by hand
 
 A page shows blocks beside and below each other: lists, charts, single records, totals, forms,
 buttons, text. It is a way to look at a base and to work with it, made for one purpose.
+
+To have an AI agent do the work, see [Build a page with your AI agent](pages-with-ai.md).
 
 ## Make a page
 
@@ -23,6 +25,9 @@ when it is ready.
 
 The inventory page counts 10 pieces or fewer as low, and **Restock** sets the quantity to 50.
 Change both numbers in the page settings, under the variables `lowStock` and `restockTo`.
+
+When your tables already fit a template well, the [Suggestions](suggestions.md) of the base
+propose that page.
 
 A base that you start from a starter (project tracker, CRM, inventory, content calendar) comes
 with such a page already.
@@ -89,8 +94,3 @@ The command line can write the pages of a base to files and write them back. Run
 `deskdb pages push <base> pages --dry-run`, then push without `--dry-run`. A push makes a new
 version, so you can restore the old one. If somebody changed the page after your pull, the push
 is refused. See [the command-line client](../CLI.md#page-files).
-
-## Ask your AI to build the page
-
-The button gives you a text with the id of the page and an example. Paste it into your AI agent
-and describe the page you want. The agent needs a connection to DeskDB, see [agents](agents.md).

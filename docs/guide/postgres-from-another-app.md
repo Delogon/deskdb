@@ -83,7 +83,7 @@ Metabase opens more sessions than a read connection allows by default. Set `MB_J
 ### What to expect
 
 - A statement is stopped after 15 seconds (5 seconds on the `pi` profile). Keep questions small, or let the tool cache results.
-- When a table, a field or your rights change, the views are built again. A query in that moment fails with `DeskDB: the views are being built again`. Run it again.
+- When a table, a field or your rights change, the views are built again. A query in that moment fails with a message that starts `DeskDB:` and says that the views are being built again. Run it again.
 - The connection ends when you revoke it, when it expires, or when you lose access to the base.
 - Everybody who can use the dashboard sees what **you** see through this connection. Make it with an account that sees only what the dashboard may show.
 

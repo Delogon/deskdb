@@ -111,5 +111,13 @@ export const de: SuggestionMessages = {
     'Wandeln Sie die Tabelle über ihr Menü um. Der Dialog zeigt vorher, was sich ändert.',
   badge: '{count} offene Vorschläge',
   badgeOne: '1 offener Vorschlag',
+  pageTaskTracker: 'Eine Seite zur Aufgabenübersicht passt zu diesen Tabellen',
+  pageCrm: 'Eine Seite für ein kleines CRM passt zu diesen Tabellen',
+  pageInventory: 'Eine Seite für den Lagerbestand passt zu diesen Tabellen',
+  pageTimeSeries: 'Eine Seite für Messwerte passt zu diesen Tabellen',
+  pageTeamDirectory: 'Eine Seite als Teamverzeichnis passt zu diesen Tabellen',
+  pageBody: 'Noch keine Seite zeigt {tables} auf diese Weise.',
+  previewPage:
+    '„Übernehmen“ öffnet „Neue Seite“ mit dieser Vorlage ausgewählt. Angelegt wird erst, wenn Sie sie wählen.',
   allSuggestions: 'Alle Vorschläge',
 }

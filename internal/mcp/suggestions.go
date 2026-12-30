@@ -46,7 +46,8 @@ func suggestionLines(h tablehealth.BaseHealth, wanted map[uuid.UUID]bool) (lines
 			if strings.HasPrefix(f.Kind, "automation.candidate.") {
 				line.Kind = "automation.candidate"
 			}
-			if len(f.Fields) > 0 {
+			// A page is about the table, not about one field.
+			if len(f.Fields) > 0 && !strings.HasPrefix(f.Kind, "page.") {
 				line.Field = f.Fields[0].Name
 				// An automation is about the field it would set.
 				if name, ok := f.Evidence["field"].(string); ok {
@@ -61,6 +62,9 @@ func suggestionLines(h tablehealth.BaseHealth, wanted map[uuid.UUID]bool) (lines
 
 func suggestionReason(f tablehealth.FindingView) string {
 	e := func(key string) any { return f.Evidence[key] }
+	if id, ok := strings.CutPrefix(f.Kind, "page."); ok {
+		return fmt.Sprintf("The tables fit the built-in page %s and no page shows them that way yet.", id)
+	}
 	switch f.Kind {
 	case "links.hierarchy_candidate":
 		return fmt.Sprintf("%v links form a tree without loops: could be a hierarchy.", e("links"))

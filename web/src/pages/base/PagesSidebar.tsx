@@ -47,12 +47,13 @@ const NewPageDialog = lazy(() => import('./NewPageDialog'))
  * Asks what a new page starts as. A blank one is a draft with a heading, opened
  * in the editor. The dialog belongs where `dialog` is rendered.
  */
-function useNewPage(baseId: string) {
+export function useNewPage(baseId: string) {
   const text = usePageText()
   const navigate = useNavigate()
   const { notify } = useToast()
   const create = useCreatePage(baseId)
-  const [asking, setAsking] = useState(false)
+  // The template the dialog is opened with, "" for none, undefined when shut.
+  const [asking, setAsking] = useState<string>()
   const blank = () =>
     create.mutate(text.pagesNewName, {
       onSuccess: (page) =>
@@ -64,17 +65,19 @@ function useNewPage(baseId: string) {
         }),
       onError: (error) => notify(describeError(error), 'error'),
     })
-  const dialog = asking ? (
-    <Suspense fallback={null}>
-      <NewPageDialog
-        baseId={baseId}
-        busy={create.isPending}
-        onBlank={blank}
-        onClose={() => setAsking(false)}
-      />
-    </Suspense>
-  ) : null
-  return { start: () => setAsking(true), dialog }
+  const dialog =
+    asking !== undefined ? (
+      <Suspense fallback={null}>
+        <NewPageDialog
+          baseId={baseId}
+          busy={create.isPending}
+          chosen={asking}
+          onBlank={blank}
+          onClose={() => setAsking(undefined)}
+        />
+      </Suspense>
+    ) : null
+  return { start: (template = '') => setAsking(template), dialog }
 }
 
 /** The pages of a base in its header, beside the tables. */
@@ -134,7 +137,7 @@ export function PagesMenu({ baseId, canWrite }: { baseId: string; canWrite: bool
                       id: 'new',
                       label: text.pagesNew,
                       icon: <Plus className={icon} />,
-                      onSelect: newPage.start,
+                      onSelect: () => newPage.start(),
                     },
                   ]
                 : []),
@@ -187,7 +190,7 @@ export function PagesSection({ baseId, canWrite }: { baseId: string; canWrite: b
           {text.pagesTitle}
         </h2>
         {canWrite ? (
-          <Button variant="quiet" onClick={newPage.start}>
+          <Button variant="quiet" onClick={() => newPage.start()}>
             <Plus aria-hidden="true" className="mr-1 inline h-4 w-4" />
             {text.pagesNew}
           </Button>

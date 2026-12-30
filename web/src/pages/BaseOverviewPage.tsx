@@ -92,7 +92,10 @@ export function BaseOverviewPage({
   }, [automationId])
   const permissions = usePermissionsIn(overview.data?.base.workspaceId, overview.data?.base)
 
-  const canSuggest = permissions.can('schema.edit') || permissions.can('automations.manage')
+  const canSuggest =
+    permissions.can('schema.edit') ||
+    permissions.can('automations.manage') ||
+    permissions.can('page.write')
   const base = overview.data?.base
   const tables = overview.data?.tables ?? []
   const trash = overview.data?.trash ?? []

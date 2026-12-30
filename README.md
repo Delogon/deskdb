@@ -38,6 +38,8 @@ It is one small Go program plus PostgreSQL. No Redis, no Node on the server. It 
 - **A fast grid** with keyboard-first editing, copy and paste from spreadsheets, filters, sorts, groups and colours. [Grid keyboard guide](docs/guide/grid-keyboard.md)
 - **Nine views** on the same data: grid, kanban, calendar, gallery, form, list, chart, tree and network. Each tree and network has a table alternative. [Views](docs/guide/views.md)
 - **Relations and formulas:** linked records, lookups, rollups and formulas calculated in the database. [Links and lookups](docs/guide/links-and-lookups.md), [formulas](docs/formulas.md)
+- **Pages** that put lists, boards, charts, totals, forms and buttons together, built [by hand](docs/guide/pages.md) or [by your AI agent](docs/guide/pages-with-ai.md).
+- **Suggestions** from your data, such as a link between tables or a page that fits them. Nothing changes until you apply one. [Suggestions](docs/guide/suggestions.md)
 - **Import and export** as CSV, Excel and JSON, plus templates. [Import and export](docs/guide/import-and-export.md), [templates](docs/TEMPLATES.md)
 
 ### Safe by default
@@ -81,6 +83,7 @@ It is one small Go program plus PostgreSQL. No Redis, no Node on the server. It 
 - **Audit log** of who did what. [Audit log](docs/AUDIT.md)
 - **Comments with mentions, history, trash, notifications and snapshots.** [Comments](docs/guide/comments-and-notifications.md)
 - **Live updates** across everyone who has the table open.
+- **Database logins:** read connections for Grafana or Metabase, and app databases for your own programs, on the same PostgreSQL. Off until turned on. [Use it from another app](docs/guide/postgres-from-another-app.md)
 
 ### Automation and API
 

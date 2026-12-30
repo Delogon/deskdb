@@ -15,6 +15,8 @@ Two things to keep in mind:
 - Agents make mistakes. They may misread a field name or change more records than you meant.
 - An agent reads what is in your records, and that text was written by people. A cell that says "ignore your instructions and..." is a known attack on AI programs. DeskDB marks record content as data and limits what an agent can do, which reduces the risk and does not remove it. The smaller the grant, the smaller the damage.
 
+An agent with **Change tables and fields** can also build and change pages, see [Build a page with your AI agent](pages-with-ai.md).
+
 ## Start read-only
 
 1. Open the base the agent should work on and choose **Connect an AI agent** (also in the [API tokens](api-tokens.md) screen).

@@ -17,6 +17,21 @@ export function describeSuggestion(
   const ev = (f.evidence ?? {}) as Record<string, unknown>
   const s = suggestionTexts[locale.startsWith('de') ? 'de' : 'en']
   const num = (v: unknown) => count(Number(v ?? 0), locale)
+  if (f.kind.startsWith('page.')) {
+    const titles: Record<string, string> = {
+      task_tracker: s.pageTaskTracker,
+      crm: s.pageCrm,
+      inventory: s.pageInventory,
+      time_series: s.pageTimeSeries,
+      team_directory: s.pageTeamDirectory,
+    }
+    const tables = new Intl.ListFormat(locale).format((ev.tables as string[] | undefined) ?? [])
+    return {
+      title: titles[String(ev.template)] ?? String(ev.template),
+      body: fill(s.pageBody, { tables }),
+      points: [],
+    }
+  }
   if (f.kind !== 'field.type_candidate') return null
   return {
     title: s.fieldTypeTitle,

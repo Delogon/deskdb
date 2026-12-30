@@ -21,11 +21,15 @@ vi.mock('../lib/api/tableHealth', () => ({
   healthKeys: { base: (id: string) => ['table-health', id] },
 }))
 vi.mock('../lib/api/suggestions', () => ({ useHideSuggestion: vi.fn() }))
+vi.mock('../pages/base/PagesSidebar', () => ({
+  useNewPage: () => ({ start, dialog: null }),
+}))
 vi.mock('./HistoryKeep', () => ({ HistoryKeep: () => null }))
 vi.mock('./AutoIndexSwitch', () => ({ AutoIndexSwitch: () => null }))
 
 const hide = vi.fn()
 const apply = vi.fn()
+const start = vi.fn()
 
 const table = {
   tableId: 't1',
@@ -111,6 +115,28 @@ describe('suggestions tab', () => {
       fieldIds: ['f2'],
       how: 'restore',
     })
+  })
+
+  it('opens "New page" with the template of a page suggestion', async () => {
+    const page = {
+      ...table,
+      findings: [
+        {
+          kind: 'page.task_tracker',
+          severity: 'advice',
+          suggestion: true,
+          dismissed: false,
+          fields: [{ id: 'f3', name: 'Title' }],
+          evidence: { template: 'task_tracker', tables: ['Tickets'] },
+        },
+      ],
+    } as unknown as TableHealth
+    ui(<SuggestionsTab baseId="b1" tables={[page]} />)
+    expect(screen.getByText('A task tracker page fits these tables')).toBeTruthy()
+    // It is about the table: no field is named, and "Never" is for the page.
+    expect(screen.getByRole('button', { name: 'Never (Tickets)' })).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply (Tickets)' }))
+    expect(start).toHaveBeenCalledWith('task_tracker')
   })
 
   it('is a tab of table health, reached with the arrow keys', async () => {

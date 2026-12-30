@@ -39,6 +39,7 @@ Other parts of DeskDB add findings of their own. Each has a page that explains i
 | **Suggested automations** (`automation.candidate.*`): something people keep doing by hand. Shown to people who may manage automations. | From the daily look at the record history. | [Automations](../AUTOMATIONS.md#suggested-automations) |
 | **A link that could be a hierarchy**, **A text that could be searched by meaning**, **A field that may hold personal data** (`links.hierarchy_candidate`, `embedding.candidate`, `personal.candidate`) | Advice from looking at the shape of a table. | [Suggestions](suggestions.md) |
 | **A text field that could have another type** (`field.type_candidate`) | Every value of a text field fits a checkbox, date, number, e-mail, URL, phone or select. Choose the suggestion in the field’s menu to preview the change. | [Suggested types](../TABLES.md#suggested-types) |
+| **A page that fits these tables** (`page.*`). Shown to people who may create pages. | The tables fit a page template and no page shows them that way yet. | [Suggestions](suggestions.md) |
 | **A column that looks like a link**, **A column that looks like a copy** (`links.reference_candidate`, `links.lookup_candidate`) | Advice from comparing the values of tables. | [Links and lookups from your data](#links-and-lookups-from-your-data) |
 
 Findings that propose a change are [suggestions](suggestions.md). They have a tab of their own, only people who can act on them get them, and they are hidden per field with "Not now" or "Never for this field".

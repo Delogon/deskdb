@@ -11,6 +11,9 @@ The [user guide](guide/README.md) is task-oriented and written for people withou
 - [Views](guide/views.md)
 - [Using the grid with the keyboard](guide/grid-keyboard.md)
 - [Links, lookups and formulas](guide/links-and-lookups.md)
+- Pages: [build a page by hand](guide/pages.md) or [with your AI agent](guide/pages-with-ai.md).
+- [Suggestions](guide/suggestions.md): the changes DeskDB proposes from your data.
+- [Personal data](guide/personal-data.md)
 - [Forms](guide/forms.md)
 - [Comments and notifications](guide/comments-and-notifications.md)
 - [History and trash](guide/history-and-trash.md)

@@ -67,6 +67,7 @@ var suggestionKinds = []suggestionKind{
 			return t.Storage.Kind == "" || t.Storage.Kind == tables.StorageStandard
 		}},
 	{"automation.candidate.", []authz.Action{authz.ActionAutomationManage}, nil},
+	{"page.", []authz.Action{authz.ActionPageWrite}, nil},
 }
 
 func holdsRelation(_ context.Context, _ db.Querier, _ tables.Table, f []tables.Field) bool {
@@ -280,8 +281,9 @@ func (b findingBrief) same(o findingBrief) bool {
 	return b.Kind == o.Kind && sameFields(b.Fields, o.Fields)
 }
 
-// StoredSource is a Source whose findings are stored already, so that asking
-// for them is cheap: the count asks it instead of reading the daily sample.
+// StoredSource is a Source whose findings are stored already, or follow from
+// metadata alone, so that asking for them is cheap: the count asks it instead
+// of reading the daily sample.
 type StoredSource interface {
 	Source
 	// Stored returns those of the tables it has something for.

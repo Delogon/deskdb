@@ -146,3 +146,46 @@ func TestFreeNames(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// Only a fit that is meant is suggested: what an ordinary base has in one
+// table or another is not enough.
+func TestOnlyMeantFitsAreSuggested(t *testing.T) {
+	text := func(n string) tables.Field { return field(n, fieldtypes.Text) }
+	status := func(n string) tables.Field { return field(n, fieldtypes.SingleSelect, "Open", "Done") }
+	who := func(n string) tables.Field { return field(n, fieldtypes.Collaborator) }
+	date := func(n string) tables.Field { return field(n, fieldtypes.Date) }
+	mail := func() tables.Field { return field("Email", fieldtypes.Email) }
+	series := table("Log", field("At", fieldtypes.DateTime), field("Degrees", fieldtypes.Number))
+	series.Storage = tables.Storage{Kind: tables.StorageTimeSeries, TimeFieldID: &series.Fields[0].ID}
+	stage := func() tables.Field { return field("Stage", fieldtypes.SingleSelect, "New", "Won") }
+
+	for name, c := range map[string]struct {
+		list []tables.Table
+		want []string
+	}{
+		"a task table": {[]tables.Table{table("Tasks", text("Title"), status("Progress state"), who("Who"), date("When"))},
+			[]string{TaskTracker}},
+		"status, date and person named so": {[]tables.Table{table("Work", text("Title"), status("Status"), who("Owner"), date("Day"))},
+			[]string{TaskTracker}},
+		"the same types with other names": {[]tables.Table{table("Invoices", text("No"), status("State"), who("Person"), date("Booked"))}, nil},
+		"customers with an address":       {[]tables.Table{table("Customers", text("Name"), mail(), field("Phone", fieldtypes.Phone), text("Position"))}, nil},
+		"a team":                          {[]tables.Table{table("Team", text("Name"), mail())}, []string{TeamDirectory}},
+		"order lines with a quantity":     {[]tables.Table{table("Order lines", text("Line"), field("Quantity", fieldtypes.Number))}, nil},
+		"an inventory":                    {[]tables.Table{table("Inventory", text("Name"), field("Quantity", fieldtypes.Number))}, []string{Inventory}},
+		"projects with a phase and people with addresses": {[]tables.Table{
+			table("Companies", text("Name"), mail()), table("Projects", text("Name"), stage(), date("Start"))}, nil},
+		"contacts and deals": {[]tables.Table{
+			table("Contacts", text("Name"), mail()), table("Deals", text("Name"), stage(), date("Close date"))}, []string{CRM}},
+		"a time series": {[]tables.Table{series}, []string{TimeSeries}},
+	} {
+		var got []string
+		for _, fit := range Match(c.list) {
+			if fit.Meant {
+				got = append(got, fit.Template)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}

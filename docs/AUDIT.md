@@ -281,7 +281,7 @@ Recorded when a person with the schema right acts on the table health view of a 
 | Action | Object | Details |
 |---|---|---|
 | `table.health.applied` | table | `baseId`, `kind` (such as `index.missing`), `action` (what the click did), `fieldIds`: the action of a finding was applied. |
-| `table.health.dismissed` | table | `baseId`, `kind`, `severity`: a finding kind was dismissed for the table. It shows again when its severity rises. |
+| `table.health.dismissed` | table | `baseId`, `kind`, `severity`: a finding kind was dismissed for the table. It shows again when its severity rises. For a [suggestion](guide/suggestions.md), `baseId`, `kind`, `how` (`later`, `never`, `restore`) and `fieldIds`: hidden for a while or for good, or shown again. |
 | `table.health.job_cancel` | base | `jobId`, `kind` (such as `index.build`), `tableId` when the job belongs to a table: a person asked a running heavy job to stop. |
 | `admin.heavy_job_cancel` | job | `kind`, `baseId` and `tableId` when the job has them: an instance administrator asked a running heavy job to stop from the admin area. Instance event. |
 

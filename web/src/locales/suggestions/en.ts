@@ -108,6 +108,14 @@ export const en = {
   badge: '{count} open suggestions',
   badgeOne: '1 open suggestion',
   allSuggestions: 'All suggestions',
+  pageTaskTracker: 'A task tracker page fits these tables',
+  pageCrm: 'A small CRM page fits these tables',
+  pageInventory: 'An inventory page fits these tables',
+  pageTimeSeries: 'A monitor page fits these tables',
+  pageTeamDirectory: 'A team directory page fits these tables',
+  pageBody: 'No page shows {tables} this way yet.',
+  previewPage:
+    'Apply opens “New page” with this template chosen. Nothing is created before you pick it.',
 }
 
 export type SuggestionMessages = typeof en

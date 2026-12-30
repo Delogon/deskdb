@@ -7,6 +7,7 @@ import {
   listPageTemplates as requestList,
 } from './generated'
 import { keys } from './keys'
+import { healthKeys } from './tableHealth'
 
 export type PageTemplate = Choice
 
@@ -35,6 +36,8 @@ export function useCreateFromTemplate(baseId: string, language: string) {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: ['page-list', baseId] }),
         queryClient.invalidateQueries({ queryKey: keys.tables(baseId) }),
+        // The page takes its suggestion away.
+        queryClient.invalidateQueries({ queryKey: healthKeys.base(baseId) }),
       ]),
   })
 }
