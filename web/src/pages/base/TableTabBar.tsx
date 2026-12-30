@@ -1,6 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { ChevronDown, Eye, Plus, Shield, Table2 } from 'lucide-react'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { PersonalHiddenNotice } from '../../components/PersonalHiddenNotice'
 import { PgAccessButton } from '../../components/pgaccess/PgAccessButton'
 import { ShellMenu } from '../../components/ShellMenu'
@@ -21,6 +21,9 @@ const PermissionsModal = lazyDialog(() =>
 const PersonalDataModal = lazyDialog(() =>
   import('../../components/PersonalDataModal').then((m) => m.PersonalDataModal),
 )
+
+// Loaded on demand: the first load of a base has a budget.
+const PagesMenu = lazy(() => import('./PagesSidebar').then((m) => ({ default: m.PagesMenu })))
 
 const iconButton =
   'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
@@ -197,6 +200,12 @@ export function TableTabBar({
           ) : null}
         </div>
       </nav>
+
+      <div className="flex shrink-0 items-center md:mr-auto">
+        <Suspense>
+          <PagesMenu baseId={baseId} canWrite={permissions.can('page.write')} />
+        </Suspense>
+      </div>
 
       <div className="flex min-w-0 flex-wrap items-center gap-2 max-md:w-full max-md:pb-1 md:shrink-0 md:flex-nowrap">
         {permissions.readOnly ? (

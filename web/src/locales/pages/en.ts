@@ -129,6 +129,26 @@ export const en = {
   totalsHideEmpty: 'Hide empty fields',
 
   // M8-P11
+  pagesTitle: 'Pages',
+  pagesNew: 'New page',
+  pagesNewName: 'New page',
+  pagesAll: 'All pages',
+  pagesNone: 'No pages yet.',
+  pagesDraft: 'Draft',
+  pagesLimited: 'Chosen roles',
+  pagesMoveUp: 'Move {name} up',
+  pagesMoveDown: 'Move {name} down',
+  pagesMoved: '{name} is now page {place} of {count}.',
+  pagesAttention: 'Pages that need attention',
+  pagesAccess: 'Who sees this page',
+  pagesAccessBase: 'Everybody who may open the base',
+  pagesAccessRoles: 'Chosen roles',
+  pagesAccessDraft: 'Only me (draft)',
+  pagesRoles: 'Roles that see it',
+  pagesAlways: 'Owners, admins and the person who made the page always see it.',
+  pagesEditors: 'Editors',
+  pagesCommenters: 'Commenters',
+  pagesViewers: 'Viewers',
 
   // M8-P12
 

@@ -79,10 +79,6 @@ func (e *ProblemsError) MarshalJSON() ([]byte, error) {
 	}{http.StatusText(http.StatusUnprocessableEntity), http.StatusUnprocessableEntity, e.Error(), e.Problems})
 }
 
-type baseInput struct {
-	BaseID uuid.UUID `path:"baseId"`
-}
-
 type pageInput struct {
 	PageID uuid.UUID `path:"pageId"`
 }

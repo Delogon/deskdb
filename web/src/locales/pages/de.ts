@@ -131,6 +131,26 @@ export const de: PageMessages = {
   totalsHideEmpty: 'Leere Felder ausblenden',
 
   // M8-P11
+  pagesTitle: 'Seiten',
+  pagesNew: 'Neue Seite',
+  pagesNewName: 'Neue Seite',
+  pagesAll: 'Alle Seiten',
+  pagesNone: 'Noch keine Seiten.',
+  pagesDraft: 'Entwurf',
+  pagesLimited: 'Ausgewählte Rollen',
+  pagesMoveUp: '{name} nach oben',
+  pagesMoveDown: '{name} nach unten',
+  pagesMoved: '{name} ist jetzt Seite {place} von {count}.',
+  pagesAttention: 'Seiten, die Aufmerksamkeit brauchen',
+  pagesAccess: 'Wer diese Seite sieht',
+  pagesAccessBase: 'Alle, die die Basis öffnen dürfen',
+  pagesAccessRoles: 'Ausgewählte Rollen',
+  pagesAccessDraft: 'Nur ich (Entwurf)',
+  pagesRoles: 'Rollen, die sie sehen',
+  pagesAlways: 'Eigentümer, Administratoren und wer die Seite angelegt hat, sehen sie immer.',
+  pagesEditors: 'Bearbeiter',
+  pagesCommenters: 'Kommentierende',
+  pagesViewers: 'Betrachter',
 
   // M8-P12
 
