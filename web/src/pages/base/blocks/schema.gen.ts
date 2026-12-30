@@ -91,6 +91,50 @@ export interface BlockProps {
     /** Text with *emphasis*, **bold**, lists and [links](https://example.org). No HTML and no images. At most 10000 characters. */
     markdown: string
   }
+  totals: {
+    /** A number of the record that the totals are also divided by, for example the pieces of a batch. */
+    divideByField?: string
+    /** The number fields of the items to add up, in order. Leave out for all of them, in the order of the table. */
+    fieldIds?: Array<string>
+    /** A unit or a reference amount for some of the fields. */
+    fields?: Array<{
+      fieldId: string
+      /** The amount that is 100 percent, for example a limit. It is compared with the divided amount when divideByField is set. */
+      reference?: number
+      /** Shown after the amount, for example kg. At most 20 characters. Percent and currency come from the field. */
+      unit?: string
+    }>
+    /** Headings for the fields, at most 30, in order. All but the first are folded at first. Fields in no group come last. */
+    groups?: Array<{
+      fieldIds: Array<string>
+      /** The heading, at most 100 characters. */
+      name: string
+    }>
+    /** Hides fields without any value (empty), or also those whose total is 0 (zero). People can show them. */
+    hide?: 'none' | 'empty' | 'zero'
+    /** The link of a line to its item, for example Part. */
+    itemsLink: string
+    /** The table of the items, for example Parts. */
+    itemsTableId: string
+    /** A heading for the block, at most 100 characters. */
+    label?: string
+    /** The link of the record's table to its lines. Set this or recordLink. */
+    linesLink?: string
+    /** The table of the lines, for example Bill of materials. */
+    linesTableId: string
+    /** What the numbers of an item are for: 100 for a price per 100 pieces. Every total is divided by it. */
+    per?: number
+    /** A record variable of that table: the record whose lines are added up. For a fixed record, give the variable a default. */
+    record: string
+    /** The link of the lines to their record. Set this or linesLink. */
+    recordLink?: string
+    /** The table of the record, for example Products. */
+    tableId: string
+    /** What the column of the divided amounts says, for example Per piece. At most 40 characters. */
+    unitLabel?: string
+    /** What each line counts: a number field, or a formula with a number, for example Quantity. */
+    weightField: string
+  }
   view: {
     /** Narrows the view further. A value can be a variable of the page. */
     filter?: {

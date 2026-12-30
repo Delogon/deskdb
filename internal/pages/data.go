@@ -44,6 +44,8 @@ import (
 //	View       a shared view of the table, for ListQuery.View
 //	Field      the name, type and options of a field the viewer sees
 //
+// r.Totals adds up the lines of a record across two links (data_totals.go).
+//
 // The rules, which these helpers keep without the block's help:
 //
 //   - A block reads through its DataRequest and nothing else. It has no

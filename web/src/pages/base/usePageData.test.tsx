@@ -80,4 +80,25 @@ describe('page data', () => {
     expect(post).toHaveBeenCalledTimes(2)
     expect(post).toHaveBeenLastCalledWith('p1', { variables: {}, blocks: ['b'] })
   })
+
+  it('follows every table that a block names', async () => {
+    const lines = { tableId: 't1', linesTableId: 't3', itemsTableId: 't4' }
+    const totals = {
+      ...page,
+      document: {
+        version: 1,
+        blocks: [{ id: 'a', type: 'totals', x: 0, y: 0, w: 6, h: 2, props: lines }],
+      },
+    } as unknown as pages.Page
+    listeners.clear()
+    const refresh = vi.fn()
+    renderHook(() => usePageRealtime('b1', totals, undefined, refresh), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+      ),
+    })
+    expect([...listeners.keys()].sort()).toEqual(['base:b1', 'table:t1', 'table:t3', 'table:t4'])
+    act(() => listeners.get('table:t4')?.(changed('t4')))
+    await waitFor(() => expect(refresh).toHaveBeenCalledWith(['a']))
+  })
 })

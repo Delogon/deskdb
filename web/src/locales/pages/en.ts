@@ -70,6 +70,33 @@ export const en = {
   buttonRuns: 'Runs the automation “{name}” of {owner}.',
 
   // M8-N02
+  pageBlockTotals: 'Totals',
+  totalsField: 'Field',
+  totalsTotal: 'Total',
+  totalsPerUnit: 'Per unit',
+  totalsReference: 'Of reference',
+  totalsOther: 'Other fields',
+  totalsOf: 'of {amount}',
+  totalsPart: '{name}, part {part} of 2',
+  totalsNoValue: 'No value',
+  totalsMissing: {
+    one: '{count} of {lines} lines has no value',
+    other: '{count} of {lines} lines have no value',
+  },
+  totalsSkipped: {
+    one: '{count} of {lines} lines is not counted: it has no amount or no linked record.',
+    other: '{count} of {lines} lines are not counted: they have no amount or no linked record.',
+  },
+  totalsDivided: 'Divided by {name}: {value}',
+  totalsNoDivisor: 'No amounts per unit: {name} has no value above 0.',
+  totalsNoRecord: 'Choose a record to see its totals.',
+  totalsNoLines: 'This record has no lines yet.',
+  totalsNoFields: 'There are no numbers to add up.',
+  totalsSearch: 'Search the fields',
+  totalsNoMatch: 'No field matches.',
+  totalsFound: { one: '{count} field', other: '{count} fields' },
+  totalsShowEmpty: { one: 'Show {count} hidden field', other: 'Show {count} hidden fields' },
+  totalsHideEmpty: 'Hide empty fields',
 
   // M8-P11
 

@@ -17,8 +17,8 @@
 // - `variables` has me, today, now and every declared variable that is set.
 //   `setVariable(name, undefined)` unsets one.
 // - `refresh()` reads this block's data again, for example after a write. A
-//   change to a table named by a `tableId` or `viewId` in the props (or a
-//   `tableId` in the result) already does so.
+//   change to a table named by a `tableId` or `viewId` in the props, or by a
+//   name that ends in one (or a `tableId` in the result), already does so.
 // - `useBlockPage()` (context.ts) has the base and page ids.
 // - A block scrolls inside its h rows. `export const grows = true` makes it
 //   grow with its content instead, as text does.

@@ -226,6 +226,48 @@ view further and may use variables. The answer has `tableId`, `viewId`, `name` a
 page of records. A form, a chart, a tree and a network come without records: they read their own
 data.
 
+### The totals block
+
+`totals` adds up the lines of one record, such as a bill of materials: a product has lines, and
+each line has a quantity and links to a part. The mass of the product is the sum of quantity times
+the mass of each part, and so are its price and every other number of the parts. One block does
+this for all of them, without a lookup or a rollup for each.
+
+```json
+{ "tableId": "Products", "record": "product",
+  "linesTableId": "Bill of materials", "recordLink": "Product", "weightField": "Quantity",
+  "itemsLink": "Part", "itemsTableId": "Parts",
+  "divideByField": "Pieces", "unitLabel": "Per piece",
+  "groups": [{ "name": "Cost", "fieldIds": ["Price", "Customs duty"] }],
+  "fields": [{ "fieldId": "Mass", "unit": "kg", "reference": 2.5 }] }
+```
+
+(The names stand for ids here.)
+
+| Property | Means |
+| --- | --- |
+| `record` | A `record` variable of `tableId`. For a fixed record, declare a variable with a `default`: a copy of the base then names its own record. |
+| `linesLink` or `recordLink` | The link between the record and its lines. `linesLink` is a field of the record's table, `recordLink` one of the lines. |
+| `weightField` | What each line counts: a number, or a formula that gives one. |
+| `itemsLink` | The link from a line to its item. A line with several items counts for each of them. |
+| `fieldIds` | The number fields of the items, in order. Without it, all of them in the order of the table. |
+| `per` | What the numbers of an item are for: 100 for a price per 100 pieces. |
+| `divideByField` | A number of the record that gives a second column, such as the amount per piece. |
+| `groups` | Headings, all but the first folded. Fields in no group come last. |
+| `fields` | A `unit` to show, and a `reference`: the amount that is 100 percent. With `divideByField` it is compared with the divided amount. |
+| `hide` | `empty` hides fields without any value, `zero` also those whose total is 0. A button shows them. |
+
+- Numbers are exact decimals. A result without an end, such as a third, has ten decimals.
+- A line without a weight or without an item is not counted; the answer says how many, in `skipped`
+  of `lines`. Records in the trash are not counted.
+- A missing value is never taken for 0. `missing` says how many of the counted lines have none for
+  a field, and `total` is `null` when no line has one.
+- Without a value above 0 in `divideByField` there are no amounts per unit and no percentages.
+- Whoever does not see one of the three tables, a link or the weight gets `not_available`. A number
+  of the items that they do not see is left out. Personal data is added up only for people who see
+  it in clear.
+- A weight whose formula reads linked records works for up to 5000 lines.
+
 ## Who sees a page
 
 `access` is `base` (everybody who may read the base) or `draft` (its creator only). `roles` is
@@ -266,6 +308,7 @@ A block with fixed values in its props (a value for a field, typed `any`) lists 
 
 A block that shows data also has a `Data` function. The comment at the top of
 `internal/pages/data.go` shows how to write one. `Data` gets a `DataRequest`, and that is its only
-way to data: `Table`, and from there `Page`, `Count`, `Record`, `Aggregate` and `View`. These apply
-the viewer's rights, the variables and the time limit. A block never gets a database, a service or
-the person, and a test fails when the package imports one. `view.go` is the example to follow.
+way to data: `Table`, and from there `Page`, `Count`, `Record`, `Aggregate` and `View`; and `Totals`,
+which reads across two links. These apply the viewer's rights, the variables and the time limit. A
+block never gets a database, a service or the person, and a test fails when the package imports
+one. `view.go` is the example to follow.

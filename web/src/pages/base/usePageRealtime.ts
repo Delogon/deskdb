@@ -7,11 +7,15 @@ import { useRealtimeClient } from '../../lib/realtime-context'
 /** How long changes are gathered before the blocks they touch are read again. */
 export const REFRESH_DELAY = 400
 
-/** The values of every property of this name, however deep. */
-function valuesOf(value: unknown, name: string, out: string[] = []): string[] {
+/**
+ * The values of every property of this name, however deep. A longer name that
+ * ends in it counts too: linesTableId names a table like tableId.
+ */
+function valuesOf(value: unknown, name: 'tableId' | 'viewId', out: string[] = []): string[] {
+  const ending = name.charAt(0).toUpperCase() + name.slice(1)
   if (value && typeof value === 'object') {
     for (const [key, item] of Object.entries(value)) {
-      if (key === name && typeof item === 'string') out.push(item)
+      if ((key === name || key.endsWith(ending)) && typeof item === 'string') out.push(item)
       else valuesOf(item, name, out)
     }
   }
