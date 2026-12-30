@@ -507,6 +507,9 @@ function ListProperty({
   }
   const nameOf = (item: Props, index: number): string => {
     const field = find(item.fieldId)
+    if (typeof item.fn === 'string') {
+      return [optionOf(text, item.fn), field?.name].filter(Boolean).join(': ')
+    }
     if (field) return typeof item.label === 'string' && item.label ? item.label : field.name
     const own = item.label ?? item.name ?? item.url
     if (typeof own === 'string' && own) return own

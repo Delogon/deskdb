@@ -65,12 +65,20 @@ export interface Start {
   text: PageMessages
 }
 
-/** Fields that say something in a column: no long texts first, and no pictures. */
+/** What the server fills in, which is seldom what a page is about. */
+const isSystem = (field: Field) =>
+  ['createdTime', 'lastModifiedTime', 'createdBy', 'lastModifiedBy', 'autoNumber'].includes(
+    field.type,
+  )
+
+/** Fields that say something in a column: the primary field first, and no pictures. */
 const columns = (table: Table | undefined, most: number) => {
   const fields = [...(table?.fields ?? [])].sort(
     (a, b) => Number(b.isPrimary) - Number(a.isPrimary),
   )
-  const plain = fields.filter((field) => !['attachment', 'longText'].includes(field.type))
+  const plain = fields.filter(
+    (field) => !isSystem(field) && !['attachment', 'longText'].includes(field.type),
+  )
   return (plain.length ? plain : fields).slice(0, most).map((field) => field.id)
 }
 
@@ -130,7 +138,11 @@ export function startProps({ type, schema, table, tables, variable, text }: Star
         tableId,
         title: name,
         groupFieldId: by?.id,
-        fieldIds: columns(table, 4).filter((id) => id !== by?.id),
+        // A card shows the primary field as its title.
+        fieldIds: columns(table, 5)
+          .slice(1)
+          .filter((id) => id !== by?.id)
+          .slice(0, 3),
       })
     }
     case 'gallery':
@@ -141,7 +153,9 @@ export function startProps({ type, schema, table, tables, variable, text }: Star
         fieldIds: columns(table, 4).slice(1),
       })
     case 'record': {
-      const ids = fields.filter((field) => field.type !== 'attachment').map((field) => field.id)
+      const ids = fields
+        .filter((field) => field.type !== 'attachment' && !isSystem(field))
+        .map((field) => field.id)
       return set({
         tableId,
         record: variable?.name,
@@ -173,7 +187,10 @@ export function startProps({ type, schema, table, tables, variable, text }: Star
       return set({ tableId, label: name || text.pageBlockMetric, aggregate: { fn: 'count' } })
     case 'chart': {
       const by =
-        first((field) => field.type === 'singleSelect') ?? first(isDateField) ?? first(isGroupField)
+        first((field) => isDateField(field) && !isSystem(field)) ??
+        first((field) => field.type === 'singleSelect') ??
+        first(isDateField) ??
+        first(isGroupField)
       return set({
         tableId,
         title: by ? fill(text.editorNewChart, { table: name, field: by.name }) : name,

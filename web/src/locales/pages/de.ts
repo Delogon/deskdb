@@ -269,11 +269,11 @@ export const de: PageMessages = {
   editorNothingSets: 'Noch kein Block setzt diese Variable.',
   editorAddFilterFor: 'Filter zum Auswählen hinzufügen',
   editorPageName: 'Name',
-  editorPageIcon: 'Symbol (ein Emoji)',
+  editorPageIcon: 'Symbol',
   editorAccess: 'Wer die Seite sehen kann',
   editorAccessHelp: 'Gilt sofort. Niemand bekommt dadurch Zugriff auf mehr Datensätze.',
   editorAccessBase: 'Alle, die die Base öffnen können',
-  editorAccessDraft: 'Nur Personen, die sie bearbeiten können',
+  editorAccessDraft: 'Nur die Person, die sie erstellt hat',
   editorAccessRoles: 'Ausgewählte Rollen',
   editorAsk: 'Diese Seite von Ihrer KI bauen lassen',
   editorAskIntro:
@@ -394,6 +394,7 @@ export const de: PageMessages = {
     'list.select': 'Ein Klick auf eine Zeile legt ihren Datensatz in diese Variable.',
     'board.select': 'Ein Klick auf eine Karte legt ihren Datensatz in diese Variable.',
     'gallery.select': 'Ein Klick auf eine Karte legt ihren Datensatz in diese Variable.',
+    'gallery.titleFieldId': 'Leer: das erste Feld der Tabelle.',
     'list.editable': 'Nur für Personen, die die Datensätze ändern dürfen.',
     'board.editable':
       'Karten lassen sich verschieben, von Personen, die die Datensätze ändern dürfen.',

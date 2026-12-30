@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Pencil } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { AppShell } from '../../components/AppShell'
+import { ConnectAgentModal } from '../../components/ConnectAgentModal'
 import { Button, focusRing } from '../../components/ui'
 import { describe as describeError, missing } from '../../lib/api/errors'
 import { client } from '../../lib/api/generated/client.gen'
@@ -12,6 +13,7 @@ import { useI18n } from '../../lib/i18n'
 import { lazyDialog } from '../../lib/lazyDialog'
 import { usePermissionsIn } from '../../lib/permissions'
 import { useBaseRealtime, useWorkspaceRealtime } from '../../lib/realtime-context'
+import { useMediaQuery } from '../../lib/useMediaQuery'
 import { usePageText } from '../../locales/pages'
 import { PageBody } from './PageBody'
 import type { PageSearch } from './pageVariables'
@@ -88,6 +90,8 @@ export function PagePage({
     [navigate, baseId, pageId],
   )
 
+  const stacked = !useMediaQuery('(min-width: 768px)')
+  const [connecting, setConnecting] = useState(false)
   const setEditing = (on: boolean) =>
     onSearch(({ edit: _, ...rest }) => (on ? { ...rest, edit: 1 } : rest))
   const timeZone = session?.workspaces?.find((w) => w.id === workspaceId)?.timeZone
@@ -113,6 +117,8 @@ export function PagePage({
             timeZone={timeZone}
             search={search}
             onSearch={onSearch}
+            stacked={stacked}
+            onConnectAgent={() => setConnecting(true)}
             onClose={() => setEditing(false)}
           />
         </Suspense>
@@ -157,6 +163,12 @@ export function PagePage({
           </div>
         </div>
       )}
+      <ConnectAgentModal
+        open={connecting}
+        onClose={() => setConnecting(false)}
+        workspaceId={workspaceId}
+        baseId={baseId}
+      />
       <TableCreateDialog
         open={tableCommands.createOpen}
         onClose={() => tableCommands.setCreateOpen(false)}

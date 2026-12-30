@@ -3,14 +3,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBlocker } from '@tanstack/react-router'
 import {
-  Bot,
   History as HistoryIcon,
   type LucideIcon,
   Plus,
-  Redo2,
+  Redo,
   Settings,
+  Sparkles,
   TriangleAlert,
-  Undo2,
+  Undo,
   X,
 } from 'lucide-react'
 import {
@@ -36,7 +36,6 @@ import {
 import { useBase, useTables, useWorkspaceMembers } from '../../../lib/api/queries'
 import { fill, plural, useI18n } from '../../../lib/i18n'
 import { useDebouncedValue } from '../../../lib/useDebouncedValue'
-import { useMediaQuery } from '../../../lib/useMediaQuery'
 import { usePageText } from '../../../locales/pages'
 import { BlockPageContext } from '../blocks/context'
 import { blockNames, readingOrder, useDocument } from '../PageBody'
@@ -82,10 +81,22 @@ export interface PageEditorProps {
   timeZone: string | undefined
   search: PageSearch
   onSearch: (change: (search: PageSearch) => PageSearch) => void
+  /** Opens the instructions for connecting an agent. */
+  onConnectAgent: () => void
+  /** The blocks stand below each other, as on a phone. */
+  stacked: boolean
   onClose: () => void
 }
 
-export function PageEditor({ page, timeZone, search, onSearch, onClose }: PageEditorProps) {
+export function PageEditor({
+  page,
+  timeZone,
+  search,
+  onSearch,
+  onConnectAgent,
+  stacked,
+  onClose,
+}: PageEditorProps) {
   const { t, locale } = useI18n()
   const text = usePageText()
   const { notify } = useToast()
@@ -105,8 +116,6 @@ export function PageEditor({ page, timeZone, search, onSearch, onClose }: PageEd
   const scroller = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
-  const wide = useMediaQuery('(min-width: 1024px)')
-  const stacked = !useMediaQuery('(min-width: 768px)')
 
   const catalogue = useBlockCatalogue()
   const kinds = catalogue.data
@@ -157,8 +166,9 @@ export function PageEditor({ page, timeZone, search, onSearch, onClose }: PageEd
       const handle = id
         ? scroller.current?.querySelector<HTMLElement>(`[data-handle="${id}"]`)
         : addButton.current
-      handle?.scrollIntoView?.({ block: 'nearest' })
-      handle?.focus()
+      const block = handle?.closest('[data-editor-block]')
+      block?.scrollIntoView?.({ block: 'nearest' })
+      handle?.focus({ preventScroll: true })
     })
   }, [])
 
@@ -464,14 +474,14 @@ export function PageEditor({ page, timeZone, search, onSearch, onClose }: PageEd
             {text.editorAddBlock}
           </Button>
           <IconAction
-            Icon={Undo2}
+            Icon={Undo}
             label={text.editorUndo}
             shortcut="Control+Z"
             disabled={history.past.length === 0 || Boolean(old)}
             onClick={() => dispatch({ type: 'undo' })}
           />
           <IconAction
-            Icon={Redo2}
+            Icon={Redo}
             label={text.editorRedo}
             shortcut="Control+Shift+Z"
             disabled={history.future.length === 0 || Boolean(old)}
@@ -498,7 +508,7 @@ export function PageEditor({ page, timeZone, search, onSearch, onClose }: PageEd
             }}
           />
           <Button variant="quiet" aria-label={text.editorAsk} onClick={() => setAsking(true)}>
-            <Bot size={15} aria-hidden="true" />
+            <Sparkles size={15} aria-hidden="true" />
             <span className="max-lg:hidden">{text.editorAsk}</span>
           </Button>
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
@@ -580,7 +590,9 @@ export function PageEditor({ page, timeZone, search, onSearch, onClose }: PageEd
               ) : canvas.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-[var(--db-control-border)] p-8 text-center text-sm">
                   <p className="font-medium">{text.pageEmpty}</p>
-                  <p className="mt-1 text-[var(--db-text-muted)]">{text.editorEmptyHelp}</p>
+                  {old ? null : (
+                    <p className="mt-1 text-[var(--db-text-muted)]">{text.editorEmptyHelp}</p>
+                  )}
                 </div>
               ) : (
                 <BlockPageContext.Provider value={visit.context}>
@@ -606,93 +618,91 @@ export function PageEditor({ page, timeZone, search, onSearch, onClose }: PageEd
               )}
             </div>
           </div>
-          {side || wide ? (
-            <aside
-              ref={panelRef}
-              aria-label={text.editorPanel}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape' && side && !event.defaultPrevented) closeSide()
-              }}
-              className="overflow-auto border-[var(--db-border)] bg-[var(--db-surface)] p-4 max-lg:h-[45%] max-lg:shrink-0 max-lg:border-t lg:w-88 lg:shrink-0 lg:border-l"
-            >
-              {side ? (
-                <div className="mb-4 flex items-start justify-between gap-2">
-                  <h2 className="min-w-0 text-sm font-semibold">
-                    {side === 'block' && block
-                      ? blockName(text, block.type)
-                      : side === 'history'
-                        ? text.editorHistory
-                        : text.editorSettings}
-                    {side === 'block' && block ? (
-                      <span className="ml-1.5 text-xs font-normal text-[var(--db-text-muted)]">
-                        {block.id}
-                      </span>
-                    ) : null}
-                  </h2>
-                  <Button variant="icon" aria-label={text.editorClosePanel} onClick={closeSide}>
-                    <X size={15} aria-hidden="true" />
-                  </Button>
-                </div>
-              ) : null}
-              {side === 'block' && block ? (
-                <div className="space-y-5">
-                  <BlockForm
-                    key={`${block.id}:${history.revision}`}
-                    block={block}
-                    schema={schemas.get(block.type)}
-                    revision={history.revision}
-                    problems={problems.filter((problem) => problem.blockId === block.id)}
-                    onProps={(props, key) => setBlock(block.id, props, key)}
-                    onPlace={(rect) =>
-                      setBlocks(place(document.blocks, block.id, rect), `place:${block.id}`)
-                    }
-                  />
-                  <BlockActions
-                    onDuplicate={() => copy(block.id)}
-                    onRemove={() => remove(block.id)}
-                  />
-                </div>
-              ) : side === 'settings' ? (
-                <PageSettings
-                  page={page}
-                  draft={draft}
-                  problems={problems.filter((problem) => !problem.blockId)}
+          <aside
+            ref={panelRef}
+            aria-label={text.editorPanel}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && side && !event.defaultPrevented) closeSide()
+            }}
+            className={`shrink-0 overflow-auto border-[var(--db-border)] bg-[var(--db-surface)] p-4 max-lg:h-[45%] max-lg:border-t lg:w-88 lg:border-l ${side ? '' : 'max-lg:hidden'}`}
+          >
+            {side ? (
+              <div className="mb-4 flex items-start justify-between gap-2">
+                <h2 className="min-w-0 text-sm font-semibold">
+                  {side === 'block' && block
+                    ? blockName(text, block.type)
+                    : side === 'history'
+                      ? text.editorHistory
+                      : text.editorSettings}
+                  {side === 'block' && block ? (
+                    <span className="ml-1.5 text-xs font-normal text-[var(--db-text-muted)]">
+                      {block.id}
+                    </span>
+                  ) : null}
+                </h2>
+                <Button variant="icon" aria-label={text.editorClosePanel} onClick={closeSide}>
+                  <X size={15} aria-hidden="true" />
+                </Button>
+              </div>
+            ) : null}
+            {side === 'block' && block ? (
+              <div className="space-y-5">
+                <BlockForm
+                  key={`${block.id}:${history.revision}`}
+                  block={block}
+                  schema={schemas.get(block.type)}
                   revision={history.revision}
-                  usedBy={(name) =>
-                    usersOf(document.blocks, schemas, name).map((user) => nameOf(user.id))
+                  problems={problems.filter((problem) => problem.blockId === block.id)}
+                  onProps={(props, key) => setBlock(block.id, props, key)}
+                  onPlace={(rect) =>
+                    setBlocks(place(document.blocks, block.id, rect), `place:${block.id}`)
                   }
-                  onName={(name) =>
-                    dispatch({ type: 'change', key: 'name', to: (now) => ({ ...now, name }) })
-                  }
-                  onIcon={(icon) =>
-                    dispatch({ type: 'change', key: 'icon', to: (now) => ({ ...now, icon }) })
-                  }
-                  onVariables={(next, key) =>
-                    change((current) => ({ ...current, variables: next }), key)
-                  }
-                  onRename={(from, to) =>
-                    change((current) => ({
-                      ...current,
-                      variables: (current.variables ?? []).map((variable) =>
-                        variable.name === from ? { ...variable, name: to } : variable,
-                      ),
-                      blocks: renameVariable(current.blocks, schemas, from, to),
-                    }))
-                  }
-                  onAccess={(next) => queryClient.setQueryData(pageKeys.page(next.id), next)}
                 />
-              ) : side === 'history' ? (
-                <Versions
-                  pageId={page.id}
-                  current={saved.page.version}
-                  shown={version}
-                  onShow={setVersion}
+                <BlockActions
+                  onDuplicate={() => copy(block.id)}
+                  onRemove={() => remove(block.id)}
                 />
-              ) : (
-                <p className="text-sm text-[var(--db-text-muted)]">{text.editorNothingSelected}</p>
-              )}
-            </aside>
-          ) : null}
+              </div>
+            ) : side === 'settings' ? (
+              <PageSettings
+                page={page}
+                draft={draft}
+                problems={problems.filter((problem) => !problem.blockId)}
+                revision={history.revision}
+                usedBy={(name) =>
+                  usersOf(document.blocks, schemas, name).map((user) => nameOf(user.id))
+                }
+                onName={(name) =>
+                  dispatch({ type: 'change', key: 'name', to: (now) => ({ ...now, name }) })
+                }
+                onIcon={(icon) =>
+                  dispatch({ type: 'change', key: 'icon', to: (now) => ({ ...now, icon }) })
+                }
+                onVariables={(next, key) =>
+                  change((current) => ({ ...current, variables: next }), key)
+                }
+                onRename={(from, to) =>
+                  change((current) => ({
+                    ...current,
+                    variables: (current.variables ?? []).map((variable) =>
+                      variable.name === from ? { ...variable, name: to } : variable,
+                    ),
+                    blocks: renameVariable(current.blocks, schemas, from, to),
+                  }))
+                }
+                onAccess={(next) => queryClient.setQueryData(pageKeys.page(next.id), next)}
+              />
+            ) : side === 'history' ? (
+              <Versions
+                pageId={page.id}
+                current={saved.page.version}
+                shown={version}
+                onShow={setVersion}
+              />
+            ) : (
+              <p className="text-sm text-[var(--db-text-muted)]">{text.editorNothingSelected}</p>
+            )}
+          </aside>
         </div>
       </div>
       <AddBlockDialog
@@ -701,7 +711,13 @@ export function PageEditor({ page, timeZone, search, onSearch, onClose }: PageEd
         onClose={() => setAdding(false)}
         onAdd={add}
       />
-      <AskAgentDialog open={asking} page={page} unsaved={dirty} onClose={() => setAsking(false)} />
+      <AskAgentDialog
+        open={asking}
+        page={page}
+        unsaved={dirty}
+        onConnect={onConnectAgent}
+        onClose={() => setAsking(false)}
+      />
     </EditorKitContext.Provider>
   )
 }
