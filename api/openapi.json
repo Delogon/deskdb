@@ -15403,13 +15403,12 @@
         "operationId": "listAppDatabaseBackups",
         "parameters": [
           {
-            "description": "The app database's name, without app_. It need not exist any more.",
+            "description": "The app database's name, without app_. Required. It need not exist any more.",
             "explode": false,
             "in": "query",
             "name": "name",
-            "required": true,
             "schema": {
-              "description": "The app database's name, without app_. It need not exist any more.",
+              "description": "The app database's name, without app_. Required. It need not exist any more.",
               "pattern": "^[a-z][a-z0-9_]{0,40}$",
               "type": "string"
             }

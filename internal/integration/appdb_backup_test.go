@@ -613,3 +613,26 @@ func TestAppDatabasesInScheduledBackups(t *testing.T) {
 		t.Error("another last backup was made")
 	}
 }
+
+// An owner cannot stop DeskDB's backups with a database that does not dump.
+func TestAnAppDatabaseThatDoesNotDumpIsNamed(t *testing.T) {
+	d := startAppDBs(t, nil)
+	ctx := context.Background()
+	x, y := d.create(api.AppDatabaseCreate{}).Database, d.create(api.AppDatabaseCreate{}).Database
+	d.fill(y, "3")
+	if err := run(d.session(x), `CREATE TABLE hidden AS SELECT 1 AS n; ALTER TABLE hidden ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY`); err != nil {
+		t.Fatal(err)
+	}
+	path, res := writeArchive(t, d.engine(), backup.Instance())
+	if got := res.Trailer.GoodAppDatabases(); !slices.Equal(got, []string{y.Database}) || !strings.Contains(res.Trailer.AppDatabasesWarning(), x.Database) {
+		t.Fatalf("good %v, warning %q", got, res.Trailer.AppDatabasesWarning())
+	}
+	if _, err := d.checker().CheckArchive(ctx, openArchive(t, path), crypt.KeySource{}); err != nil {
+		t.Errorf("the archive: %v", err)
+	}
+	if _, err := d.checker().RestoreApp(ctx, openArchive(t, path), crypt.KeySource{}, x.Database, d.manager.AppDatabases.Apps()); err == nil ||
+		!strings.Contains(err.Error(), "no complete dump") {
+		t.Errorf("restored half a dump: %v", err)
+	}
+	d.clean()
+}

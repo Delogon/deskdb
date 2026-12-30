@@ -221,7 +221,7 @@ func (m *Manager) reopen(ctx context.Context, l Login) error {
 }
 
 type listArchivesInput struct {
-	Name string `query:"name" required:"true" pattern:"^[a-z][a-z0-9_]{0,40}$" doc:"The app database's name, without app_. It need not exist any more."`
+	Name string `query:"name" pattern:"^[a-z][a-z0-9_]{0,40}$" doc:"The app database's name, without app_. Required. It need not exist any more."`
 }
 type archivesOut struct{ Body api.AppDatabaseArchives }
 
@@ -252,7 +252,12 @@ func (a *AppDatabases) archives(ctx context.Context, database string) ([]api.App
 }
 
 func (a *AppDatabases) listArchives(ctx context.Context, in *listArchivesInput, _ auth.Actor) (*archivesOut, error) {
-	all, err := a.archives(ctx, "app_"+in.Name)
+	// Checked here, so that others than admins learn nothing from a 422.
+	database, err := DatabaseName(in.Name)
+	if err != nil {
+		return nil, httpx.Err(&kernel.InvalidError{Reason: err.Error(), Field: "name"})
+	}
+	all, err := a.archives(ctx, database)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
