@@ -1,7 +1,7 @@
 # Security
 
 How to report a vulnerability, which versions get fixes, and how each item of the security baseline
-([`ARCHITECTURE.md`](ARCHITECTURE.md) section 6) is tested. Nothing here is a promise that a test
+([`ARCHITECTURE.md`](ARCHITECTURE.md) section 6) is tested. The [threat model](THREAT_MODEL.md) says what it defends against. Nothing here is a promise that a test
 cannot keep: where the baseline is not a test, the CI check that holds it is named. For what operators get without doing anything, what needs one step and what is not possible yet, see [What is protected](admin/protection.md).
 
 ## Reporting a vulnerability
@@ -16,23 +16,61 @@ Report privately, not in a public issue or pull request:
 - Do not test against an instance you do not run, do not read or change other people's data beyond
   what is needed to show the problem, and give us a reasonable time to fix it before you publish.
 
-What to expect: an acknowledgement within three working days, an assessment and a fix plan within
-ten, and a coordinated disclosure. The fix ships as a patch release with a published advisory that
+What to expect: DeskDB is an open-source project that people maintain in their free time. We take every report
+seriously, aim for a first answer within two weeks, and fix the most harmful problems first. These are goals, not
+guarantees, and there is no fixed time for a fix. If you hear nothing for two weeks, please ask again
+in the same advisory. When a fix is ready, it ships in a new release with a published advisory that
 credits you, unless you prefer not to be named. DeskDB collects no telemetry, so we learn about
 problems only from reports, the CI scans below and our own review.
+
+DeskDB comes without warranty, as the [licence](../LICENSE) says.
 
 ## Supported versions
 
 | Version | Receives security fixes |
 |---|---|
-| The latest minor release of the current major version | Yes |
-| The previous minor release | For 90 days after the next minor release, for high and critical issues |
+| The newest release | Yes, as time allows |
 | Anything older | No: upgrade ([`UPGRADING.md`](UPGRADING.md)) |
-| `main` before a release | Fixed in the open once the advisory is public |
 
-Within a major version migrations only move forward and the API only grows
-([`API.md`](API.md#versioning)), so upgrading to the latest minor release is always possible and is
-the supported way to get a fix. The images are rebuilt on every Go security release.
+A release is supported until the next one is out. Migrations only move forward, and
+`deskdb migrate` offers a backup first, so upgrading to the newest release is the way to get a fix. New
+images carry the Go and Alpine updates that were out when they were built.
+
+## How findings are handled
+
+This applies to what our own scans find ([CI gates](#ci-gates)) as well as to what people report.
+
+The rules say what has to be dealt with, and in what order. They set no deadlines, because the work is done in free time.
+
+| Finding | What has to be dealt with | When |
+|---|---|---|
+| Known vulnerability, or malware, in a dependency | Moderate severity or higher | Before a pull request that adds it is merged, and before the next release when it concerns something already in use |
+| Dependency outside the [licence allow-list](ARCHITECTURE.md#4-dependency-policy) | Every one | Before the pull request is merged |
+| CodeQL finding in our own code | Medium severity or higher | Before the pull request is merged, and before the next release when it is already on `main` |
+| Anything below that | Nothing has to be | When the code is changed anyway |
+
+"Dealt with" means fixed, or set aside with a written reason because it does not affect DeskDB: on
+GitHub for CodeQL, and in the files named under [CI gates](#ci-gates) for dependencies, where the entry expires after at
+most 90 days. The most harmful findings come first. The release workflow runs `govulncheck` again before it
+builds anything.
+
+**Publication.** A vulnerability in DeskDB itself is published as a
+[GitHub security advisory](https://github.com/Delogon/deskdb/security/advisories) with the affected
+versions, the fix and any workaround, and is named in the release notes.
+
+## Secrets of the project
+
+- **Where they live.** Only in GitHub Actions secrets. Never in the repository, an issue, a log or a chat. Local
+  settings go into `.env`, which git ignores.
+- **As few as possible.** Releases are signed without a stored key (Sigstore, with GitHub's identity), and workflows use the
+  short-lived token GitHub gives each run. The only stored secret is the key of the AI provider for the agent evaluation, which a
+  maintainer starts by hand.
+- **Who can reach them.** The maintainers ([GOVERNANCE.md](../GOVERNANCE.md)). Pull requests from forks get none.
+- **Rotation.** When a secret may have leaked, and when somebody with access leaves. A leaked secret is revoked
+  first and removed from the code second.
+- **Checks.** GitHub blocks pushes that contain known kinds of secrets, and `gitleaks` scans the whole history in CI.
+
+How DeskDB stores the secrets of its users is under [Stored secrets](#stored-secrets).
 
 ## What the baseline is made of
 

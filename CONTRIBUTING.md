@@ -2,7 +2,7 @@
 
 Thank you for helping. DeskDB is an open-source database with a spreadsheet-style grid, written in Go and React on top of PostgreSQL. This page tells you how to set up, test, and send a change that we can merge quickly.
 
-By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). To report a security problem, do not open an issue. Follow [docs/SECURITY.md](docs/SECURITY.md#reporting-a-vulnerability).
+By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Who maintains DeskDB, and how somebody gets more access, is in [GOVERNANCE.md](GOVERNANCE.md). To report a security problem, do not open an issue. Follow [docs/SECURITY.md](docs/SECURITY.md#reporting-a-vulnerability).
 
 ## Before you start
 

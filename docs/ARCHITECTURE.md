@@ -357,7 +357,7 @@ Each item is a test or a CI check. They follow OWASP ASVS 5.0, the API Security 
 | AI agents | The MCP endpoint and OAuth are off until an admin turns them on; a token or an approved app is a grant of capabilities that is never wider than its owner's current role and never carries `manage` over `/mcp`; every agent write is a change set with a dry run and an undo; record content is marked as data in every result; read-only SQL runs as its own role on generated views and a failing self-check switches it off. What this does not stop is in [`admin/protection.md`](admin/protection.md#5-ai-agents-and-ai-features). |
 | Telemetry | None. |
 | Requests | Timeouts and size limits everywhere, including outbound calls. Errors as RFC 9457, no stack traces to clients. |
-| Supply chain | Section 4, item 7. Rebuild on every Go security release. |
+| Supply chain | Section 4, item 7. Go and Alpine security updates come with the next release. |
 
 What is protected by default, what needs one step from the operator and what is not possible yet is listed for operators in [`admin/protection.md`](admin/protection.md).
 

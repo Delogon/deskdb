@@ -39,7 +39,10 @@ jobs:
       - name: Fuzz every target
         env:
           FUZZTIME: ${{ inputs.fuzztime || '10m' }}
-        run: scripts/fuzz.sh "$FUZZTIME"
+        run: |
+          # The value is typed by hand when the workflow is started: accept a duration, nothing else.
+          [[ "$FUZZTIME" =~ ^[1-9][0-9]{0,3}[smh]$ ]] || { echo "::error::fuzztime must look like 30s, 10m or 1h"; exit 1; }
+          scripts/fuzz.sh "$FUZZTIME"
 
       # Go writes the input that broke a target under testdata/fuzz of its
       # package. Keep it: committing it there makes it a regression test.
