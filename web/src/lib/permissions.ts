@@ -25,6 +25,9 @@ export type Action =
   | 'audit.read'
   | 'pgconn.own'
   | 'pgconn.manage'
+  | 'page.read'
+  | 'page.write'
+  | 'page.access'
 
 export type Role = 'owner' | 'admin' | 'editor' | 'commenter' | 'viewer'
 

@@ -130,6 +130,7 @@ export const de: Messages = {
   kindRecord: 'Datensatz',
   kindView: 'Ansichten',
   trashKindView: 'Ansicht',
+  trashKindPage: 'Seite',
   viewGrid: 'Tabelle',
   viewKanban: 'Kanban',
   viewCalendar: 'Kalender',

@@ -1,55 +1,20 @@
-// The page endpoints, typed by hand to match internal/pages/page.go and the
-// page data endpoint. This is the one place that knows their paths, so it can
-// move to the generated client without touching a caller.
+// The page endpoints. Reading a page goes through the generated client; the page
+// data endpoint is still typed by hand here.
 import { unwrap } from './errors'
+import {
+  type Page as GeneratedPage,
+  type PageBlock as GeneratedPageBlock,
+  type PageDocument as GeneratedPageDocument,
+  getPage as requestPage,
+} from './generated'
 import { client } from './generated/client.gen'
 
-export interface PageVariable {
-  name: string
-  type: 'text' | 'number' | 'checkbox' | 'date' | 'dateRange' | 'select' | 'person' | 'record'
-  fieldId?: string
-  tableId?: string
-  default?: unknown
-}
+export type { PageProblem, PageVariable } from './generated'
 
-export interface PageBlock {
-  id: string
-  type: string
-  x: number
-  y: number
-  w: number
-  h: number
-  props: Record<string, unknown>
-}
-
-export interface PageDocument {
-  version: number
-  variables?: PageVariable[] | null
-  blocks: PageBlock[]
-}
-
-export interface PageProblem {
-  blockId?: string
-  path?: string
-  code: string
-  message: string
-}
-
-export interface Page {
-  id: string
-  baseId: string
-  name: string
-  icon: string
-  position: number
-  access: 'base' | 'roles' | 'draft'
-  version: number
-  document: PageDocument
-  canEdit: boolean
-  problems?: PageProblem[] | null
-  createdBy?: string
-  createdAt: string
-  updatedAt: string
-}
+/** A block; its props are an object that the block's type describes. */
+export type PageBlock = Omit<GeneratedPageBlock, 'props'> & { props: Record<string, unknown> }
+export type PageDocument = Omit<GeneratedPageDocument, 'blocks'> & { blocks: PageBlock[] }
+export type Page = Omit<GeneratedPage, 'document'> & { document: PageDocument }
 
 /** What the server answers for one data block. The rest depends on the block. */
 export interface BlockResult {
@@ -68,9 +33,7 @@ export const pageKeys = {
 }
 
 export function getPage(pageId: string): Promise<Page> {
-  return unwrap(
-    client.get<{ 200: Page }>({ url: '/api/v1/pages/{pageId}', path: { pageId } }),
-  ) as Promise<Page>
+  return unwrap(requestPage({ path: { pageId } })) as Promise<Page>
 }
 
 /** Resolves the data blocks of a page; without `blocks`, all of them. */

@@ -127,6 +127,7 @@ export const en = {
   kindRecord: 'Record',
   kindView: 'Views',
   trashKindView: 'View',
+  trashKindPage: 'Page',
   viewGrid: 'Grid',
   viewKanban: 'Kanban',
   viewCalendar: 'Calendar',

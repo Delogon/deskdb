@@ -107,6 +107,7 @@ export function ChangeView({
           <time dateTime={change.createdAt}>{when.format(new Date(change.createdAt))}</time>
           <span>{count}</span>
           {change.tableName ? <span>{change.tableName}</span> : null}
+          {change.pageName ? <span>{change.pageName}</span> : null}
         </p>
         {change.state === 'running' ? (
           <p role="status" className="text-xs">

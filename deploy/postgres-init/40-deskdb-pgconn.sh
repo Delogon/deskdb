@@ -10,8 +10,13 @@
 # Safe to run again.
 set -eu
 
-# The grant on the function is per database: it must be given in DeskDB's.
+# The rights on functions are per database: they must be changed in DeskDB's.
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
 ALTER ROLE deskdb_owner CREATEROLE;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_reload_conf() TO deskdb_owner;
+-- Each login gets a limit on the disk its queries may use for temporary files.
+GRANT SET ON PARAMETER temp_file_limit TO deskdb_owner;
+-- By default every role may store large objects.
+REVOKE EXECUTE ON FUNCTION lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea),
+	lo_put(oid, bigint, bytea), lowrite(integer, bytea) FROM PUBLIC;
 SQL

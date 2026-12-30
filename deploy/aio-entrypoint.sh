@@ -419,13 +419,16 @@ replication_sql() {
 		"GRANT pg_read_all_settings TO deskdb_app;"
 }
 # What database logins for other programs need of deskdb_owner (docs/POSTGRES.md): CREATEROLE,
-# and EXECUTE on pg_reload_conf() to apply the include file of pg_hba.conf. Only a superuser can
-# give them, so like the replication role: single-user mode on an existing install, the bootstrap
+# EXECUTE on pg_reload_conf() to apply the include file of pg_hba.conf, and SET on temp_file_limit
+# to cap the logins' temporary files; and no large objects for everybody. Only a superuser can do
+# this, so like the replication role: single-user mode on an existing install, the bootstrap
 # phase on a new one. One statement per line (single-user mode ends a statement at the newline).
 pgconn_sql() {
 	printf '%s\n' \
 		"DO \$\$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'deskdb_owner' AND NOT rolcreaterole) THEN ALTER ROLE deskdb_owner CREATEROLE; END IF; END \$\$;" \
-		"GRANT EXECUTE ON FUNCTION pg_catalog.pg_reload_conf() TO deskdb_owner;"
+		"GRANT EXECUTE ON FUNCTION pg_catalog.pg_reload_conf() TO deskdb_owner;" \
+		"GRANT SET ON PARAMETER temp_file_limit TO deskdb_owner;" \
+		"REVOKE EXECUTE ON FUNCTION lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea), lo_put(oid, bigint, bytea), lowrite(integer, bytea) FROM PUBLIC;"
 }
 mark_pgconn_grants() {
 	: >"$PGCONN_GRANTS"
