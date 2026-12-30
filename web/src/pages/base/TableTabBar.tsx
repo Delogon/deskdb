@@ -106,10 +106,10 @@ export function TableTabBar({
   const others = presence
   const activeTable = (tables ?? []).find((tbl) => tbl.id === activeTableId)
   return (
-    <div className="flex min-h-10 shrink-0 flex-wrap items-stretch justify-between gap-x-3 border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3 md:h-10 md:flex-nowrap">
+    <div className="flex min-h-10 shrink-0 flex-wrap items-stretch justify-between gap-x-3 border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3 lg:h-10 lg:flex-nowrap">
       <nav
         aria-label={t.tables}
-        className="flex min-w-0 items-stretch gap-0.5 max-md:flex-1 md:overflow-x-auto"
+        className="flex min-w-0 items-stretch gap-0.5 max-md:flex-1 md:max-lg:shrink-0 lg:overflow-x-auto"
       >
         {base ? (
           <Link
@@ -209,7 +209,7 @@ export function TableTabBar({
         </Suspense>
       </div>
 
-      <div className="flex min-w-0 flex-wrap items-center gap-2 max-md:w-full max-md:pb-1 md:shrink-0 md:flex-nowrap">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 max-md:w-full max-md:pb-1 md:max-lg:ml-auto md:max-lg:min-h-10 lg:shrink-0 lg:flex-nowrap">
         {permissions.readOnly ? (
           <span
             title={t.readOnlyHint}

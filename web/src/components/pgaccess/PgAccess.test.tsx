@@ -112,6 +112,9 @@ describe('the password of a read connection', () => {
     fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Report' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create connection' }))
     expect(await screen.findByText(PASSWORD)).toBeTruthy()
+    // Escape would lose it: the dialog takes no request to close while it shows.
+    await waitFor(() => expect(screen.getByRole('dialog').getAttribute('closedby')).toBe('none'))
+    expect(fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })).toBe(false)
     expect(await screen.findByRole('button', { name: 'Download CA certificate' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Python (psycopg)' }))
     expect(screen.getByText(/psycopg\.connect/)).toBeTruthy()

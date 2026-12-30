@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useHideSuggestion } from '../lib/api/suggestions'
@@ -156,5 +156,14 @@ describe('suggestions tab', () => {
   it('has no tab for a person who can act on nothing', () => {
     ui(<TableHealthPanel baseId="b1" canChange={false} />)
     expect(screen.queryByRole('tab')).toBeNull()
+  })
+
+  it('lands on the suggestions a link points at, once they have loaded', async () => {
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    ui(<TableHealthPanel baseId="b1" canChange tab="suggestions" />)
+    const tab = screen.getByRole('tab', { name: /^Suggestions/ })
+    await waitFor(() => expect(document.activeElement).toBe(tab))
+    expect(scrolled).toHaveBeenCalledWith({ block: 'start' })
   })
 })

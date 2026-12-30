@@ -9,6 +9,7 @@ import {
   listAppDatabases,
   restoreAppDatabaseBackup,
   startAppDatabaseEmpty,
+  updateAdminSettings,
 } from '../../../lib/api/generated'
 import { I18nProvider } from '../../../lib/i18n'
 import { AppDatabasesPage } from './AppDatabasesPage'
@@ -137,6 +138,16 @@ describe('dropping an app database', () => {
       }),
     )
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('asks before the logins are switched off, saying how many it shuts out', async () => {
+    vi.mocked(updateAdminSettings).mockImplementation(() => ok({}))
+    wrap()
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch off logins' }))
+    expect(screen.getByRole('alert').textContent).toMatch(/can no longer sign in: 3\./)
+    expect(updateAdminSettings).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, continue' }))
+    await waitFor(() => expect(updateAdminSettings).toHaveBeenCalled())
   })
 
   it('shows the endpoint as the server reports it', async () => {

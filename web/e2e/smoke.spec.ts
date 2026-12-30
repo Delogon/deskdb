@@ -430,7 +430,7 @@ test.describe
         }
 
         await paste(firstNote, '9007199254740993\n9007199254740994')
-        await expect(firstNote).toHaveText('9007199254740993')
+        await expect(firstNote).toHaveText('9,007,199,254,740,993')
         await expect(secondNote).toHaveText('9,007,199,254,740,994')
         await expect(page2.locator('[data-grid-cell="1:2"]')).toHaveText('9,007,199,254,740,994')
 

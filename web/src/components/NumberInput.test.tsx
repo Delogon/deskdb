@@ -111,6 +111,10 @@ describe('reading a number', () => {
       '1.234.567,00000000000000001',
     )
     expect(inputNumberText('1234.5')).toBe('1234,5')
+    // A year stays a year: computed numbers are grouped from 10,000 up.
+    expect(displayCellText(2026, formula)).toBe('2026')
+    expect(displayCellText(9999, sum)).toBe('9999')
+    expect(displayCellText(10000, formula)).toBe('10.000')
     document.documentElement.lang = ''
   })
 })
