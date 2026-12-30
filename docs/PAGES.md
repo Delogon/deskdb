@@ -22,7 +22,8 @@ What a page shows is one JSON document:
 - A block's `id` is unique in its page. `props` depend on the `type`.
 - A **variable** is a value of one visit, that some blocks set and others use. In a filter,
   `{"var": "status"}` stands in the place of a value. `me`, `today` and `now` are always there.
-- Documents name tables, fields, views, automations and pages by **id**, never by name.
+- Documents name tables, fields, views, automations and pages by **id**, never by name. AI agents
+  can write names, which the MCP tools turn into ids ([MCP.md](MCP.md#building-pages)).
 - At most 40 blocks and 64 KB, at most 200 pages in a base.
 
 `GET /api/v1/page-blocks` lists the kinds of block with a summary, the JSON Schema of their props
@@ -181,7 +182,9 @@ Snapshots and forks hold the pages and their versions; in a fork every id is the
 
 Call `pages.Define` in an `init` function in `internal/pages/blocks`. Mark ids in the props
 struct with the tags `ref` and `of`, as described at `pages.WalkRefs`: checks, imports and
-narrowing find them there. Then run `make gen-api`.
+narrowing find them there, and so do the names that agents write. A value of a field, such as what
+a button writes, has `of` with the property of the field, so that agents can give select options by
+name. Then run `make gen-api`.
 
 A block that shows data also has a `Data` function. The comment at the top of
 `internal/pages/data.go` shows how to write one. `Data` gets a `DataRequest`, and that is its only

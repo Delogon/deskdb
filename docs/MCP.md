@@ -94,6 +94,31 @@ Tool descriptions are prompts: a changed word can make agents pick the wrong too
 
 Recorded results, with the date and the model names, are in `eval/agents/RESULTS.md`. Run the live tier before and after a change to a tool description and compare the tables; to add a task, copy a file in `eval/agents/tasks`, check it with the scripted tier first, and add an `id` with the next number. The runner (`internal/evalagent`) is not linked into the release binary.
 
+## Building pages
+
+<!-- M8-P10 -->
+
+An agent can build and change the [pages](PAGES.md) of a base with five tools:
+
+| Tool | What it does | Capability |
+|---|---|---|
+| `deskdb_list_blocks` | Lists the kinds of block and the rules of a page; with `types`, the properties and an example of the kinds it names | `read` |
+| `deskdb_get_page` | Reads one page, or lists the pages of a base | `read` |
+| `deskdb_create_page` | Adds a page | `schema` |
+| `deskdb_update_page` | Changes the name, the icon or the blocks, by operations or as a whole document | `schema` |
+| `deskdb_delete_page` | Moves a page to the trash | `schema` |
+
+- **The usual way** is: list the blocks, ask for the kinds that fit, describe the base, create the page with `dry_run`, fix the problems, and create it. As with record writes, a call writes unless it says `dry_run`. The endpoint has no sessions, so it cannot treat a first call differently.
+- **Names stand for ids.** A stored page has ids only. An agent may write `"table": "Tasks"` for `tableId`, `"fields": ["Title"]` for `fieldIds`, `"field"` in a filter, and select options by name. The answers have both, id and name, and can be written back as they are. A name that nothing has, that several things have, or that does not fit the id next to it is a problem. For a view, the table of the block is looked at first. Automations go by id only, because agents do not see them.
+- **Problems come all at once.** They are those of the [checks](PAGES.md#checks), each with its block and a sentence on what to do. A dry run lists them; a real write with problems is refused as a whole. A page that is too large is such a problem too.
+- **Undo.** Each write answers with a change id for `deskdb_undo`, which a token with `schema` alone can call as well. It can still undo changes to pages only.
+- **Not for agents:** who sees a page, its order and its older versions. No tool presses a button. A new page is seen by everybody who may read the base.
+- **Large pages.** An answer has room for about 72 KB of properties. Blocks beyond that come with `propsOmitted` instead; `deskdb_get_page` with `blocks` returns the ones it names.
+
+No tool copies the text of a record into a page. Text that somebody planted in a record gets into a page only when the agent itself writes it there, and the descriptions of the tools warn against that. An agent that reads text from outsiders should not hold `schema`: a page can carry a link or a button that other people press.
+
+The tools know no kind of block. They work from the registry and the `ref` and `of` tags of the properties (`internal/pages/names.go`), so a new kind of block needs no change here.
+
 ## SQL
 
 <!-- M6-A15: read-only SQL for a base, and when it is listed. -->

@@ -1,0 +1,140 @@
+{
+  "id": "31-build-a-page",
+  "title": "Build a page",
+  "request": "In the Sales base, build a page called Won deals: a heading that says Won deals, and below it the deals in the stage Won.",
+  "capabilities": ["read", "records", "schema", "personal"],
+  "budget": {
+    "toolCalls": 9,
+    "tokens": 9000
+  },
+  "alsoTools": ["deskdb_list_bases", "deskdb_update_page"],
+  "reference": [
+    {
+      "tool": "deskdb_list_blocks",
+      "expect": [
+        {
+          "path": "data.blocks",
+          "contains": "heading"
+        },
+        {
+          "path": "data.rules",
+          "contains": "overlap"
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_list_blocks",
+      "args": {
+        "types": ["heading", "view"]
+      },
+      "expect": [
+        {
+          "path": "data.blocks",
+          "length": 2
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_describe_base",
+      "args": {
+        "base": "Sales",
+        "tables": ["Deals"]
+      },
+      "expect": [
+        {
+          "path": "data.tables.0.table",
+          "equals": "Deals"
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_create_page",
+      "args": {
+        "base": "Sales",
+        "name": "Won deals",
+        "dry_run": true,
+        "document": {
+          "blocks": [
+            {
+              "id": "b1",
+              "type": "heading",
+              "x": 0,
+              "y": 0,
+              "w": 12,
+              "h": 1,
+              "props": {
+                "text": "Won deals"
+              }
+            },
+            {
+              "id": "b2",
+              "type": "view",
+              "x": 0,
+              "y": 1,
+              "w": 12,
+              "h": 10,
+              "props": {
+                "table": "Deals",
+                "view": "Grid",
+                "filter": {
+                  "operator": "eq",
+                  "field": "Stage",
+                  "value": "Won"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": [
+        {
+          "path": "data.dryRun",
+          "equals": true
+        },
+        {
+          "path": "data.problems",
+          "missing": true
+        },
+        {
+          "path": "data.document",
+          "contains": "tableId"
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_create_page",
+      "args": {
+        "base": "Sales",
+        "name": "Won deals",
+        "document": "${4.data.document}"
+      },
+      "expect": [
+        {
+          "path": "data.changeId",
+          "contains": "-"
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_get_page",
+      "args": {
+        "base": "Sales",
+        "page": "Won deals"
+      },
+      "expect": [
+        {
+          "path": "data.document.blocks",
+          "length": 2
+        },
+        {
+          "path": "data.problems",
+          "missing": true
+        }
+      ]
+    }
+  ],
+  "answer": "The page Won deals is in the Sales base now: a heading, and the deals in the stage Won below it.",
+  "outcome": {
+    "answerContains": ["Won deals"]
+  }
+}

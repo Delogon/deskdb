@@ -22,6 +22,10 @@ Tasks 24 to 30 and the base Telemetry of the fixture (a time series of readings,
 | Hosted | to be recorded | | | | |
 | Local | to be recorded | | | | |
 
+## Pages (M8-P10)
+
+Task 31 builds a page with a heading and a filtered view: the blocks, the schema, a dry run, the page. The scripted tier solves it with 6 calls. No live run is recorded yet.
+
 ## Skipped tasks
 
 - 29-search-by-meaning and 30-search-hybrid are skipped, and listed as skipped, where the test database has no pgvector (`needs`).

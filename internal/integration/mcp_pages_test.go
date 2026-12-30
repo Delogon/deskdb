@@ -90,7 +90,10 @@ func TestMCPPageToolsFollowTheCapability(t *testing.T) {
 			if slices.Contains(seen, tool) != c.writes {
 				t.Errorf("the %s token and %s: listed is %v", name, tool, !c.writes)
 			}
-			if _, msg := c.m.callRaw(tool, map[string]any{"base": "CRM", "page": "Work", "name": "X"}); !c.writes && !strings.Contains(msg, "may not change pages") && !strings.Contains(msg, "not valid") {
+			if c.writes {
+				continue // the other tests write
+			}
+			if _, msg := c.m.callRaw(tool, map[string]any{}); !strings.Contains(msg, "may not change pages") {
 				t.Errorf("the %s token and %s: %q", name, tool, msg)
 			}
 		}
@@ -302,7 +305,7 @@ func TestMCPPageKeepsHiddenNames(t *testing.T) {
 	if !strings.Contains(raw, `"Deals"`) || strings.Contains(raw, "Stage") || strings.Contains(raw, f.stage.ID.String()) {
 		t.Errorf("with a hidden field: %s", raw)
 	}
-	hide("none", nil)
+	hide("hide", nil)
 	raw = string(toJSON(m.call("deskdb_get_page", map[string]any{"page": page.ID.String()})))
 	if strings.Contains(raw, "Deals") || strings.Contains(raw, "Pipeline") || strings.Contains(raw, f.deals.ID.String()) {
 		t.Errorf("with a hidden table: %s", raw)
