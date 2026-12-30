@@ -34,7 +34,7 @@ If you run the server, read the [admin guide](../admin/README.md) instead.
 - [Adding readings in bulk](ingest.md): send thousands of readings in one request or with the command line, safely.
 - [Retention and summary tables](retention-and-summaries.md): remove old readings for good, and keep hourly or daily values that outlive them.
 - [Converting a table](converting-a-table.md): turn a large table of readings into a time series table, and back.
-- [Data shape suggestions](data-shape-suggestions.md): what DeskDB proposes when a file or table looks like a time series, a hierarchy or personal data.
+- [Suggestions](suggestions.md): the changes DeskDB proposes from your data, where to find them and how to apply or hide them.
 
 ## Working with others
 

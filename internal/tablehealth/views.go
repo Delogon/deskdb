@@ -37,6 +37,10 @@ type FindingView struct {
 	Dismissed   bool       `json:"dismissed"`
 	DismissedAt *time.Time `json:"dismissedAt,omitempty"`
 	DismissedBy *uuid.UUID `json:"dismissedBy,omitempty"`
+	// Suggestion: the finding proposes a change (docs/guide/suggestions.md).
+	// Only a person who can act on it gets it.
+	Suggestion   bool       `json:"suggestion,omitempty"`
+	SnoozedUntil *time.Time `json:"snoozedUntil,omitempty" doc:"Set when \"Not now\" hides it: the day it comes back."`
 }
 
 // TableHealth is the health of one table.
@@ -143,16 +147,19 @@ func view(e entry, access *tables.Access, dis map[string]dismissal, heavy []jobs
 		if !seeable(f, access) {
 			continue
 		}
-		fv := FindingView{Kind: f.Kind, Severity: f.Severity.String(), Evidence: f.Evidence, Fields: []FieldRef{}}
+		fv := FindingView{
+			Kind: f.Kind, Severity: f.Severity.String(), Evidence: f.Evidence, Fields: []FieldRef{},
+			Suggestion: IsSuggestion(f.Kind),
+		}
 		for _, id := range f.FieldIDs {
 			fv.Fields = append(fv.Fields, FieldRef{ID: id, Name: names[id]})
 		}
 		if f.Action != nil {
 			fv.Action = &ActionView{Kind: f.Action.Kind, Auto: f.Action.Auto}
 		}
-		if d, ok := dis[f.Kind]; ok && f.Severity <= d.Severity {
+		if d, until, off := hidden(f, dis, e.facts.Now); off {
 			at := d.At
-			fv.Dismissed, fv.DismissedAt, fv.DismissedBy = true, &at, d.By
+			fv.Dismissed, fv.DismissedAt, fv.DismissedBy, fv.SnoozedUntil = true, &at, d.By, until
 		}
 		h.Findings = append(h.Findings, fv)
 	}

@@ -2,7 +2,7 @@
 // and applies it through the field conversion.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link2 } from 'lucide-react'
-import { useId, useState } from 'react'
+import { type ReactNode, useId, useState } from 'react'
 import { describe as describeError, unwrap } from '../lib/api/errors'
 import { confirmFieldConversion, previewFieldConversion } from '../lib/api/generated'
 import type { FindingView } from '../lib/api/tableHealth'
@@ -16,9 +16,11 @@ type Props = {
   canAct: boolean
   pending: boolean
   onDismiss?: (f: FindingView) => void
+  /** Buttons shown beside "Review", also when the person may not review. */
+  actions?: ReactNode
 }
 
-export default function RelationFinding({ finding, canAct, pending, onDismiss }: Props) {
+export default function RelationFinding({ finding, canAct, pending, onDismiss, actions }: Props) {
   const text = useSuggestionText()
   const [open, setOpen] = useState(false)
   const ev = finding.evidence as Record<string, string | number>
@@ -49,14 +51,17 @@ export default function RelationFinding({ finding, canAct, pending, onDismiss }:
               ? fill(text.relationReferenceUnmatched, { count: Number(ev.unmatched) })
               : null}
           </p>
-          {canAct && field ? (
+          {(canAct && field) || actions ? (
             <div className="mt-2 flex flex-wrap gap-2">
-              <Button onClick={() => setOpen(true)}>{text.relationReview}</Button>
-              {!finding.dismissed && onDismiss ? (
+              {canAct && field ? (
+                <Button onClick={() => setOpen(true)}>{text.relationReview}</Button>
+              ) : null}
+              {canAct && !finding.dismissed && onDismiss ? (
                 <Button variant="quiet" disabled={pending} onClick={() => onDismiss(finding)}>
                   {text.relationDismiss}
                 </Button>
               ) : null}
+              {actions}
             </div>
           ) : null}
         </div>
@@ -114,9 +119,10 @@ function RelationDialog({
           body: { type, options: lookup ? options : { ...options, unmatched }, token },
         }),
       ),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries()
+    // Closed first: the preview must not be asked again of the converted field.
+    onSuccess: () => {
       onClose()
+      void queryClient.invalidateQueries()
     },
     // A stale preview is counted again, so the next click applies to what is shown.
     onError: () => void preview.refetch(),

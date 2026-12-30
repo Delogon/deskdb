@@ -33,7 +33,14 @@ export function useBaseHealth(baseId: string | undefined) {
   return useQuery({
     queryKey: healthKeys.base(baseId ?? ''),
     enabled: Boolean(baseId),
-    queryFn: async () => unwrap(getBaseHealth({ path: { baseId: baseId ?? '' } })),
+    queryFn: async ({ client }) => {
+      const health = await unwrap(getBaseHealth({ path: { baseId: baseId ?? '' } }))
+      // The server counts what this request saw, so the badge is asked after it (M8-P20).
+      void client.invalidateQueries({
+        queryKey: [...healthKeys.base(baseId ?? ''), 'suggestion-count'],
+      })
+      return health
+    },
     // Progress of a running job is polled; nothing else changes by itself.
     refetchInterval: (query) => {
       const data = query.state.data

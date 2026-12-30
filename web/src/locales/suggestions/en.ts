@@ -48,10 +48,9 @@ export const en = {
   fieldTypeHint: 'Suggested: {type}',
   fieldTypeHintValues: 'Suggested: {type}, {count} values',
   fieldTypeTitle: 'A text field that could have another type',
-  fieldTypeBody:
-    'All {filled} filled values of {records} records fit the type “{type}”. Open the field’s menu to preview the change.',
+  fieldTypeBody: 'All {filled} filled values of {records} records fit the type “{type}”.',
   fieldTypeBodyValues:
-    'The {filled} filled values of {records} records repeat {count} choices: “{type}” would fit. Open the field’s menu to preview the change.',
+    'The {filled} filled values of {records} records repeat {count} choices: “{type}” would fit.',
 
   // M8-P19
   autoFollowUp: 'When {trigger} becomes {value}, set {field} to {set}',
@@ -83,6 +82,32 @@ export const en = {
   autoDismiss: 'Dismiss',
   autoDueNote:
     'Runs once for each record past its date that meets the conditions, at most 500 each time.',
+
+  // M8-P20
+  tabHealth: 'Health',
+  tabSuggestions: 'Suggestions ({count})',
+  intro: 'Changes DeskDB proposes from your data. Nothing changes until you apply one.',
+  none: 'No open suggestions. DeskDB looks for new ones every night.',
+  showHidden: 'Show hidden suggestions',
+  notNow: 'Not now',
+  never: 'Never for this field',
+  neverAtAll: 'Never',
+  restore: 'Show again',
+  hiddenUntil: 'Hidden until {date}.',
+  hiddenForGood: 'Hidden.',
+  apply: 'Apply',
+  preview: 'Preview',
+  openTable: 'Open table',
+  typeDialogTitle: 'Change the type of “{field}”',
+  previewHierarchy: 'Apply switches the hierarchy option of the link on. No record changes.',
+  previewPersonal:
+    'Apply marks the field as personal data. Members without the permission to see personal data no longer get it.',
+  previewEmbedding:
+    'Switch it on in the settings of the field. It sends the text to the AI provider, which costs money.',
+  previewTimeSeries: 'Convert it from the menu of the table. The dialog first shows what changes.',
+  badge: '{count} open suggestions',
+  badgeOne: '1 open suggestion',
+  allSuggestions: 'All suggestions',
 }
 
 export type SuggestionMessages = typeof en

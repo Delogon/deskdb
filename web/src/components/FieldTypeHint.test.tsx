@@ -44,7 +44,11 @@ describe('field type suggestion', () => {
       </QueryClientProvider>,
     )
     const hint = screen.getByRole('menuitem', { name: 'Suggested: Single select, 6 values' })
+    const all = screen.getByRole('menuitem', { name: 'All suggestions' })
+    expect(all.getAttribute('href')).toBe('/bases/b1?tab=suggestions')
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'End' })
+    expect(document.activeElement).toBe(all)
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowUp' })
     expect(document.activeElement).toBe(hint)
     fireEvent.click(hint)
     expect(onReview).toHaveBeenCalledWith({ type: 'singleSelect', options: {} })

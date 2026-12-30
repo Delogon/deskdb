@@ -28,6 +28,16 @@ type automationSource struct{ s *Automations }
 
 func (*automationSource) Kind() string { return "automation" }
 
+// Stored names the tables with suggestions: they are in a table of their own,
+// so the count of open suggestions reads them as they are.
+func (a *automationSource) Stored(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := a.s.d.Pool.Query(ctx, `SELECT DISTINCT table_id FROM deskdb.automation_suggestions WHERE table_id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
+
 // Apply has nothing to do: a suggestion is reviewed and accepted through its
 // own endpoint, which says what was created.
 func (*automationSource) Apply(context.Context, auth.Actor, tablehealth.Finding) error {

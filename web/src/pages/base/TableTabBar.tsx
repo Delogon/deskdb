@@ -23,6 +23,7 @@ const PersonalDataModal = lazyDialog(() =>
 )
 
 // Loaded on demand: the first load of a base has a budget.
+const SuggestionsBadge = lazy(() => import('../../components/SuggestionsBadge'))
 const PagesMenu = lazy(() => import('./PagesSidebar').then((m) => ({ default: m.PagesMenu })))
 
 const iconButton =
@@ -254,6 +255,11 @@ export function TableTabBar({
         ) : null}
         {permissions.can('pgconn.own') ? (
           <PgAccessButton baseId={baseId} baseName={base?.name ?? ''} />
+        ) : null}
+        {canEditSchema || permissions.can('automations.manage') ? (
+          <Suspense>
+            <SuggestionsBadge baseId={baseId} />
+          </Suspense>
         ) : null}
         <PersonalHiddenNotice count={table?.hiddenPersonalFields} />
         {activeTableId && table && canEditSchema ? (

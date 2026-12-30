@@ -13,6 +13,7 @@ export interface ShapeChoice {
 }
 
 interface Props {
+  tableId?: string
   suggestions: ImportSuggestions | undefined
   headers: readonly string[]
   choice: ShapeChoice
@@ -78,6 +79,7 @@ function reasonText(
 export function ImportShapeSuggestions({
   suggestions,
   headers,
+  tableId,
   choice,
   onChange,
   mode,
@@ -94,7 +96,7 @@ export function ImportShapeSuggestions({
     'space-y-2 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-3 text-xs'
   return (
     <div className="space-y-2" data-testid="shape-suggestions">
-      <RelationImportNotes references={references} headers={headers} />
+      <RelationImportNotes references={references} headers={headers} tableId={tableId} />
       {ts ? (
         <section className={box} aria-label={t.shapeTimeSeriesTitle}>
           <h3 className="text-sm font-semibold">{t.shapeTimeSeriesTitle}</h3>

@@ -128,17 +128,22 @@ func storageLine(t tables.Table, full bool, names map[uuid.UUID]string) (*timeSe
 	return nil, ""
 }
 
-// healthLines counts the findings of every table of a base the caller may
-// see, as "2 findings". Details stay in the app: the line only says that
-// there is something to look at. A failure to read the health says nothing.
-func (e *Env) healthLines(ctx context.Context, baseID uuid.UUID) map[uuid.UUID]string {
+// healthOf is the table health of a base as the caller may see it, empty
+// where there is none. It is read once per description.
+func (e *Env) healthOf(ctx context.Context, baseID uuid.UUID) tablehealth.BaseHealth {
 	if e.Health == nil {
-		return nil
+		return tablehealth.BaseHealth{}
 	}
 	h, err := e.Health.BaseHealth(ctx, e.Actor, baseID)
 	if err != nil {
-		return nil
+		return tablehealth.BaseHealth{}
 	}
+	return h
+}
+
+// healthLines counts the findings of every table of a base that are not
+// dismissed.
+func healthLines(h tablehealth.BaseHealth) map[uuid.UUID]string {
 	out := map[uuid.UUID]string{}
 	for _, t := range h.Tables {
 		n := 0

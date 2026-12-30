@@ -3,7 +3,7 @@
 // turned off. Loaded on demand, with its own texts.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { describe as describeError, unwrap, unwrapEmpty } from '../lib/api/errors'
 import {
   acceptAutomationSuggestion,
@@ -13,9 +13,7 @@ import {
 import { type FindingView, healthKeys } from '../lib/api/tableHealth'
 import { fill, useI18n } from '../lib/i18n'
 import { type SuggestionMessages, useSuggestionText } from '../locales/suggestions'
-
-const button =
-  'inline-flex min-h-7 items-center rounded-md border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1 text-xs font-medium transition-colors hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-40'
+import { Button } from './ui'
 
 const str = (v: unknown) => String(v ?? '')
 
@@ -76,16 +74,15 @@ export default function AutomationSuggestion({
   finding,
   baseId,
   tableId,
-  canAct,
   pending,
-  onDismiss,
+  actions,
 }: {
   finding: FindingView
   baseId: string
   tableId: string
-  canAct: boolean
   pending: boolean
-  onDismiss: () => void
+  /** The buttons that hide the suggestion. */
+  actions?: ReactNode
 }) {
   const { locale } = useI18n()
   const s = useSuggestionText()
@@ -172,37 +169,27 @@ export default function AutomationSuggestion({
           {s.autoApplied}
         </p>
       ) : null}
-      {canAct && !finding.dismissed ? (
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
-          {applied ? (
-            <button type="button" className={button} disabled={busy} onClick={() => undo.mutate()}>
-              {s.autoUndo}
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className={button}
-                aria-expanded={open}
-                onClick={() => setOpen(!open)}
-              >
-                {s.autoPreview}
-              </button>
-              <button
-                type="button"
-                className={button}
-                disabled={busy}
-                onClick={() => accept.mutate()}
-              >
-                {ev.asDefault ? s.autoApplyDefault : s.autoCreate}
-              </button>
-              <button type="button" className={button} disabled={busy} onClick={onDismiss}>
-                {s.autoDismiss}
-              </button>
-            </>
-          )}
-        </div>
-      ) : null}
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {applied ? (
+          <Button variant="quiet" disabled={busy} onClick={() => undo.mutate()}>
+            {s.autoUndo}
+          </Button>
+        ) : (
+          <>
+            {finding.dismissed ? null : (
+              <>
+                <Button variant="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
+                  {s.autoPreview}
+                </Button>
+                <Button disabled={busy} onClick={() => accept.mutate()}>
+                  {ev.asDefault ? s.autoApplyDefault : s.autoCreate}
+                </Button>
+              </>
+            )}
+            {actions}
+          </>
+        )}
+      </div>
     </li>
   )
 }
