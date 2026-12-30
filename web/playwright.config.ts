@@ -19,19 +19,23 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     locale: 'en-US',
   },
-  projects: [
-    {
-      name: 'chromium',
-      testIgnore: /a11y\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'] },
-    },
-    {
-      // The accessibility checks sign in as the administrator that the smoke
-      // flow of the chromium project creates, so they run after it.
-      name: 'a11y',
-      testMatch: /a11y\.spec\.ts/,
-      dependencies: ['chromium'],
-      use: { ...devices['Desktop Chrome'] },
-    },
-  ],
+  // Postgres access needs a server of its own, with the separate database roles
+  // and `deskdb maintain` (scripts/e2e.sh with E2E_PGCONN).
+  projects: process.env.E2E_PGCONN
+    ? [{ name: 'pgconn', testMatch: /pg-access\.spec\.ts/, use: { ...devices['Desktop Chrome'] } }]
+    : [
+        {
+          name: 'chromium',
+          testIgnore: /(a11y|pg-access)\.spec\.ts/,
+          use: { ...devices['Desktop Chrome'] },
+        },
+        {
+          // The accessibility checks sign in as the administrator that the smoke
+          // flow of the chromium project creates, so they run after it.
+          name: 'a11y',
+          testMatch: /a11y\.spec\.ts/,
+          dependencies: ['chromium'],
+          use: { ...devices['Desktop Chrome'] },
+        },
+      ],
 })

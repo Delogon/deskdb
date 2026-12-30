@@ -72,6 +72,11 @@ type AppDatabases struct {
 	final    jobs.Kind[applyArgs]
 	restored jobs.Kind[restoreArgs]
 
+	// PortPublished and CAFile say what the install set up for the network
+	// endpoint (DESKDB_POSTGRES_PORT, DESKDB_POSTGRES_CA_FILE).
+	PortPublished bool
+	CAFile        string
+
 	// hbaLoaded is the include file that this process last had PostgreSQL
 	// load, so that the check does not reload every five minutes.
 	hbaMu     sync.Mutex

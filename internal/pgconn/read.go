@@ -77,6 +77,8 @@ type Reads struct {
 	manager *Manager
 	access  Access
 	log     *slog.Logger
+	// CAFile is DESKDB_POSTGRES_CA_FILE, or empty. Set it before serving.
+	CAFile string
 }
 
 // NewReads registers the provisioner and the sweep, so call it before the

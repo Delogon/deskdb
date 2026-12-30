@@ -176,6 +176,9 @@ type Config struct {
 	// pgconn_config.go.
 	PostgresPort int
 	PGHBAFile    string
+	// PostgresCAFile is DESKDB_POSTGRES_CA_FILE, the CA certificate of that
+	// port, which the app offers for download. Empty: DeskDB made none.
+	PostgresCAFile string
 }
 
 // MaxInvitationTTL is the longest an invitation may stay valid.

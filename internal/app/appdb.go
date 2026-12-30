@@ -20,6 +20,8 @@ func (a *App) wireAppDatabases(opts Options) error {
 	a.engine.Apps = a.AppDatabases.Apps()
 	a.Backups.Checker().Apps = a.AppDatabases.Apps()
 	a.AppDatabases.SetBackups(a.Backups)
+	a.AppDatabases.PortPublished = opts.Cfg.PostgresPort != 0
+	a.AppDatabases.CAFile = opts.Cfg.PostgresCAFile
 	return nil
 }
 

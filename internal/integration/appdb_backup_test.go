@@ -1,5 +1,3 @@
-//go:build integration
-
 package integration
 
 // PC05: app databases in backups, restores and restore drills.

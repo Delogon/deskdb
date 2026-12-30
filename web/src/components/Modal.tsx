@@ -9,6 +9,8 @@ export interface ModalProps {
   children: ReactNode
   maxWidthClass?: string
   placement?: 'center' | 'right'
+  /** Whether a click beside the dialog closes it. Off where that would lose something. */
+  lightDismiss?: boolean
 }
 
 /**
@@ -24,6 +26,7 @@ export function Modal({
   children,
   maxWidthClass = 'max-w-md',
   placement = 'center',
+  lightDismiss = true,
 }: ModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -58,7 +61,7 @@ export function Modal({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      {...({ closedby: 'any' } as Record<string, string>)}
+      {...({ closedby: lightDismiss ? 'any' : 'closerequest' } as Record<string, string>)}
       onClose={(event) => {
         if (event.target !== event.currentTarget) return
         if (dialogRef.current) {
@@ -68,7 +71,7 @@ export function Modal({
       }}
       onPointerDown={(e) => {
         if (e.target instanceof Element && e.target.closest('dialog') !== e.currentTarget) return
-        if (!('closedBy' in HTMLDialogElement.prototype)) {
+        if (lightDismiss && !('closedBy' in HTMLDialogElement.prototype)) {
           pressedOutside.current = isOutside(e)
         }
       }}

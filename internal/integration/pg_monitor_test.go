@@ -1,5 +1,3 @@
-//go:build integration
-
 package integration
 
 // PC07: the connection budget, what the check writes down for the scorecard,
