@@ -81,6 +81,11 @@ func (s *Service) sampleData(ctx context.Context, actor auth.Actor, a stored, in
 		return nil, kernel.Invalid(fmt.Sprintf("There is no trigger of the type \"%s\".", a.Trigger.Type))
 	}
 	data := firing(a.Trigger.Type)
+	days, err := firedOn(ctx, s.pool, []uuid.UUID{a.ID})
+	if err != nil {
+		return nil, err
+	}
+	data["firedOn"] = days[a.ID]
 	if table, _ := t.Record(a.Trigger); table != nil {
 		record, err := s.sampleRecord(ctx, actor, *table, a.Conditions, in.RecordID)
 		if err != nil {
