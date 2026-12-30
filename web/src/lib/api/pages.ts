@@ -23,6 +23,7 @@ export type PageData = GeneratedPageData
 export const pageKeys = {
   page: (pageId: string) => ['page', pageId] as const,
   data: (pageId: string) => ['page-data', pageId] as const,
+  more: (pageId: string) => ['page-more', pageId] as const,
 }
 
 export function getPage(pageId: string): Promise<Page> {
@@ -32,7 +33,11 @@ export function getPage(pageId: string): Promise<Page> {
 /** Resolves the data blocks of a page; without `blocks`, all of them. */
 export function postPageData(
   pageId: string,
-  body: { variables: Record<string, unknown>; blocks?: string[] },
+  body: {
+    variables: Record<string, unknown>
+    blocks?: string[]
+    cursors?: Record<string, string>
+  },
 ): Promise<PageData> {
   return unwrap(requestPageData({ path: { pageId }, body }))
 }

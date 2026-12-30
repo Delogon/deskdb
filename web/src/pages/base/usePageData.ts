@@ -36,6 +36,8 @@ export function usePageData(page: Page | undefined, values: Record<string, unkno
   const refresh = useCallback(
     (blockIds: string[]) => {
       const { queryKey, variables, query } = latest.current
+      // Further pages that a block loaded itself are read again too.
+      void queryClient.invalidateQueries({ queryKey: [...pageKeys.more(pageId)] })
       const readAll = () =>
         void queryClient
           .cancelQueries({ queryKey, exact: true })

@@ -150,6 +150,31 @@ view further and may use variables. The answer has `tableId`, `viewId`, `name` a
 page of records. A form, a chart, a tree and a network come without records: they read their own
 data.
 
+### The blocks of records
+
+`list`, `board`, `record` and `gallery` show the records of one table (`tableId`). All take a
+`title`. `list`, `board` and `gallery` take a `filter`, a `sort`, a `pageSize` and `select`, a
+record variable that a click on a row or card sets.
+
+| Block | Its own properties |
+| --- | --- |
+| `list` | `fieldIds` (the columns, 1 to 30), `editable` |
+| `board` | `groupFieldId` (a single select or collaborator field), `fieldIds`, `coverFieldId`, `editable` |
+| `gallery` | `titleFieldId`, `imageFieldId`, `fieldIds` (at most 4), `fit` |
+| `record` | `record` (a record variable) or `recordId`, `fieldIds` (1 to 50, in order), `imageFieldId`, `layout` (`top`, `side`), `columns` (1, 2), `hideEmpty`, `editable` |
+
+- The answer has `tableId`, `fieldIds` (those you see), `records` and `next`. The primary field
+  is always read, because it names a record.
+- `editable` only offers editing. Whether you may write is decided as everywhere else, when the
+  record API is called.
+- A field that you do not see is left out. A board whose `groupFieldId` you do not see is
+  `not_available`.
+- "Open record" shows the record drawer of the table, on the page.
+- A block follows its table: changes by others arrive without a reload.
+
+A write made on a page has the source `page` in the record history. The web app says so with the
+header `DeskDB-Source: page`; it counts only for a session, so an API token stays `api` or `mcp`.
+
 ## Who sees a page
 
 `access` is `base` (everybody who may read the base) or `draft` (its creator only). `roles` is

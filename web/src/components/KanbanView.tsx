@@ -100,13 +100,15 @@ interface KanbanViewProps {
   users?: readonly GridUser[]
   counts: ReadonlyMap<string, number>
   locked: boolean
-  onGroupByChange: (id: string) => void
+  /** Without it the board has no bar above it, and no choice of what to stack by. */
+  onGroupByChange?: (id: string) => void
   onMove: (id: string, value: string | null) => void
-  onAdd: (value: string | null) => void
+  /** Adds a record to a stack; without it the board adds nothing. */
+  onAdd?: (value: string | null) => void
   onOpen: (id: string) => void
   renderCover?: (row: GridRow) => ReactNode
   coverFieldId?: string
-  onCoverChange: (id?: string) => void
+  onCoverChange?: (id?: string) => void
   initialScroll?: ScrollPosition
   onScroll: (position: ScrollPosition) => void
   hasMore?: boolean
@@ -180,36 +182,40 @@ export function KanbanView({
 
   return (
     <div className="flex h-full flex-col bg-[var(--db-surface-subtle)]">
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--db-border)] bg-[var(--db-surface)] px-3 py-2">
-        <label className="flex items-center gap-2 text-xs font-medium">
-          {t.kanbanStackBy}
-          <select
-            className={control}
-            disabled={locked}
-            value={groupBy.id}
-            onChange={(event) => onGroupByChange(event.target.value)}
-          >
-            {fields
-              .filter(({ type }) => type === 'singleSelect' || type === 'collaborator')
-              .map(({ id, name }) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-          </select>
-        </label>
-        <AttachmentCoverPicker
-          fields={fields.filter(({ type }) => type === 'attachment')}
-          fieldId={coverFieldId}
-          locked={locked}
-          onChange={onCoverChange}
-        />
-        {hasMore ? (
-          <button type="button" className={control} onClick={onLoadMore} disabled={loadingMore}>
-            {loadingMore ? t.loading : t.viewLoadMore}
-          </button>
-        ) : null}
-      </div>
+      {onGroupByChange ? (
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--db-border)] bg-[var(--db-surface)] px-3 py-2">
+          <label className="flex items-center gap-2 text-xs font-medium">
+            {t.kanbanStackBy}
+            <select
+              className={control}
+              disabled={locked}
+              value={groupBy.id}
+              onChange={(event) => onGroupByChange(event.target.value)}
+            >
+              {fields
+                .filter(({ type }) => type === 'singleSelect' || type === 'collaborator')
+                .map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          {onCoverChange ? (
+            <AttachmentCoverPicker
+              fields={fields.filter(({ type }) => type === 'attachment')}
+              fieldId={coverFieldId}
+              locked={locked}
+              onChange={onCoverChange}
+            />
+          ) : null}
+          {hasMore ? (
+            <button type="button" className={control} onClick={onLoadMore} disabled={loadingMore}>
+              {loadingMore ? t.loading : t.viewLoadMore}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <ViewScroller
         name={name}
         initialScroll={initialScroll}
@@ -323,16 +329,18 @@ export function KanbanView({
                 })}
               </div>
 
-              <button
-                type="button"
-                aria-label={fill(t.kanbanAddToStack, { name: lane.name })}
-                disabled={groupBy.readOnly}
-                onClick={() => onAdd(lane.id || null)}
-                className="mt-1 flex min-h-8 w-full items-center gap-1.5 rounded-md px-2 text-xs font-medium text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-60"
-              >
-                <Plus size={14} aria-hidden="true" />
-                {t.kanbanAddCard}
-              </button>
+              {onAdd ? (
+                <button
+                  type="button"
+                  aria-label={fill(t.kanbanAddToStack, { name: lane.name })}
+                  disabled={groupBy.readOnly}
+                  onClick={() => onAdd(lane.id || null)}
+                  className="mt-1 flex min-h-8 w-full items-center gap-1.5 rounded-md px-2 text-xs font-medium text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-60"
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  {t.kanbanAddCard}
+                </button>
+              ) : null}
             </section>
           ))}
         </div>

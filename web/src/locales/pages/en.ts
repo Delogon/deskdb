@@ -19,6 +19,21 @@ export const en = {
   pageBlockGeneric: 'Block',
 
   // M8-P06
+  pageBlockList: 'List',
+  pageBlockBoard: 'Board',
+  pageBlockRecord: 'Record',
+  pageBlockGallery: 'Gallery',
+  pageBlockView: 'View',
+  pageNoRecords: 'No records yet.',
+  pageNoMatch: 'No {table} match.',
+  pageNoMatchWith: 'No {table} with {conditions}.',
+  pageAnd: ' and ',
+  pageContains: 'contains',
+  pageNoRecordChosen: 'No record is chosen yet.',
+  pageOpenRecord: 'Open record',
+  pageFieldsMissing:
+    'Parts of this block are missing: a field it names was removed, or you may not see it.',
+  pageImageLarge: 'Show {name} large',
 
   // M8-P07
 

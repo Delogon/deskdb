@@ -32,16 +32,18 @@ interface CollectionProps {
   hasMore?: boolean
   loadingMore: boolean
   onLoadMore: () => void
+  /** Only the records, for a place that has its own bar: a block of a page. */
+  bare?: boolean
 }
 
 interface GalleryViewProps extends CollectionProps {
   fit: GalleryFit
   locked: boolean
-  onFitChange: (fit: GalleryFit) => void
+  onFitChange?: (fit: GalleryFit) => void
   renderCover?: (row: GridRow, fit: GalleryFit) => ReactNode
   attachmentFields: readonly GridColumn[]
   coverFieldId?: string
-  onCoverChange: (id?: string) => void
+  onCoverChange?: (id?: string) => void
 }
 
 interface ListViewProps extends CollectionProps {
@@ -64,7 +66,8 @@ function RecordFields({
   row,
   users,
   inline = false,
-}: RecordFieldsProps & { inline?: boolean }) {
+  wrapText,
+}: RecordFieldsProps & { inline?: boolean; wrapText?: boolean }) {
   const shown = fields.filter(
     (field) => field.id !== primary?.id && !isEmptyValue(row.values[field.id]),
   )
@@ -84,7 +87,13 @@ function RecordFields({
             {field.name}
           </dt>
           <dd className="min-w-0">
-            <FieldValue column={field} row={row} users={users} />
+            {wrapText && field.type === 'longText' ? (
+              <span className="line-clamp-3 break-words">
+                <FieldValue column={field} row={row} users={users} wrapText />
+              </span>
+            ) : (
+              <FieldValue column={field} row={row} users={users} />
+            )}
           </dd>
         </div>
       ))}
@@ -138,26 +147,28 @@ export function GalleryView(props: GalleryViewProps) {
   const { rows, fields, primary, users, onOpen, fit, locked, onFitChange, renderCover } = props
   return (
     <div className="flex h-full flex-col bg-[var(--db-surface-subtle)]">
-      <CollectionActions {...props}>
-        <AttachmentCoverPicker
-          fields={props.attachmentFields}
-          fieldId={props.coverFieldId}
-          locked={locked}
-          onChange={props.onCoverChange}
-        />
-        <label className="flex items-center gap-1.5 text-xs">
-          {t.galleryImageFit}
-          <select
-            value={fit}
-            className={control}
-            disabled={locked}
-            onChange={(event) => onFitChange(event.target.value as GalleryFit)}
-          >
-            <option value="cover">{t.galleryImageFill}</option>
-            <option value="contain">{t.galleryImageContain}</option>
-          </select>
-        </label>
-      </CollectionActions>
+      {props.bare ? null : (
+        <CollectionActions {...props}>
+          <AttachmentCoverPicker
+            fields={props.attachmentFields}
+            fieldId={props.coverFieldId}
+            locked={locked}
+            onChange={(id) => props.onCoverChange?.(id)}
+          />
+          <label className="flex items-center gap-1.5 text-xs">
+            {t.galleryImageFit}
+            <select
+              value={fit}
+              className={control}
+              disabled={locked}
+              onChange={(event) => onFitChange?.(event.target.value as GalleryFit)}
+            >
+              <option value="cover">{t.galleryImageFill}</option>
+              <option value="contain">{t.galleryImageContain}</option>
+            </select>
+          </label>
+        </CollectionActions>
+      )}
       <ViewScroller {...props}>
         {rows.length ? (
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-3 p-3">
@@ -188,7 +199,13 @@ export function GalleryView(props: GalleryViewProps) {
                           aria-hidden="true"
                         />
                       </div>
-                      <RecordFields primary={primary} fields={fields} row={row} users={users} />
+                      <RecordFields
+                        primary={primary}
+                        fields={fields}
+                        row={row}
+                        users={users}
+                        wrapText={props.bare}
+                      />
                     </div>
                   </article>
                 </li>
@@ -219,7 +236,7 @@ export function ListView(props: ListViewProps) {
   }, [headers, rows])
   return (
     <div className="flex h-full flex-col bg-[var(--db-surface)]">
-      <CollectionActions {...props} />
+      {props.bare ? null : <CollectionActions {...props} />}
       <ViewScroller {...props}>
         {lines.length ? (
           <ul className="divide-y divide-[var(--db-border-subtle)]">

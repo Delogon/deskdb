@@ -24,6 +24,8 @@ interface FieldValueProps {
   users?: readonly GridUser[]
   /** The cell plugins; the grid's defaults when absent. */
   registry?: CellRegistry
+  /** Long text keeps its line breaks and wraps, instead of ending in one line. */
+  wrapText?: boolean
 }
 
 /**
@@ -35,6 +37,7 @@ export function FieldValue({
   row,
   users,
   registry = defaultCellRegistry,
+  wrapText,
 }: FieldValueProps) {
   const value = row.values[column.id]
   const plugin = registry[column.type]
@@ -47,6 +50,7 @@ export function FieldValue({
     row,
     focused: false,
     editing: false,
+    wrapText,
     users,
     commit: noCommit,
   })

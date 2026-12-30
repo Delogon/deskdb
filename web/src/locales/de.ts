@@ -443,6 +443,7 @@ export const de: Messages = {
   historySourceImport: 'über einen Import',
   historySourceAutomation: 'über eine Automation',
   historySourceForm: 'über ein Formular',
+  historySourcePage: 'auf einer Seite',
   historyEmptyValue: 'leer',
   historyUnnamed: 'Unbenannter Datensatz',
   historyBefore: 'Vorher',

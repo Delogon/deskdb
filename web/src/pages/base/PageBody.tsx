@@ -20,6 +20,11 @@ function blockNames(blocks: readonly PageBlock[], text: PageMessages): string[] 
     heading: text.pageBlockHeading,
     text: text.pageBlockText,
     links: text.pageBlockLinks,
+    list: text.pageBlockList,
+    board: text.pageBlockBoard,
+    record: text.pageBlockRecord,
+    gallery: text.pageBlockGallery,
+    view: text.pageBlockView,
   }
   const seen = new Map<string, number>()
   return blocks.map(({ type, props }) => {
@@ -63,8 +68,13 @@ export function PageBody({
   const names = blockNames(blocks, text)
   const hasTitle = blocks.some((block) => block.type === 'heading' && block.props.level === 1)
   const context = useMemo(
-    () => ({ baseId: page.baseId, pageId: page.id, headingOffset: hasTitle ? 0 : 1 }),
-    [page.baseId, page.id, hasTitle],
+    () => ({
+      baseId: page.baseId,
+      pageId: page.id,
+      headingOffset: hasTitle ? 0 : 1,
+      variableNames: (page.document.variables ?? []).map(({ name }) => name),
+    }),
+    [page.baseId, page.id, page.document.variables, hasTitle],
   )
 
   if (blocks.length === 0) {
