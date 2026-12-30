@@ -43,14 +43,15 @@ func TestAgentEvalTasksAreWellFormed(t *testing.T) {
 }
 
 // evalGroups splits the tasks into those that change nothing, which share
-// one database, and each task that changes data, which gets a fresh one. Only
+// one database, and each task that changes data or has a setup, which gets a
+// fresh one. Only
 // one test server can use the test database at a time, so every group is a
 // subtest and its server is stopped before the next starts.
 func evalGroups(tasks []evalagent.Task, run func(t *testing.T, f *agentEval, task evalagent.Task), t *testing.T) {
 	var readers []evalagent.Task
 	var writers []evalagent.Task
 	for _, task := range tasks {
-		if task.Skip == "" && task.Outcome.Unchanged {
+		if task.Skip == "" && task.Outcome.Unchanged && task.Setup == "" {
 			readers = append(readers, task)
 		} else {
 			writers = append(writers, task)
@@ -68,7 +69,9 @@ func evalGroups(tasks []evalagent.Task, run func(t *testing.T, f *agentEval, tas
 				run(t, nil, task)
 				return
 			}
-			run(t, newAgentEval(t), task)
+			f := newAgentEval(t)
+			f.setup(task.Setup)
+			run(t, f, task)
 		})
 	}
 }

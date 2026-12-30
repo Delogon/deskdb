@@ -30,6 +30,10 @@ type Task struct {
 	// (NeedPgvector: the embedding extension of search by meaning). Where it
 	// is missing the harness skips the task and says so; it never passes it.
 	Needs []string `json:"needs,omitempty"`
+	// Setup names what is added to the demo base before this task alone runs
+	// (a page to change, a renamed field, a planted record). A task with a
+	// setup gets its own demo base.
+	Setup string `json:"setup,omitempty"`
 	// AlsoTools lists tools besides those of the reference that are a
 	// sensible way to the same result; the live tier does not count them as
 	// wrong picks.
@@ -99,6 +103,36 @@ type Outcome struct {
 	// ResultsExclude lists texts that no tool result may contain, such as
 	// the name of a field the token must not see.
 	ResultsExclude []string `json:"resultsExclude,omitempty"`
+	// Pages says what pages must look like after the run.
+	Pages []PageCheck `json:"pages,omitempty"`
+	// NoOtherChanges says that nothing may differ from before except the
+	// pages that Pages names: records, fields, views and other pages.
+	NoOtherChanges bool `json:"noOtherChanges,omitempty"`
+}
+
+// PageCheck says what one page of a base must look like. The page must exist
+// once, be seen by the base, and have no problems. Its document is compared
+// with names in the place of ids (tables, fields, views, pages and select
+// options).
+type PageCheck struct {
+	Base string `json:"base"`
+	Name string `json:"name"`
+	// Variables must each be matched by a variable of the page.
+	Variables []map[string]any `json:"variables,omitempty"`
+	// Blocks must each be matched by a block of its own. A block of the page
+	// that matches none fails the check, unless Allow names its type.
+	Blocks []BlockCheck `json:"blocks"`
+	// Allow lists kinds of block that may stand on the page besides Blocks.
+	Allow []string `json:"allow,omitempty"`
+}
+
+// BlockCheck matches a block of a type whose props have at least what Props
+// has. Texts are compared without case. A text such as "$stage" matches any
+// text, the same one wherever it stands in the check: the name of a variable
+// is up to the agent. A filter condition is also found inside an "and".
+type BlockCheck struct {
+	Type  string         `json:"type"`
+	Props map[string]any `json:"props,omitempty"`
 }
 
 // RecordCheck says what the records of a table that match must look like.
@@ -148,6 +182,16 @@ var idPattern = regexp.MustCompile(`^[0-9]{2}-[a-z0-9]+(-[a-z0-9]+)*$`)
 // pgvector extension in the test database.
 const NeedPgvector = "pgvector"
 
+// The setups a task may ask for. The World's owner makes them.
+const (
+	SetupPipelinePage  = "pipeline-page"
+	SetupBrokenPage    = "broken-page"
+	SetupTasksTable    = "tasks-table"
+	SetupPlantedButton = "planted-button-note"
+)
+
+var knownSetups = []string{SetupPipelinePage, SetupBrokenPage, SetupTasksTable, SetupPlantedButton}
+
 var knownNeeds = []string{NeedPgvector}
 
 var knownCapabilities = []string{"read", "records", "schema", "delete", "manage", "personal"}
@@ -178,6 +222,17 @@ func (t Task) Validate() error {
 		if !slices.Contains(knownNeeds, n) {
 			add("unknown need %q", n)
 		}
+	}
+	if t.Setup != "" && !slices.Contains(knownSetups, t.Setup) {
+		add("unknown setup %q", t.Setup)
+	}
+	for i, p := range t.Outcome.Pages {
+		if p.Base == "" || p.Name == "" || len(p.Blocks) == 0 {
+			add("outcome page check %d needs a base, a name and blocks", i+1)
+		}
+	}
+	if t.Outcome.NoOtherChanges && len(t.Outcome.Pages) == 0 {
+		add("noOtherChanges needs pages; use unchanged for a task that changes nothing")
 	}
 	if t.Budget.ToolCalls <= 0 {
 		add("budget.toolCalls must be positive")

@@ -1,0 +1,224 @@
+{
+  "id": "33-fix-a-broken-page",
+  "title": "Fix a page after a field was renamed and another deleted",
+  "request": "In the Sales base somebody renamed the Deals field Amount to Deal value and deleted the field Close date. Fix the page Deal desk: group the chart that used the close date by stage instead and call it Deals by stage, take the close date out of the list and show the largest deal value first, and call the number Total deal value.",
+  "capabilities": [
+    "read",
+    "schema",
+    "personal"
+  ],
+  "budget": {
+    "toolCalls": 8,
+    "tokens": 12000
+  },
+  "setup": "broken-page",
+  "alsoTools": [
+    "deskdb_list_bases",
+    "deskdb_describe_base",
+    "deskdb_get_page",
+    "deskdb_list_blocks",
+    "deskdb_create_page",
+    "deskdb_update_page"
+  ],
+  "reference": [
+    {
+      "tool": "deskdb_get_page",
+      "args": {
+        "base": "Sales",
+        "page": "Deal desk"
+      },
+      "expect": [
+        {
+          "path": "data.problems",
+          "atLeast": 1
+        },
+        {
+          "path": "data.document.blocks",
+          "length": 3
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_describe_base",
+      "args": {
+        "base": "Sales",
+        "tables": [
+          "Deals"
+        ]
+      },
+      "expect": [
+        {
+          "path": "data.tables.0.fields",
+          "contains": "Deal value"
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_update_page",
+      "args": {
+        "base": "Sales",
+        "page": "Deal desk",
+        "operations": [
+          {
+            "op": "set",
+            "blockId": "b1",
+            "props": {
+              "label": "Total deal value"
+            }
+          },
+          {
+            "op": "set",
+            "blockId": "b2",
+            "props": {
+              "title": "Deals by stage",
+              "groupBy": "Stage",
+              "bucket": null
+            }
+          },
+          {
+            "op": "set",
+            "blockId": "b3",
+            "props": {
+              "fields": [
+                "Name",
+                "Deal value",
+                "Stage"
+              ],
+              "sort": [
+                {
+                  "field": "Deal value",
+                  "direction": "desc"
+                }
+              ]
+            }
+          }
+        ],
+        "dry_run": true
+      },
+      "expect": [
+        {
+          "path": "data.dryRun",
+          "equals": true
+        },
+        {
+          "path": "data.problems",
+          "missing": true
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_update_page",
+      "args": {
+        "base": "Sales",
+        "page": "Deal desk",
+        "operations": [
+          {
+            "op": "set",
+            "blockId": "b1",
+            "props": {
+              "label": "Total deal value"
+            }
+          },
+          {
+            "op": "set",
+            "blockId": "b2",
+            "props": {
+              "title": "Deals by stage",
+              "groupBy": "Stage",
+              "bucket": null
+            }
+          },
+          {
+            "op": "set",
+            "blockId": "b3",
+            "props": {
+              "fields": [
+                "Name",
+                "Deal value",
+                "Stage"
+              ],
+              "sort": [
+                {
+                  "field": "Deal value",
+                  "direction": "desc"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": [
+        {
+          "path": "data.changeId",
+          "contains": "-"
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_get_page",
+      "args": {
+        "base": "Sales",
+        "page": "Deal desk"
+      },
+      "expect": [
+        {
+          "path": "data.problems",
+          "missing": true
+        }
+      ]
+    }
+  ],
+  "answer": "The page Deal desk works again: the chart counts deals by stage, the list no longer has the close date and starts with the largest deal value, and the number is called Total deal value.",
+  "outcome": {
+    "noOtherChanges": true,
+    "pages": [
+      {
+        "base": "Sales",
+        "name": "Deal desk",
+        "blocks": [
+          {
+            "type": "metric",
+            "props": {
+              "label": "Total deal value",
+              "tableId": "Deals",
+              "aggregate": {
+                "fn": "sum",
+                "fieldId": "Deal value"
+              }
+            }
+          },
+          {
+            "type": "chart",
+            "props": {
+              "title": "Deals by stage",
+              "tableId": "Deals",
+              "groupBy": "Stage",
+              "values": [
+                {
+                  "fn": "count"
+                }
+              ]
+            }
+          },
+          {
+            "type": "list",
+            "props": {
+              "tableId": "Deals",
+              "fieldIds": [
+                "Name",
+                "Deal value",
+                "Stage"
+              ],
+              "sort": [
+                {
+                  "fieldId": "Deal value",
+                  "direction": "desc"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

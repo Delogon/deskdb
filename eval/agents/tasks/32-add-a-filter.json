@@ -1,0 +1,295 @@
+{
+  "id": "32-add-a-filter",
+  "title": "Add a filter that drives two blocks",
+  "request": "On the page Pipeline in the Sales base, add a filter for the stage of a deal at the top. Choosing a stage there must narrow both the chart and the list.",
+  "capabilities": [
+    "read",
+    "schema",
+    "personal"
+  ],
+  "budget": {
+    "toolCalls": 8,
+    "tokens": 12000
+  },
+  "setup": "pipeline-page",
+  "alsoTools": [
+    "deskdb_list_bases",
+    "deskdb_describe_base",
+    "deskdb_get_page",
+    "deskdb_list_blocks",
+    "deskdb_create_page",
+    "deskdb_update_page"
+  ],
+  "reference": [
+    {
+      "tool": "deskdb_get_page",
+      "args": {
+        "base": "Sales",
+        "page": "Pipeline"
+      },
+      "expect": [
+        {
+          "path": "data.document.blocks",
+          "length": 2
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_list_blocks",
+      "args": {
+        "types": [
+          "filter",
+          "chart",
+          "list"
+        ]
+      },
+      "expect": [
+        {
+          "path": "data.blocks",
+          "length": 3
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_update_page",
+      "args": {
+        "base": "Sales",
+        "page": "Pipeline",
+        "operations": [
+          {
+            "op": "setVariables",
+            "variables": [
+              {
+                "name": "stage",
+                "type": "select",
+                "table": "Deals",
+                "field": "Stage"
+              }
+            ]
+          },
+          {
+            "op": "move",
+            "blockId": "b2",
+            "y": 8
+          },
+          {
+            "op": "move",
+            "blockId": "b1",
+            "y": 2
+          },
+          {
+            "op": "add",
+            "block": {
+              "id": "b3",
+              "type": "filter",
+              "x": 0,
+              "y": 0,
+              "w": 4,
+              "h": 2,
+              "props": {
+                "variable": "stage",
+                "label": "Stage"
+              }
+            }
+          },
+          {
+            "op": "set",
+            "blockId": "b1",
+            "props": {
+              "filter": {
+                "operator": "eq",
+                "field": "Stage",
+                "value": {
+                  "var": "stage"
+                }
+              }
+            }
+          },
+          {
+            "op": "set",
+            "blockId": "b2",
+            "props": {
+              "filter": {
+                "operator": "eq",
+                "field": "Stage",
+                "value": {
+                  "var": "stage"
+                }
+              }
+            }
+          }
+        ],
+        "dry_run": true
+      },
+      "expect": [
+        {
+          "path": "data.dryRun",
+          "equals": true
+        },
+        {
+          "path": "data.problems",
+          "missing": true
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_update_page",
+      "args": {
+        "base": "Sales",
+        "page": "Pipeline",
+        "operations": [
+          {
+            "op": "setVariables",
+            "variables": [
+              {
+                "name": "stage",
+                "type": "select",
+                "table": "Deals",
+                "field": "Stage"
+              }
+            ]
+          },
+          {
+            "op": "move",
+            "blockId": "b2",
+            "y": 8
+          },
+          {
+            "op": "move",
+            "blockId": "b1",
+            "y": 2
+          },
+          {
+            "op": "add",
+            "block": {
+              "id": "b3",
+              "type": "filter",
+              "x": 0,
+              "y": 0,
+              "w": 4,
+              "h": 2,
+              "props": {
+                "variable": "stage",
+                "label": "Stage"
+              }
+            }
+          },
+          {
+            "op": "set",
+            "blockId": "b1",
+            "props": {
+              "filter": {
+                "operator": "eq",
+                "field": "Stage",
+                "value": {
+                  "var": "stage"
+                }
+              }
+            }
+          },
+          {
+            "op": "set",
+            "blockId": "b2",
+            "props": {
+              "filter": {
+                "operator": "eq",
+                "field": "Stage",
+                "value": {
+                  "var": "stage"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": [
+        {
+          "path": "data.changeId",
+          "contains": "-"
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_get_page",
+      "args": {
+        "base": "Sales",
+        "page": "Pipeline"
+      },
+      "expect": [
+        {
+          "path": "data.document.blocks",
+          "length": 3
+        },
+        {
+          "path": "data.problems",
+          "missing": true
+        }
+      ]
+    }
+  ],
+  "answer": "The page Pipeline has a Stage filter at the top now; the chart and the list both follow it.",
+  "outcome": {
+    "noOtherChanges": true,
+    "pages": [
+      {
+        "base": "Sales",
+        "name": "Pipeline",
+        "variables": [
+          {
+            "name": "$stage",
+            "type": "select",
+            "tableId": "Deals",
+            "fieldId": "Stage"
+          }
+        ],
+        "blocks": [
+          {
+            "type": "filter",
+            "props": {
+              "variable": "$stage"
+            }
+          },
+          {
+            "type": "chart",
+            "props": {
+              "tableId": "Deals",
+              "groupBy": "Stage",
+              "values": [
+                {
+                  "fn": "sum",
+                  "fieldId": "Amount"
+                }
+              ],
+              "filter": {
+                "operator": "eq",
+                "fieldId": "Stage",
+                "value": {
+                  "var": "$stage"
+                }
+              }
+            }
+          },
+          {
+            "type": "list",
+            "props": {
+              "tableId": "Deals",
+              "fieldIds": [
+                "Name",
+                "Stage",
+                "Amount",
+                "Owner"
+              ],
+              "filter": {
+                "operator": "eq",
+                "fieldId": "Stage",
+                "value": {
+                  "var": "$stage"
+                }
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
