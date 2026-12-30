@@ -1,6 +1,6 @@
 import { type GridUser, getSelectOptions, parseClipboardCell } from '@deskdb/grid'
 import { Plus, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { Field, Filter } from '../lib/api/generated'
 import { useRecord, useTable } from '../lib/api/queries'
 import { valueTypeOf } from '../lib/fieldTypes'
@@ -28,8 +28,13 @@ const splitRecordValue = (value: string): { record: string; depth: string } => {
   const [record = '', depth = ''] = value.split('@')
   return { record, depth }
 }
+/** Starts a value that is the name of a page variable, `{"var": name}` in the filter. */
+export const variableMark = '\u0001'
+
 function graphValueText(value: unknown): string | undefined {
-  if (typeof value !== 'object' || value === null || !('record' in value)) return undefined
+  if (typeof value !== 'object' || value === null) return undefined
+  if ('var' in value) return `${variableMark}${value.var}`
+  if (!('record' in value)) return undefined
   const { record, depth } = value as { record: unknown; depth?: unknown }
   return typeof record === 'string' ? `${record}${depth ? `@${String(depth)}` : ''}` : undefined
 }
@@ -81,6 +86,7 @@ function toFilter(
   const filter = { fieldId: node.fieldId, operator: node.operator }
   if (withoutValue(node.operator)) return filter
   if (!node.value.trim()) return
+  if (node.value[0] === variableMark) return { ...filter, value: { var: node.value.slice(1) } }
 
   try {
     let value: unknown = node.value
@@ -278,6 +284,13 @@ interface GridFiltersProps {
   aiTableId?: string
   /** Opens an empty filter with one blank row, focused (the view's filter popover). */
   startBlank?: boolean
+  /** Draws a value with what else it can be, such as a variable of a page. */
+  wrapValue?: (
+    field: Field | undefined,
+    value: string,
+    onChange: (value: string) => void,
+    input: ReactNode,
+  ) => ReactNode
   onChange: (filter: Filter | undefined) => void
 }
 
@@ -287,6 +300,7 @@ export function GridFilters({
   users,
   aiTableId,
   startBlank = false,
+  wrapValue = (_field, _value, _onChange, input) => input,
   onChange,
 }: GridFiltersProps) {
   const { t } = useI18n()
@@ -357,6 +371,7 @@ export function GridFilters({
         if (node.kind === 'group') return <div key={node.id}>{renderGroup(node, depth + 1)}</div>
         const current = fields.find((field) => field.id === node.fieldId)
         const operators = operatorsFor(current)
+        const setValue = (value: string) => change(node.id, () => ({ ...node, value }))
         return (
           <div
             key={node.id}
@@ -406,28 +421,33 @@ export function GridFilters({
             </button>
             {withoutValue(node.operator) ? null : (
               <div className="col-span-2 grid">
-                {current &&
-                ['collaborator', 'createdBy', 'lastModifiedBy'].includes(current.type) ? (
-                  <select
-                    aria-label={t.gridBulkValue}
-                    className={control}
-                    value={node.value}
-                    onChange={(e) => change(node.id, () => ({ ...node, value: e.target.value }))}
-                  >
-                    <option value="">{t.gridFilterChooseValue}</option>
-                    {(users ?? []).map((user) => (
-                      <option key={user.id} value={user.id}>
-                        {user.name}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <FilterValue
-                    field={current}
-                    operator={node.operator}
-                    value={node.value}
-                    onChange={(value) => change(node.id, () => ({ ...node, value }))}
-                  />
+                {wrapValue(
+                  current,
+                  node.value,
+                  setValue,
+                  current &&
+                    ['collaborator', 'createdBy', 'lastModifiedBy'].includes(current.type) ? (
+                    <select
+                      aria-label={t.gridBulkValue}
+                      className={control}
+                      value={node.value}
+                      onChange={(e) => setValue(e.target.value)}
+                    >
+                      <option value="">{t.gridFilterChooseValue}</option>
+                      {(users ?? []).map((user) => (
+                        <option key={user.id} value={user.id}>
+                          {user.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <FilterValue
+                      field={current}
+                      operator={node.operator}
+                      value={node.value}
+                      onChange={setValue}
+                    />
+                  ),
                 )}
               </div>
             )}

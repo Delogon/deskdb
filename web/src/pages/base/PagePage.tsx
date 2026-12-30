@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useCallback, useEffect } from 'react'
+import { Pencil } from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect } from 'react'
 import { AppShell } from '../../components/AppShell'
 import { Button, focusRing } from '../../components/ui'
 import { describe as describeError, missing } from '../../lib/api/errors'
@@ -19,6 +20,11 @@ import { useTableCommands } from './useTableCommands'
 
 const TableCreateDialog = lazyDialog(() =>
   import('../../components/TableCreateDialog').then((m) => m.TableCreateDialog),
+)
+
+// A chunk of its own: most people only read a page.
+const PageEditor = lazy(() =>
+  import('./editor/PageEditor').then((m) => ({ default: m.PageEditor })),
 )
 
 const noTable = async () => {}
@@ -82,6 +88,10 @@ export function PagePage({
     [navigate, baseId, pageId],
   )
 
+  const setEditing = (on: boolean) =>
+    onSearch(({ edit: _, ...rest }) => (on ? { ...rest, edit: 1 } : rest))
+  const timeZone = session?.workspaces?.find((w) => w.id === workspaceId)?.timeZone
+
   return (
     <AppShell workspaceId={workspaceId} searchBaseId={baseId}>
       <TableTabBar
@@ -95,44 +105,58 @@ export function PagePage({
         actions={{ pending: false, onRename: noTable, onDuplicate: noTable, onTrash: noTable }}
         onNewTable={() => tableCommands.setCreateOpen(true)}
       />
-      <div className="min-h-0 flex-1 overflow-auto">
-        <div className="mx-auto w-full max-w-6xl px-3 py-4 md:px-6 md:py-6">
-          {gone ? (
-            <div className="space-y-2 text-sm">
-              <p>{text.pageGone}</p>
-              <Link
-                to="/bases/$baseId"
-                params={{ baseId }}
-                className={`rounded text-[var(--db-accent)] underline ${focusRing}`}
-              >
-                {text.pageToBase}
-              </Link>
-            </div>
-          ) : page ? (
-            <>
-              <h1 className="mb-4 flex items-center gap-2 break-words text-xl font-semibold">
-                {page.icon ? <span aria-hidden="true">{page.icon}</span> : null}
-                <span className="min-w-0">{page.name}</span>
-              </h1>
-              <PageBody
-                page={page}
-                timeZone={session?.workspaces?.find((w) => w.id === workspaceId)?.timeZone}
-                search={search}
-                onSearch={onSearch}
-              />
-            </>
-          ) : query.isError ? (
-            <div role="alert" className="space-y-2 text-sm">
-              <p>{describeError(query.error)}</p>
-              <Button variant="quiet" onClick={() => void query.refetch()}>
-                {text.pageBlockRetry}
-              </Button>
-            </div>
-          ) : (
-            <p className="text-sm text-[var(--db-text-muted)]">{t.loading}</p>
-          )}
+      {page?.canEdit && search.edit === 1 && !gone ? (
+        <Suspense fallback={<p className="p-6 text-sm text-[var(--db-text-muted)]">{t.loading}</p>}>
+          <PageEditor
+            key={page.id}
+            page={page}
+            timeZone={timeZone}
+            search={search}
+            onSearch={onSearch}
+            onClose={() => setEditing(false)}
+          />
+        </Suspense>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-auto">
+          <div className="mx-auto w-full max-w-6xl px-3 py-4 md:px-6 md:py-6">
+            {gone ? (
+              <div className="space-y-2 text-sm">
+                <p>{text.pageGone}</p>
+                <Link
+                  to="/bases/$baseId"
+                  params={{ baseId }}
+                  className={`rounded text-[var(--db-accent)] underline ${focusRing}`}
+                >
+                  {text.pageToBase}
+                </Link>
+              </div>
+            ) : page ? (
+              <>
+                <h1 className="mb-4 flex items-center gap-2 break-words text-xl font-semibold">
+                  {page.icon ? <span aria-hidden="true">{page.icon}</span> : null}
+                  <span className="min-w-0 flex-1">{page.name}</span>
+                  {page.canEdit ? (
+                    <Button variant="quiet" onClick={() => setEditing(true)}>
+                      <Pencil size={14} aria-hidden="true" />
+                      {text.pageEdit}
+                    </Button>
+                  ) : null}
+                </h1>
+                <PageBody page={page} timeZone={timeZone} search={search} onSearch={onSearch} />
+              </>
+            ) : query.isError ? (
+              <div role="alert" className="space-y-2 text-sm">
+                <p>{describeError(query.error)}</p>
+                <Button variant="quiet" onClick={() => void query.refetch()}>
+                  {text.pageBlockRetry}
+                </Button>
+              </div>
+            ) : (
+              <p className="text-sm text-[var(--db-text-muted)]">{t.loading}</p>
+            )}
+          </div>
         </div>
-      </div>
+      )}
       <TableCreateDialog
         open={tableCommands.createOpen}
         onClose={() => tableCommands.setCreateOpen(false)}

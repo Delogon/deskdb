@@ -1,6 +1,6 @@
 // The blocks of a page on their grid, with the variables and data of one visit.
 import { useCallback, useMemo, useState } from 'react'
-import type { Page, PageBlock } from '../../lib/api/pages'
+import type { Page, PageBlock, PageDocument } from '../../lib/api/pages'
 import { useSession } from '../../lib/api/queries'
 import { type PageMessages, usePageText } from '../../locales/pages'
 import { BlockHost } from './BlockHost'
@@ -21,7 +21,7 @@ export function readingOrder(blocks: readonly PageBlock[]): PageBlock[] {
 }
 
 /** A name for every block's landmark; blocks of the same name are numbered. */
-function blockNames(blocks: readonly PageBlock[], text: PageMessages): string[] {
+export function blockNames(blocks: readonly PageBlock[], text: PageMessages): string[] {
   const kinds: Record<string, string> = {
     heading: text.pageBlockHeading,
     text: text.pageBlockText,
@@ -34,6 +34,10 @@ function blockNames(blocks: readonly PageBlock[], text: PageMessages): string[] 
     record: text.pageBlockRecord,
     gallery: text.pageBlockGallery,
     view: text.pageBlockView,
+    chart: text.pageBlockChart,
+    metric: text.pageBlockMetric,
+    button: text.pageBlockButton,
+    divider: text.pageBlockDivider,
   }
   const seen = new Map<string, number>()
   return blocks.map(({ type, props }) => {
@@ -45,6 +49,43 @@ function blockNames(blocks: readonly PageBlock[], text: PageMessages): string[] 
     seen.set(name, count)
     return count > 1 ? `${name} ${count}` : name
   })
+}
+
+/** The variables of one visit, and what the blocks of a document share. */
+export function useDocument(
+  page: Pick<Page, 'id' | 'baseId'>,
+  document: PageDocument,
+  timeZone: string | undefined,
+  search: PageSearch,
+  onSearch: (change: (search: PageSearch) => PageSearch) => void,
+) {
+  const { session } = useSession()
+  const declared = useMemo(() => document.variables ?? [], [document.variables])
+  const set = useMemo(() => readVariables(declared, search), [declared, search])
+  const [openedAt] = useState(() => new Date())
+  const variables = {
+    ...builtinVariables(session?.user.id, timeZone, openedAt),
+    ...resolvePeople(declared, set, session?.user.id),
+  }
+  const setVariable = useCallback(
+    (name: string, value: unknown) =>
+      onSearch((current) => writeVariable(declared, current, name, value)),
+    [onSearch, declared],
+  )
+  const hasTitle = document.blocks.some(
+    (block) => block.type === 'heading' && block.props.level === 1,
+  )
+  const context = useMemo(
+    () => ({
+      baseId: page.baseId,
+      pageId: page.id,
+      headingOffset: hasTitle ? 0 : 1,
+      declared,
+      chosen: set,
+    }),
+    [page.baseId, page.id, declared, set, hasTitle],
+  )
+  return { set, variables, setVariable, context }
 }
 
 export function PageBody({
@@ -59,36 +100,18 @@ export function PageBody({
   onSearch: (change: (search: PageSearch) => PageSearch) => void
 }) {
   const text = usePageText()
-  const { session } = useSession()
-  const declared = useMemo(() => page.document.variables ?? [], [page.document.variables])
-  const set = useMemo(() => readVariables(declared, search), [declared, search])
-  const [openedAt] = useState(() => new Date())
-  const variables = {
-    ...builtinVariables(session?.user.id, timeZone, openedAt),
-    ...resolvePeople(declared, set, session?.user.id),
-  }
+  const { set, variables, setVariable, context } = useDocument(
+    page,
+    page.document,
+    timeZone,
+    search,
+    onSearch,
+  )
   const { query, refresh } = usePageData(page, set)
   usePageRealtime(page.baseId, page, query.data, refresh)
 
-  const setVariable = useCallback(
-    (name: string, value: unknown) =>
-      onSearch((current) => writeVariable(page.document.variables ?? [], current, name, value)),
-    [onSearch, page.document.variables],
-  )
-
   const blocks = readingOrder(page.document.blocks)
   const names = blockNames(blocks, text)
-  const hasTitle = blocks.some((block) => block.type === 'heading' && block.props.level === 1)
-  const context = useMemo(
-    () => ({
-      baseId: page.baseId,
-      pageId: page.id,
-      headingOffset: hasTitle ? 0 : 1,
-      declared,
-      chosen: set,
-    }),
-    [page.baseId, page.id, declared, set, hasTitle],
-  )
 
   if (blocks.length === 0) {
     return <p className="text-sm text-[var(--db-text-muted)]">{text.pageEmpty}</p>

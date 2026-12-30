@@ -10,7 +10,11 @@ const prefix = 'v.'
 /** The part of a page's address that belongs to it. */
 export function validatePageSearch(search: Record<string, unknown>): PageSearch {
   return Object.fromEntries(
-    Object.entries(search).filter(([key]) => /^v\.[A-Za-z][A-Za-z0-9_]{0,31}$/.test(key)),
+    Object.entries(search).filter(
+      // edit=1 opens the editor.
+      ([key, value]) =>
+        (key === 'edit' && value === 1) || /^v\.[A-Za-z][A-Za-z0-9_]{0,31}$/.test(key),
+    ),
   )
 }
 
