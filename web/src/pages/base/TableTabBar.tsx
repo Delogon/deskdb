@@ -2,6 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { ChevronDown, Eye, Plus, Shield, Table2 } from 'lucide-react'
 import { useState } from 'react'
 import { PersonalHiddenNotice } from '../../components/PersonalHiddenNotice'
+import { PgAccessButton } from '../../components/pgaccess/PgAccessButton'
 import { ShellMenu } from '../../components/ShellMenu'
 import { SqlAccessButton } from '../../components/SqlAccess'
 import { TableActions } from '../../components/TableActions'
@@ -241,6 +242,9 @@ export function TableTabBar({
         ) : null}
         {permissions.can('security.manage') ? (
           <SqlAccessButton baseId={baseId} baseName={base?.name ?? ''} />
+        ) : null}
+        {permissions.can('pgconn.own') ? (
+          <PgAccessButton baseId={baseId} baseName={base?.name ?? ''} />
         ) : null}
         <PersonalHiddenNotice count={table?.hiddenPersonalFields} />
         {activeTableId && table && canEditSchema ? (

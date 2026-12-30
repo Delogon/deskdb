@@ -8,7 +8,7 @@ import { type AdminSection, adminSections } from './registry'
 const groups = [
   ['adminGroupOverview', ['scorecard', 'alerts']],
   ['adminGroupPeople', ['users', 'workspaces', 'registration', 'quotas', 'security']],
-  ['adminGroupData', ['backups', 'encryption', 'storage', 'disk', 'table-health']],
+  ['adminGroupData', ['backups', 'app-databases', 'encryption', 'storage', 'disk', 'table-health']],
   ['adminGroupAi', ['agents', 'ai']],
 ] as const
 const known = new Set<string>(groups.flatMap(([, ids]) => ids))

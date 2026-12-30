@@ -109,5 +109,20 @@
     "file": "web/src/components/ConnectAgentSnippets.ts",
     "text": "DeskDB API token",
     "reason": "The prompt of a VS Code input in a configuration sample."
+  },
+  {
+    "file": "web/src/components/pgaccess/snippets.ts",
+    "text": "DATABASE_URL",
+    "reason": "The name of an environment variable."
+  },
+  {
+    "file": "web/src/components/pgaccess/snippets.ts",
+    "text": "Python (psycopg)",
+    "reason": "Product names of a code example."
+  },
+  {
+    "file": "web/src/components/pgaccess/snippets.ts",
+    "text": "Node (pg)",
+    "reason": "Product names of a code example."
   }
 ]

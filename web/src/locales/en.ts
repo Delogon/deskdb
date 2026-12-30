@@ -2955,6 +2955,8 @@ export const en = {
   // PC04
 
   // PC06
+  pgAccessButton: 'Postgres access',
+  adminSectionAppDatabases: 'App databases',
 
   // PC07
 

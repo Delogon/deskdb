@@ -3028,6 +3028,8 @@ export const de: Messages = {
   // PC04
 
   // PC06
+  pgAccessButton: 'Postgres-Zugriff',
+  adminSectionAppDatabases: 'App-Datenbanken',
 
   // PC07
 
