@@ -66,13 +66,24 @@ type TemplatePorter interface {
 	ImportTemplateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, seed TableSeed, doc api.Template, includeRecords bool) (int, error)
 }
 
+// StarterPager gives a starter base its page, in the transaction that creates
+// it (M8-P13). The page templates provide it.
+type StarterPager interface {
+	StarterPageTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, seed TableSeed, starter string) error
+}
+
+// SetStarterPages wires the page templates.
+func (s *Service) SetStarterPages(p StarterPager) { s.starterPages = p }
+
 // Service manages bases.
 type Service struct {
 	pool   *pgxpool.Pool
 	authz  *authz.Service
 	tables TableStarter
 	porter TemplatePorter
-	limits BaseLimiter
+	// starterPages is nil without pages.
+	starterPages StarterPager
+	limits       BaseLimiter
 
 	purgeHooks []PurgeHook
 }
@@ -173,7 +184,15 @@ func (s *Service) CreateFromTemplate(ctx context.Context, actor auth.Actor, work
 		if !ok {
 			return nil, fmt.Errorf("bases: template starter unavailable")
 		}
-		return map[string]any{"template": template}, starter.CreateTemplateTx(ctx, tx, seed, template)
+		if err := starter.CreateTemplateTx(ctx, tx, seed, template); err != nil {
+			return nil, err
+		}
+		if s.starterPages != nil {
+			if err := s.starterPages.StarterPageTx(ctx, tx, actor, seed, template); err != nil {
+				return nil, err
+			}
+		}
+		return map[string]any{"template": template}, nil
 	})
 }
 

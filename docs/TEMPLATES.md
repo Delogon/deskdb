@@ -30,12 +30,16 @@ authorization as a blank base. They create empty tables with a primary field, th
 columns, a link between the tables where the starter has two, and the default grid view.
 They carry no records: a starter is a structure to fill, not a demo.
 
-| Starter | Tables | Link |
-|---|---|---|
-| Project tracker | Projects, Tasks | Tasks → Projects |
-| CRM | Companies, Contacts, Deals | Contacts → Companies, Deals → Companies |
-| Inventory | Suppliers, Items | Items → Suppliers |
-| Content calendar | Campaigns, Content | Content → Campaigns |
+Each starter also gets a [page](PAGES.md#templates) in the same transaction, with names in the
+language of the person. Status and stage are single selects, the assignee is a collaborator and
+the contact's address an email field, so that the pages can use them.
+
+| Starter | Tables | Link | Page |
+|---|---|---|---|
+| Project tracker | Projects, Tasks | Tasks → Projects | Task tracker |
+| CRM | Companies, Contacts, Deals | Contacts → Companies, Deals → Companies | Small CRM |
+| Inventory | Suppliers, Items | Items → Suppliers | Inventory |
+| Content calendar | Campaigns, Content | Content → Campaigns | Content overview |
 
 ## 3. The document
 

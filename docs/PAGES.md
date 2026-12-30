@@ -29,6 +29,26 @@ What a page shows is one JSON document:
 `GET /api/v1/page-blocks` lists the kinds of block with a summary, the JSON Schema of their props
 and an example.
 
+## Templates
+
+`internal/pages/templates` has five built-in pages: `task_tracker`, `crm`, `inventory`,
+`time_series` and `team_directory`. Each has slots for tables and fields.
+
+`templates.Match(list []tables.Table) []templates.Fit` says, for each template, whether the tables
+fit (`Complete`), which table fills each slot (`Tables`), which field each placeholder
+(`Fields`, keys such as `tasks.due`), what is missing and a `Score`. It only reads. A field fits
+by its type; where the type says too little, such as a number that could be a price or a stock,
+its name has to say it, in English or German.
+
+| Request | What it does | Action |
+| --- | --- | --- |
+| `GET /bases/{id}/page-templates` | The templates, which tables each uses and what it would create | `page.write` |
+| `POST /bases/{id}/page-templates/{templateId}` | Makes the page. With `createTables` the missing tables too; `tables` names the table of a slot | `page.write`; creating tables also `schema.edit` |
+
+Tables and page are made in one transaction, through the same services as everywhere, so the
+rights, the audit log and history apply. Undo takes the page back, not the tables. Names of pages,
+blocks and created tables are English or German (`language`, else the person's own).
+
 ## Endpoints
 
 | Request | What it does | Action |

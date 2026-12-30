@@ -8,7 +8,7 @@ import {
   Plus,
   TriangleAlert,
 } from 'lucide-react'
-import { useCallback, useEffect, useId, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useId, useState } from 'react'
 import type { PaletteCommand } from '../../components/CommandPalette'
 import { ShellMenu } from '../../components/ShellMenu'
 import { useToast } from '../../components/Toast'
@@ -40,13 +40,20 @@ export function accessNote(page: PageSummary, text: PageMessages): string {
   return page.access === 'roles' ? text.pagesLimited : ''
 }
 
-/** Makes a draft with a heading and opens it in the editor. */
+// Loaded when somebody asks for a new page.
+const NewPageDialog = lazy(() => import('./NewPageDialog'))
+
+/**
+ * Asks what a new page starts as. A blank one is a draft with a heading, opened
+ * in the editor. The dialog belongs where `dialog` is rendered.
+ */
 function useNewPage(baseId: string) {
   const text = usePageText()
   const navigate = useNavigate()
   const { notify } = useToast()
   const create = useCreatePage(baseId)
-  const start = () =>
+  const [asking, setAsking] = useState(false)
+  const blank = () =>
     create.mutate(text.pagesNewName, {
       onSuccess: (page) =>
         void navigate({
@@ -57,7 +64,17 @@ function useNewPage(baseId: string) {
         }),
       onError: (error) => notify(describeError(error), 'error'),
     })
-  return { start, pending: create.isPending }
+  const dialog = asking ? (
+    <Suspense fallback={null}>
+      <NewPageDialog
+        baseId={baseId}
+        busy={create.isPending}
+        onBlank={blank}
+        onClose={() => setAsking(false)}
+      />
+    </Suspense>
+  ) : null
+  return { start: () => setAsking(true), dialog }
 }
 
 /** The pages of a base in its header, beside the tables. */
@@ -71,64 +88,67 @@ export function PagesMenu({ baseId, canWrite }: { baseId: string; canWrite: bool
   const active = pages.find((page) => page.id === activeId)
   const icon = 'h-4 w-4'
   return (
-    <ShellMenu
-      align="start"
-      trigger={
-        <>
-          <FileText aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          <span className="max-w-32 truncate max-md:sr-only">
-            {active?.name ?? text.pagesTitle}
-          </span>
-          <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-        </>
-      }
-      triggerProps={{
-        'aria-label': active ? `${text.pagesTitle}: ${active.name}` : text.pagesTitle,
-        className: `inline-flex min-h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium hover:bg-[var(--db-surface-hover)] max-md:min-h-11 ${focusRing} ${active ? 'bg-[var(--db-surface)] text-[var(--db-text)]' : 'text-[var(--db-text-muted)]'}`,
-      }}
-      sections={[
-        {
-          id: 'pages',
-          label: text.pagesTitle,
-          items: pages.map((page) => {
-            const note = accessNote(page, text)
-            return {
-              id: page.id,
-              label: note ? `${page.name} · ${note}` : page.name,
-              icon: <PageIcon icon={page.icon} />,
-              radio: true,
-              checked: page.id === activeId,
-              onSelect: () =>
-                void navigate({
-                  to: '/bases/$baseId/pages/$pageId',
-                  params: { baseId, pageId: page.id },
-                }),
-            }
-          }),
-        },
-        {
-          id: 'actions',
-          items: [
-            ...(canWrite
-              ? [
-                  {
-                    id: 'new',
-                    label: text.pagesNew,
-                    icon: <Plus className={icon} />,
-                    onSelect: newPage.start,
-                  },
-                ]
-              : []),
-            {
-              id: 'all',
-              label: text.pagesAll,
-              icon: <FileText className={icon} />,
-              onSelect: () => void navigate({ to: '/bases/$baseId', params: { baseId } }),
-            },
-          ],
-        },
-      ]}
-    />
+    <>
+      {newPage.dialog}
+      <ShellMenu
+        align="start"
+        trigger={
+          <>
+            <FileText aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span className="max-w-32 truncate max-md:sr-only">
+              {active?.name ?? text.pagesTitle}
+            </span>
+            <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          </>
+        }
+        triggerProps={{
+          'aria-label': active ? `${text.pagesTitle}: ${active.name}` : text.pagesTitle,
+          className: `inline-flex min-h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium hover:bg-[var(--db-surface-hover)] max-md:min-h-11 ${focusRing} ${active ? 'bg-[var(--db-surface)] text-[var(--db-text)]' : 'text-[var(--db-text-muted)]'}`,
+        }}
+        sections={[
+          {
+            id: 'pages',
+            label: text.pagesTitle,
+            items: pages.map((page) => {
+              const note = accessNote(page, text)
+              return {
+                id: page.id,
+                label: note ? `${page.name} · ${note}` : page.name,
+                icon: <PageIcon icon={page.icon} />,
+                radio: true,
+                checked: page.id === activeId,
+                onSelect: () =>
+                  void navigate({
+                    to: '/bases/$baseId/pages/$pageId',
+                    params: { baseId, pageId: page.id },
+                  }),
+              }
+            }),
+          },
+          {
+            id: 'actions',
+            items: [
+              ...(canWrite
+                ? [
+                    {
+                      id: 'new',
+                      label: text.pagesNew,
+                      icon: <Plus className={icon} />,
+                      onSelect: newPage.start,
+                    },
+                  ]
+                : []),
+              {
+                id: 'all',
+                label: text.pagesAll,
+                icon: <FileText className={icon} />,
+                onSelect: () => void navigate({ to: '/bases/$baseId', params: { baseId } }),
+              },
+            ],
+          },
+        ]}
+      />
+    </>
   )
 }
 
@@ -167,7 +187,7 @@ export function PagesSection({ baseId, canWrite }: { baseId: string; canWrite: b
           {text.pagesTitle}
         </h2>
         {canWrite ? (
-          <Button variant="quiet" onClick={newPage.start} disabled={newPage.pending}>
+          <Button variant="quiet" onClick={newPage.start}>
             <Plus aria-hidden="true" className="mr-1 inline h-4 w-4" />
             {text.pagesNew}
           </Button>
@@ -280,6 +300,7 @@ export function PagesSection({ baseId, canWrite }: { baseId: string; canWrite: b
         </ol>
       )}
       <output className="sr-only">{said}</output>
+      {newPage.dialog}
     </section>
   )
 }

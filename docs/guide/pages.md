@@ -3,6 +3,30 @@
 A page shows blocks beside and below each other: lists, charts, single records, totals, forms,
 buttons, text. It is a way to look at a base and to work with it, made for one purpose.
 
+## Make a page
+
+Choose **New page** in the menu of pages or on the overview of the base. You see it when you may
+edit pages. Start with a **Blank page**, or with a template:
+
+| Template | Shows | Needs |
+| --- | --- | --- |
+| Task tracker | My open tasks, tasks by status, the number of overdue ones, **Mark done** | A table with a status, a person and a due date |
+| Small CRM | A pipeline board, deals by month, a form for new contacts | Contacts with an e-mail address, and deals with a stage and a close date |
+| Inventory | Items that run low, all items, **Restock** | A table with a quantity |
+| Monitor | The latest values and a chart by hour | A time series table with a number |
+| Team directory | People as cards, and the details of one | A table with an e-mail address |
+
+Each template says which tables it uses. DeskDB finds them by the type and the name of their
+fields. When a table is missing, the template offers to create it. Only people who may change the
+structure of the base can do that. The new page is a draft that only you see. Change who sees it
+when it is ready.
+
+The inventory page counts 10 pieces or fewer as low, and **Restock** sets the quantity to 50.
+Change both numbers in the page settings, under the variables `lowStock` and `restockTo`.
+
+A base that you start from a starter (project tracker, CRM, inventory, content calendar) comes
+with such a page already.
+
 ## Edit a page
 
 Open the page and choose **Edit page**. You see the button when you may edit the page. Nothing

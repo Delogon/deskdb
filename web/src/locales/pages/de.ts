@@ -481,4 +481,10 @@ export const de: PageMessages = {
   },
 
   // M8-P13
+  templateBlank: 'Leere Seite',
+  templateBlankAbout: 'Mit einer Überschrift beginnen und im Editor Blöcke hinzufügen.',
+  templateHeading: 'Mit einer Vorlage beginnen',
+  templateUses: 'Verwendet {tables}.',
+  templateCreates: 'Legt Tabellen an: {tables}.',
+  templateNeeds: 'Braucht Tabellen, die nur anlegen kann, wer die Struktur ändern darf: {tables}.',
 }

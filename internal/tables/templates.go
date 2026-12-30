@@ -22,16 +22,28 @@ func (s *Service) CreateTemplateTx(ctx context.Context, tx pgx.Tx, seed bases.Ta
 	text := func(name string) NewField { return NewField{Name: name, Type: fieldtypes.Text} }
 	date := func(name string) NewField { return NewField{Name: name, Type: fieldtypes.Date} }
 	number := func(name string) NewField { return NewField{Name: name, Type: fieldtypes.Number} }
+	of := func(name string, typ fieldtypes.ID) NewField { return NewField{Name: name, Type: typ} }
+	// choice is a single select whose options get their ids when the field is
+	// added. The page of the starter shows these fields (M8-P13).
+	choice := func(name string, options ...string) NewField {
+		list := make([]map[string]string, len(options))
+		colors := []string{"#a3a3a3", "#3b82f6", "#22c55e", "#ef4444"}
+		for i, o := range options {
+			list[i] = map[string]string{"name": o, "color": colors[i%len(colors)]}
+		}
+		raw, _ := json.Marshal(map[string]any{"options": list})
+		return NewField{Name: name, Type: fieldtypes.SingleSelect, Options: raw}
+	}
 	var specs []starterTable
 	switch template {
 	case "project-tracker":
-		specs = []starterTable{{"Projects", []NewField{text("Owner"), date("Due date"), text("Status")}, ""}, {"Tasks", []NewField{text("Assignee"), date("Due date"), text("Status")}, "Projects"}}
+		specs = []starterTable{{"Projects", []NewField{text("Owner"), date("Due date"), text("Status")}, ""}, {"Tasks", []NewField{of("Assignee", fieldtypes.Collaborator), date("Due date"), choice("Status", "To do", "In progress", "Done")}, "Projects"}}
 	case "crm":
-		specs = []starterTable{{"Companies", []NewField{text("Website"), text("Industry")}, ""}, {"Contacts", []NewField{text("Email"), text("Phone")}, "Companies"}, {"Deals", []NewField{number("Value"), text("Stage"), date("Close date")}, "Companies"}}
+		specs = []starterTable{{"Companies", []NewField{text("Website"), text("Industry")}, ""}, {"Contacts", []NewField{of("Email", fieldtypes.Email), of("Phone", fieldtypes.Phone)}, "Companies"}, {"Deals", []NewField{number("Value"), choice("Stage", "Lead", "Offer", "Won", "Lost"), date("Close date")}, "Companies"}}
 	case "inventory":
 		specs = []starterTable{{"Suppliers", []NewField{text("Email"), text("Phone")}, ""}, {"Items", []NewField{text("SKU"), number("Quantity"), number("Unit cost")}, "Suppliers"}}
 	case "content-calendar":
-		specs = []starterTable{{"Campaigns", []NewField{date("Start date"), date("End date")}, ""}, {"Content", []NewField{text("Channel"), text("Status"), date("Publish date")}, "Campaigns"}}
+		specs = []starterTable{{"Campaigns", []NewField{date("Start date"), date("End date")}, ""}, {"Content", []NewField{text("Channel"), choice("Status", "Idea", "Draft", "Published"), date("Publish date")}, "Campaigns"}}
 	default:
 		return kernel.Invalid("Unknown base template.")
 	}
