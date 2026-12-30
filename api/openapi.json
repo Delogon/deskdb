@@ -3858,6 +3858,74 @@
         ],
         "type": "object"
       },
+      "Choice": {
+        "additionalProperties": false,
+        "properties": {
+          "creates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "fits": {
+            "type": "boolean"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "id": {
+            "enum": [
+              "task_tracker",
+              "crm",
+              "inventory",
+              "time_series",
+              "team_directory"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "uses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "icon",
+          "fits",
+          "uses",
+          "creates"
+        ],
+        "type": "object"
+      },
+      "Choices": {
+        "additionalProperties": false,
+        "properties": {
+          "canCreateTables": {
+            "type": "boolean"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "templates",
+          "canCreateTables"
+        ],
+        "type": "object"
+      },
       "Client": {
         "additionalProperties": false,
         "properties": {
@@ -4643,6 +4711,59 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "CreateInputBody3": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "description": "base (the default) or draft, for you alone.",
+            "enum": [
+              "base",
+              "draft"
+            ],
+            "type": "string"
+          },
+          "createTables": {
+            "description": "Create the tables that are missing. Needs the right to change the structure of the base.",
+            "type": "boolean"
+          },
+          "language": {
+            "description": "en or de: the language of the names. Without it, your own.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name of the page. Without it that of the template.",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "tables": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The table to use for a part of the template, such as tasks, contacts, deals, items, readings or people.",
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "CreateOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "createdTables": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "page": {
+            "$ref": "#/components/schemas/Page"
+          }
+        },
+        "required": [
+          "page",
+          "createdTables"
         ],
         "type": "object"
       },
@@ -24937,6 +25058,207 @@
           }
         ],
         "summary": "List a base's tables with their views, and what of it is in the trash",
+        "tags": [
+          "Bases"
+        ]
+      }
+    },
+    "/api/v1/bases/{baseId}/page-templates": {
+      "get": {
+        "operationId": "listPageTemplates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "baseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "en or de. Without it, your own.",
+            "explode": false,
+            "in": "query",
+            "name": "language",
+            "schema": {
+              "description": "en or de. Without it, your own.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Choices"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the built-in pages, which of them the tables of the base fit, and what would be created for the others",
+        "tags": [
+          "Bases"
+        ]
+      }
+    },
+    "/api/v1/bases/{baseId}/page-templates/{templateId}": {
+      "post": {
+        "operationId": "createPageFromTemplate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "baseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "templateId",
+            "required": true,
+            "schema": {
+              "enum": [
+                "task_tracker",
+                "crm",
+                "inventory",
+                "time_series",
+                "team_directory"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInputBody3"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateOutputBody"
+                }
+              }
+            },
+            "description": "Created",
+            "headers": {
+              "DeskDB-Change": {
+                "schema": {
+                  "description": "The change set of the new page.",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Add a built-in page to a base, with the tables it needs when createTables says so",
         "tags": [
           "Bases"
         ]

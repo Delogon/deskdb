@@ -353,61 +353,75 @@ type UpdateInput struct {
 // and returns the page as it would be, with its problems; without one, a
 // document with problems is refused with a *ProblemsError.
 func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID, in CreateInput, dryRun bool) (Page, error) {
+	p, err := prepare(actor, baseID, in)
+	if err != nil {
+		return Page{}, err
+	}
+
+	var out Page
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		out, err = s.createTx(ctx, tx, actor, &p, dryRun)
+		return err
+	})
+	return out, err
+}
+
+// createTx is Create inside a transaction, for a page that prepare made.
+func (s *Service) createTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, p *Stored, dryRun bool) (Page, error) {
+	var err error
+	if p.WorkspaceID, err = workspaceOf(ctx, tx, p.BaseID); err != nil {
+		return Page{}, err
+	}
+	if _, err := s.authorizeWrite(ctx, tx, actor, p.WorkspaceID, p.BaseID); err != nil {
+		return Page{}, err
+	}
+	schema, err := s.schemaOf(ctx, tx, p.BaseID)
+	if err != nil {
+		return Page{}, err
+	}
+	if len(schema.Pages) >= MaxPages {
+		return Page{}, kernel.Invalid(fmt.Sprintf("A base can have at most %d pages.", MaxPages))
+	}
+	problems := Validate(p.Document, schema)
+	if dryRun {
+		return previewOf(*p, problems), nil
+	}
+	if len(problems) > 0 {
+		return Page{}, &ProblemsError{Problems: problems}
+	}
+	if err := insertPage(ctx, tx, p); err != nil {
+		return Page{}, err
+	}
+	if err := s.noteVersion(ctx, tx, actor, p, history.KindCreate); err != nil {
+		return Page{}, err
+	}
+	if err := auditPage(ctx, tx, actor, *p, audit.PageCreate, map[string]any{"access": describeAccess(*p), "blocks": len(p.Document.Blocks)}); err != nil {
+		return Page{}, err
+	}
+	return previewOf(*p, nil), announce(ctx, tx, *p, p.Access)
+}
+
+// prepare is the page that in describes, before it is checked against the base.
+func prepare(actor auth.Actor, baseID uuid.UUID, in CreateInput) (Stored, error) {
 	p := Stored{ID: kernel.NewID(), BaseID: baseID, Access: in.Access, Version: 1, CreatedBy: &actor.UserID,
 		Document: Document{Version: DocumentVersion, Blocks: []Block{}}}
 	var err error
 	if p.Name, err = naming.Clean(in.Name); err != nil {
-		return Page{}, err
+		return Stored{}, err
 	}
 	if p.Icon, err = bases.CleanIcon(in.Icon); err != nil {
-		return Page{}, err
+		return Stored{}, err
 	}
 	if p.Access == "" {
 		p.Access = AccessBase
 	}
 	if p.Roles, err = checkAccess(p.Access, in.Roles); err != nil {
-		return Page{}, err
+		return Stored{}, err
 	}
 	if in.Document != nil {
 		p.Document = normalize(*in.Document)
 	}
-
-	var out Page
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if p.WorkspaceID, err = workspaceOf(ctx, tx, baseID); err != nil {
-			return err
-		}
-		if _, err := s.authorizeWrite(ctx, tx, actor, p.WorkspaceID, baseID); err != nil {
-			return err
-		}
-		schema, err := s.schemaOf(ctx, tx, baseID)
-		if err != nil {
-			return err
-		}
-		if len(schema.Pages) >= MaxPages {
-			return kernel.Invalid(fmt.Sprintf("A base can have at most %d pages.", MaxPages))
-		}
-		problems := Validate(p.Document, schema)
-		if dryRun {
-			out = previewOf(p, problems)
-			return nil
-		}
-		if len(problems) > 0 {
-			return &ProblemsError{Problems: problems}
-		}
-		if err := insertPage(ctx, tx, &p); err != nil {
-			return err
-		}
-		if err := s.noteVersion(ctx, tx, actor, &p, history.KindCreate); err != nil {
-			return err
-		}
-		if err := auditPage(ctx, tx, actor, p, audit.PageCreate, map[string]any{"access": describeAccess(p), "blocks": len(p.Document.Blocks)}); err != nil {
-			return err
-		}
-		out = previewOf(p, nil)
-		return announce(ctx, tx, p, p.Access)
-	})
-	return out, err
+	return p, nil
 }
 
 // previewOf is a page for the person who writes it, with problems that are

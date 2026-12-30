@@ -104,7 +104,7 @@ An agent can build and change the [pages](PAGES.md) of a base with five tools:
 |---|---|---|
 | `deskdb_list_blocks` | Lists the kinds of block and the rules of a page; with `types`, the properties and an example of the kinds it names | `read` |
 | `deskdb_get_page` | Reads one page, or lists the pages of a base | `read` |
-| `deskdb_create_page` | Adds a page | `schema` |
+| `deskdb_create_page` | Adds a page: a document, or one of the [templates](PAGES.md#templates) with `template` and `create_tables` | `schema` |
 | `deskdb_update_page` | Changes the name, the icon or the blocks, by operations or as a whole document | `schema` |
 | `deskdb_delete_page` | Moves a page to the trash | `schema` |
 

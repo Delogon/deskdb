@@ -468,6 +468,12 @@ export const en = {
   },
 
   // M8-P13
+  templateBlank: 'Blank page',
+  templateBlankAbout: 'Start with a heading and add blocks in the editor.',
+  templateHeading: 'Start from a template',
+  templateUses: 'Uses {tables}.',
+  templateCreates: 'Creates tables: {tables}.',
+  templateNeeds: 'Needs tables that only people who may change the structure can create: {tables}.',
 }
 
 export type PageMessages = typeof en

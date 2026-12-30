@@ -86,6 +86,8 @@ Group: `schema`. Hints: none.
 | `name` | string | yes | Name of the page. |
 | `icon` | string | no | One emoji. |
 | `document` | object | no | What the page shows. Without it the page is empty. |
+| `template` | string | no | A built-in page instead of document, matched to the base's tables. One of: task_tracker, crm, inventory, time_series, team_directory. |
+| `create_tables` | boolean | no | With template: create the tables it lacks. Undo keeps them. |
 | `dry_run` | boolean | no | Check the page and return it as it would be saved, with its problems, without saving. Do this first. |
 
 ## deskdb_create_records

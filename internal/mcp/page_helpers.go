@@ -214,6 +214,9 @@ type pageAnswer struct {
 	Base     string       `json:"base"`
 	Page     pageHead     `json:"page"`
 	Document pageDocument `json:"document"`
+	// CreatedTables are the tables a template made, or with a dry run would
+	// make. Undo does not take them back.
+	CreatedTables []string `json:"createdTables,omitempty"`
 	// Problems are there in a dry run only: a write with problems is refused.
 	Problems []pages.Problem `json:"problems,omitempty"`
 	ChangeID string          `json:"changeId,omitempty"`

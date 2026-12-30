@@ -3,11 +3,15 @@ package mcp
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/google/uuid"
 
+	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/pages"
+	"github.com/Delogon/deskdb/internal/pages/templates"
+	"github.com/Delogon/deskdb/internal/tables"
 )
 
 // pageDraft is a document as an agent writes it.
@@ -34,7 +38,10 @@ type createPageInput struct {
 	Name     string     `json:"name" desc:"Name of the page."`
 	Icon     string     `json:"icon,omitempty" desc:"One emoji."`
 	Document *pageDraft `json:"document,omitempty" desc:"What the page shows. Without it the page is empty."`
-	DryRun   bool       `json:"dry_run,omitempty" desc:"Check the page and return it as it would be saved, with its problems, without saving. Do this first."`
+	Template string     `json:"template,omitempty" enum:"task_tracker,crm,inventory,time_series,team_directory" desc:"A built-in page instead of document, matched to the base's tables."`
+	// CreateTables goes with Template only.
+	CreateTables bool `json:"create_tables,omitempty" desc:"With template: create the tables it lacks. Undo keeps them."`
+	DryRun       bool `json:"dry_run,omitempty" desc:"Check the page and return it as it would be saved, with its problems, without saving. Do this first."`
 }
 
 func createPageTool() Tool {
@@ -63,6 +70,12 @@ func createPage(ctx context.Context, env *Env, in createPageInput) (Result, erro
 	if err != nil {
 		return Result{}, err
 	}
+	if in.Template != "" {
+		return createFromTemplate(ctx, env, base, in)
+	}
+	if in.CreateTables {
+		return Result{}, UserError("Argument 'create_tables' goes with 'template' only.")
+	}
 	names, err := env.pageDirectory(ctx, base.ID)
 	if err != nil {
 		return Result{}, err
@@ -87,6 +100,49 @@ func createPage(ctx context.Context, env *Env, in createPageInput) (Result, erro
 		answer.Problems = pageProblems(unresolved, p.Problems)
 	}
 	return answer.result(change, omitted), nil
+}
+
+// createFromTemplate makes a built-in page (M8-P13).
+func createFromTemplate(ctx context.Context, env *Env, base api.Base, in createPageInput) (Result, error) {
+	if in.Document != nil || in.Icon != "" {
+		return Result{}, UserError("Give 'template' or 'document', not both. A template brings its own icon.")
+	}
+	ctx, change := history.NewChange(ctx, history.KindCreate, uuid.Nil)
+	got, err := env.Templates.Use(ctx, env.Actor, base.ID,
+		templates.Request{Template: in.Template, Name: in.Name, CreateTables: in.CreateTables}, in.DryRun)
+	if err := pageRefusal(err, in.DryRun, nil, got.Page.Problems); err != nil {
+		return Result{}, err
+	}
+	// Read after the fact: a dry run has taken its new tables back.
+	names, err := env.pageDirectory(ctx, base.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	addTables(names, got.Created)
+	doc, omitted := documentView(names, got.Page.Document, nil)
+	answer := pageAnswer{DryRun: in.DryRun, Base: base.Name, Page: pageHeadOf(got.Page), Document: doc}
+	for _, t := range got.Created {
+		answer.CreatedTables = append(answer.CreatedTables, t.Name)
+	}
+	if in.DryRun {
+		answer.Page.ID, answer.Page.Version = "", 0
+		answer.Problems = got.Page.Problems
+	}
+	return answer.result(change, omitted), nil
+}
+
+// addTables adds tables to the names that a page can use.
+func addTables(d *pages.Directory, list []tables.Table) {
+	load := d.Table
+	for _, t := range list {
+		d.Tables = append(d.Tables, pages.Named{ID: t.ID, Name: t.Name})
+	}
+	d.Table = func(id uuid.UUID) (tables.Table, bool) {
+		if i := slices.IndexFunc(list, func(t tables.Table) bool { return t.ID == id }); i >= 0 {
+			return list[i], true
+		}
+		return load(id)
+	}
 }
 
 // pageRefusal is the error of a write: that of the service, or the problems

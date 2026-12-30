@@ -19,6 +19,7 @@ func (a *App) wireMCP(version string) {
 			Health:    a.TableHealth, // M7-D18
 			Summaries: a.Summaries,
 			Pages:     a.Pages, // M8-P10
+			Templates: a.PageTemplates,
 		},
 		AllowedOrigins:   a.cfg.AllowedOrigins, // M6-A08
 		MaxResponseBytes: limits.MaxResponseBytes,

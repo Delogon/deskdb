@@ -48,6 +48,7 @@ import (
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/overview"
 	"github.com/Delogon/deskdb/internal/pages"
+	"github.com/Delogon/deskdb/internal/pages/templates"
 	"github.com/Delogon/deskdb/internal/partition"
 	"github.com/Delogon/deskdb/internal/permissions"
 	"github.com/Delogon/deskdb/internal/pgconn"
@@ -228,6 +229,8 @@ type App struct {
 	Pages *pages.Service
 	// PageData answers with the data of a page's blocks.
 	PageData *pages.DataService
+	// PageTemplates makes pages from the built-in templates (M8-P13).
+	PageTemplates *templates.Service
 
 	// M8-P04
 

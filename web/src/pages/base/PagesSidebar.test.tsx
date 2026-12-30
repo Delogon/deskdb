@@ -16,6 +16,36 @@ import { I18nProvider } from '../../lib/i18n'
 import { PageAccessPicker } from './PageAccessPicker'
 import { PagesMenu, PagesSection } from './PagesSidebar'
 
+const useTemplate = vi.fn()
+vi.mock('../../lib/api/pageTemplates', () => ({
+  usePageTemplates: () => ({
+    data: {
+      canCreateTables: false,
+      templates: [
+        {
+          id: 'task_tracker',
+          name: 'Task tracker',
+          icon: '',
+          description: '',
+          fits: true,
+          uses: ['Work'],
+          creates: [],
+        },
+        {
+          id: 'crm',
+          name: 'Small CRM',
+          icon: '',
+          description: '',
+          fits: false,
+          uses: [],
+          creates: ['Deals', 'Contacts'],
+        },
+      ],
+    },
+    error: null,
+  }),
+  useCreateFromTemplate: () => ({ mutate: useTemplate, isPending: false }),
+}))
 vi.mock('../../lib/api/pageList', () => ({
   usePageList: vi.fn(),
   useCreatePage: vi.fn(),
@@ -59,6 +89,10 @@ function stored(pages: list.PageSummary[]) {
 }
 
 beforeEach(() => {
+  // jsdom has no modal dialogs.
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.open = true
+  }
   role = 'editor'
   reorder.mockReset()
   create.mockReset()
@@ -137,7 +171,26 @@ describe('the pages of a base on its overview', () => {
     await show(<PagesMenu baseId="b1" canWrite />)
     fireEvent.click(screen.getByRole('button', { name: 'Pages' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'New page' }))
+    fireEvent.click(await screen.findByRole('button', { name: /Blank page/, hidden: true }))
     await waitFor(() => expect(create).toHaveBeenCalledWith('New page', expect.anything()))
+  })
+})
+
+describe('a new page from a template', () => {
+  it('uses the tables that fit and keeps creating tables to those who may', async () => {
+    await show(<PagesSection baseId="b1" canWrite />)
+    fireEvent.click(screen.getByRole('button', { name: 'New page' }))
+    const fits = await screen.findByRole('button', {
+      name: /Task tracker.*Uses Work/,
+      hidden: true,
+    })
+    const other = screen.getByRole('button', { name: /Small CRM.*Needs tables/, hidden: true })
+    expect((other as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(fits)
+    expect(useTemplate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'task_tracker' }),
+      expect.anything(),
+    )
   })
 })
 

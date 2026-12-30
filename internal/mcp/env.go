@@ -13,6 +13,7 @@ import (
 	"github.com/Delogon/deskdb/internal/bases"
 	"github.com/Delogon/deskdb/internal/overview"
 	"github.com/Delogon/deskdb/internal/pages"
+	"github.com/Delogon/deskdb/internal/pages/templates"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/search"
 	"github.com/Delogon/deskdb/internal/sqlaccess"
@@ -38,6 +39,8 @@ type Services struct {
 	SQL      *sqlaccess.Service
 	Traverse *traverse.Service // M7-D05
 	Pages    *pages.Service    // M8-P10
+	// Templates makes pages from the built-in ones (M8-P13).
+	Templates *templates.Service
 	// Health says how big a table is and whether it has findings (M7-D18);
 	// nil on a server without it, and then every table counts as small.
 	Health *tablehealth.Service
