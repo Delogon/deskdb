@@ -26,14 +26,15 @@ export default defineConfig({
     : [
         {
           name: 'chromium',
-          testIgnore: /(a11y|pg-access)\.spec\.ts/,
+          testIgnore: /(a11y|page-editor|pg-access)\.spec\.ts/,
           use: { ...devices['Desktop Chrome'] },
         },
         {
-          // The accessibility checks sign in as the administrator that the smoke
-          // flow of the chromium project creates, so they run after it.
+          // The accessibility checks and the page editor's flow sign in as the
+          // administrator that the smoke flow of the chromium project creates,
+          // so they run after it.
           name: 'a11y',
-          testMatch: /a11y\.spec\.ts/,
+          testMatch: /(a11y|page-editor)\.spec\.ts/,
           dependencies: ['chromium'],
           use: { ...devices['Desktop Chrome'] },
         },

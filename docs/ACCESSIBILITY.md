@@ -59,7 +59,7 @@ Account setting, plus a dismissible banner when the operating system reports for
 
 | What | Result |
 | --- | --- |
-| axe-core 4.11 through `@axe-core/playwright`, Chromium, light and dark theme | Zero serious or critical violations on every core flow (`web/e2e/a11y.spec.ts`). |
+| axe-core 4.11 through `@axe-core/playwright`, Chromium, light and dark theme | Zero serious or critical violations on every core flow (`web/e2e/a11y.spec.ts`) and in the page editor (`web/e2e/page-editor.spec.ts`). |
 | Playwright keyboard checks | Fill down, column move, focus not under the sticky header, 24 by 24 targets. |
 | Vitest and Testing Library | Roles and indexes, live-region announcements, paging, shortcuts. |
 | NVDA, JAWS, VoiceOver, TalkBack | **Not yet tested.** The environment that built this had no screen reader. This must be done by a person before the conformance statement is raised from "partial". |

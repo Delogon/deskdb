@@ -46,7 +46,7 @@ var pageRules = []string{
 	"A page is {\"variables\": [...], \"blocks\": [...]}. A block is {\"id\", \"type\", \"x\", \"y\", \"w\", \"h\", \"props\"}; id is short and unique in the page, such as b1.",
 	"Grid: 12 columns (x + w at most 12) and rows of 48 px (h 1 to 40). Blocks must not overlap. At most 40 blocks and 64 KB.",
 	"Names: a property with x-ref takes an id (or, for x-ref variable, the name of a variable). Write the name instead in the property without Id: \"table\": \"Tasks\" for tableId, \"fields\": [\"Title\"] for fieldIds, " +
-		"\"field\" for the fieldId of a filter or an order. x-of is the property with the table of a field. Options of a select field go by name. Automations have no names here, only ids.",
+		"\"field\" for the fieldId of a filter or an order. x-of is the property with the table of a field, a filter or an order, or with the field of a value. Options of a select field go by name. Automations have no names here, only ids.",
 	"Filter: a tree as in deskdb_query_records, such as {\"operator\": \"and\", \"args\": [{\"operator\": \"eq\", \"field\": \"Status\", \"value\": \"Open\"}]}. An order is {\"field\", \"direction\": \"asc\" or \"desc\"}.",
 	"Variables: a value of one visit, declared in variables as {\"name\", \"type\"} and optionally default (a date is \"2026-01-31\", a dateRange {\"from\", \"to\"}, a select an option or a list of them). A select variable also needs table and field, a record variable table. " +
 		"Some blocks set a variable, and {\"var\": \"status\"} as the value in a filter uses it. While it is unset, that condition matches everything. " +
@@ -138,12 +138,15 @@ func asReference(node map[string]any, name string, def any) (map[string]any, boo
 	}
 	bare := maps.Clone(node)
 	delete(bare, "description")
+	delete(bare, "x-of")
 	if !reflect.DeepEqual(any(bare), def) {
 		return nil, false
 	}
 	ref := map[string]any{"$ref": "#/$defs/" + name}
-	if d, ok := node["description"]; ok {
-		ref["description"] = d
+	for _, key := range []string{"description", "x-of"} {
+		if v, ok := node[key]; ok {
+			ref[key] = v
+		}
 	}
 	return ref, true
 }

@@ -1,0 +1,61 @@
+# Pages
+
+A page shows blocks beside and below each other: lists, charts, single records, totals, forms,
+buttons, text. It is a way to look at a base and to work with it, made for one purpose.
+
+## Edit a page
+
+Open the page and choose **Edit page**. You see the button when you may edit the page. Nothing
+changes for others until you save.
+
+1. **Add block** lists the kinds of blocks with what each is for. Choose one, then its table. The
+   block starts with fields and a title that fit the table.
+2. Select a block to see its properties on the right (on a phone, below). A problem is shown
+   beside the property that causes it.
+3. **Save** writes everything as one version.
+
+### Move and resize
+
+Drag a block to move it, and drag its lower right corner to resize it. With a finger, drag the
+handle. Other blocks make room. With the keyboard, go to the handle of a block:
+
+| Key | Does |
+| --- | --- |
+| Arrow keys | Move the block |
+| Shift and an arrow key | Resize it |
+| Enter | Opens its properties |
+| Delete | Removes it |
+| Ctrl+Z, Ctrl+Shift+Z | Undo and redo |
+| Ctrl+S | Save |
+
+A screen reader says the new place after each step. On a narrow screen the blocks stand below each
+other; there you change the place with the numbers under **Position**.
+
+### Let people choose what they see
+
+A **variable** holds what somebody chose on the page. Filters, lists and buttons set it, and other
+blocks use it.
+
+- When you add a **Record** or **Totals** block, the editor asks which record it shows. "The one
+  that people choose" creates the variable and puts a filter above the block.
+- To show only the orders of that record in a list, add a condition to the filter of the list and
+  choose the variable as its value.
+- To choose a record with a click in a list, set "A click sets" to the variable.
+
+The page settings list the variables with the blocks that use them. A variable can start with a
+value.
+
+## When somebody else saves
+
+If the page changes while you edit it, you see who saved and which blocks changed. You can use
+their version or keep yours. Both stay in the version history.
+
+## Version history
+
+Every save makes a version. Select one to see the page as it was, and **Restore this version** to
+go back. That makes a new version, so nothing is lost.
+
+## Ask your AI to build the page
+
+The button gives you a text with the id of the page and an example. Paste it into your AI agent
+and describe the page you want. The agent needs a connection to DeskDB, see [agents](agents.md).

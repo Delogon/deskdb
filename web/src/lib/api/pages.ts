@@ -37,6 +37,8 @@ export function postPageData(
     variables: Record<string, unknown>
     blocks?: string[]
     cursors?: Record<string, string>
+    /** Answers for this document instead of the saved one; only for people who may edit. */
+    document?: PageDocument
   },
 ): Promise<PageData> {
   return unwrap(requestPageData({ path: { pageId }, body }))

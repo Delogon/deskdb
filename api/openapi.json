@@ -8559,7 +8559,7 @@
         ],
         "type": "object"
       },
-      "PageDataRequest": {
+      "PageDataInput": {
         "additionalProperties": false,
         "properties": {
           "blocks": {
@@ -8579,6 +8579,10 @@
             },
             "description": "Continues lists: the next of the answer before, by block id.",
             "type": "object"
+          },
+          "document": {
+            "$ref": "#/components/schemas/PageDocument",
+            "description": "Answers for this document instead of the saved one, for a preview. Only for people who may change the page. Nothing is saved."
           },
           "variables": {
             "additionalProperties": {},
@@ -32842,7 +32846,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PageDataRequest"
+                "$ref": "#/components/schemas/PageDataInput"
               }
             }
           },

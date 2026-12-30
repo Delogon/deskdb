@@ -11,11 +11,15 @@ import {
   Search,
   X,
 } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Field, Filter, GridColorRule, Sort } from '../lib/api/generated'
 import { useI18n } from '../lib/i18n'
-import { GridColorControls } from './GridColorControls'
-import { GridFilters } from './GridFilters'
+
+// Loaded when their panel opens, because the first load of a base has a budget.
+const GridFilters = lazy(() => import('./GridFilters').then((m) => ({ default: m.GridFilters })))
+const GridColorControls = lazy(() =>
+  import('./GridColorControls').then((m) => ({ default: m.GridColorControls })),
+)
 
 type OrderEdit = (current: readonly Sort[]) => Sort[]
 
@@ -288,14 +292,16 @@ export function GridOrganizeToolbar({
           className="fixed z-[70] max-h-[60vh] w-[min(24rem,calc(100vw-2rem))] overflow-auto rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-3 shadow-xl"
         >
           {panel === 'filters' ? (
-            <GridFilters
-              fields={fields}
-              filter={filter}
-              users={users}
-              aiTableId={aiTableId}
-              startBlank
-              onChange={queueFilter}
-            />
+            <Suspense fallback={null}>
+              <GridFilters
+                fields={fields}
+                filter={filter}
+                users={users}
+                aiTableId={aiTableId}
+                startBlank
+                onChange={queueFilter}
+              />
+            </Suspense>
           ) : null}
           {panel === 'sort' || panel === 'groups' ? (
             <div className="space-y-2">
@@ -418,14 +424,16 @@ export function GridOrganizeToolbar({
             </div>
           ) : null}
           {panel === 'colors' ? (
-            <GridColorControls
-              fields={fields}
-              users={users}
-              fieldId={colorByFieldId}
-              rules={colorRules}
-              onFieldChange={onColorByChange}
-              onRuleChange={onColorRulesChange}
-            />
+            <Suspense fallback={null}>
+              <GridColorControls
+                fields={fields}
+                users={users}
+                fieldId={colorByFieldId}
+                rules={colorRules}
+                onFieldChange={onColorByChange}
+                onRuleChange={onColorRulesChange}
+              />
+            </Suspense>
           ) : null}
           {panel === 'fields' ? (
             <div className="space-y-2">

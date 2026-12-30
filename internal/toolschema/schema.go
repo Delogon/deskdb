@@ -19,7 +19,9 @@ import (
 //	min:"1" max:"200"      bounds of a number
 //	default:"25"           the default, as documentation
 //	ref:"field" of:"tableId"  what an id names (table, field, view, automation,
-//	                       page) and the property holding a field's table
+//	                       page) and the property holding a field's table.
+//	                       Without ref: the table of a filter or an order, or
+//	                       the field that a value is for
 //
 // A type that refers to itself (a filter tree) becomes a $defs entry.
 
@@ -183,9 +185,9 @@ func annotate(p map[string]any, f reflect.StructField) {
 	}
 	if r := f.Tag.Get("ref"); r != "" {
 		p["x-ref"] = r
-		if of := f.Tag.Get("of"); of != "" {
-			p["x-of"] = of
-		}
+	}
+	if of := f.Tag.Get("of"); of != "" {
+		p["x-of"] = of
 	}
 	num := func(tag string) (any, bool) {
 		s := f.Tag.Get(tag)
