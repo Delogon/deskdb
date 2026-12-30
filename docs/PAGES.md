@@ -268,6 +268,34 @@ this for all of them, without a lookup or a rollup for each.
   it in clear.
 - A weight whose formula reads linked records works for up to 5000 lines.
 
+## Charts and numbers
+
+`chart` and `metric` count and add up the records of a table, with the aggregations of
+[chart views](guide/charts.md). Both take a `filter` with variables. Both answer with `tableId`.
+
+A `chart` has a `title`, a `type` (`bar`, `stackedBar`, `line`, `area`, `pie`), a `groupBy`
+field (date, date and time, single select, checkbox or text) and one to three `values`, each
+`{"fn": "count"}` or `{"fn": "sum", "fieldId": "…"}` (`average`, `min`, `max`). `splitBy` adds a
+series per value of a single select, checkbox or text field. A date axis takes `bucket` (`auto`,
+`minute` to `year`) and `range` (`day`, `week`, `month`, `year`, `all`, counted back from now)
+in the workspace's time zone. A pie takes one count or sum without `splitBy`. An axis without
+dates shows the 100 largest groups. Everybody can show the numbers as a table.
+
+A `metric` shows one number: a `label`, an `aggregate` as above, and optionally `format`
+(`number`, `currency` with `currency`, `percent`, `duration` in seconds; left out, that of the
+field). `percent` writes 12 as 12 %. Numbers from 10,000 on are abbreviated; the full one is
+the title. `compare` puts a second number beside it:
+
+- `{"period": "month", "dateFieldId": "…"}` (`day`, `week`, `month`, `quarter`, `year`): the
+  number is that of the current calendar period, and it is compared with the whole period
+  before. Periods are those of the workspace's time zone, and weeks start on Monday.
+- `{"filter": {…}, "label": "Open"}`: the same aggregate over the records of another filter.
+
+A number over a field that you get in a reduced form is `not_available`, and groups that are
+too small to show about [personal data](guide/personal-data.md) are left out. On a
+[large table](guide/large-tables.md) a count is "about" (no filter) or "over 10,000" (with a
+filter). Sums and averages there have the block's time limit.
+
 ## Who sees a page
 
 `access` is `base` (everybody who may read the base) or `draft` (its creator only). `roles` is

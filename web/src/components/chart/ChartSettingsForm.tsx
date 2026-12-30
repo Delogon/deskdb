@@ -17,7 +17,9 @@ import {
   type RangePreset,
 } from '../../lib/chart'
 import { type Messages, useI18n } from '../../lib/i18n'
-import { control } from './shared'
+import { bucketName, control } from './shared'
+
+export { bucketName }
 
 export function presetName(t: Messages, preset: RangePreset): string {
   return {
@@ -28,19 +30,6 @@ export function presetName(t: Messages, preset: RangePreset): string {
     all: t.chartRangeAll,
     custom: t.chartRangeCustom,
   }[preset]
-}
-
-export function bucketName(t: Messages, bucket: Bucket | 'auto'): string {
-  return {
-    auto: t.chartBucketAuto,
-    minute: t.chartBucketMinute,
-    hour: t.chartBucketHour,
-    day: t.chartBucketDay,
-    week: t.chartBucketWeek,
-    month: t.chartBucketMonth,
-    quarter: t.chartBucketQuarter,
-    year: t.chartBucketYear,
-  }[bucket]
 }
 
 export function operatorName(t: Messages, op: Operator): string {

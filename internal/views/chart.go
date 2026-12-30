@@ -34,8 +34,6 @@ const (
 	// maxChartSeries is the most series a split draws; the rest is summed as
 	// "other".
 	maxChartSeries = 12
-	// autoBucketPoints is what an automatic bucket keeps the answer under.
-	autoBucketPoints = 500
 	// BucketAuto asks the chart to pick the bucket from the visible range.
 	chartBucketAuto = "auto"
 )
@@ -185,28 +183,6 @@ func normalizeChart(t tables.Table, cfg *chartConfig) error {
 	return nil
 }
 
-// chartBucketSpans are the lengths the automatic bucket compares with; a month
-// and a quarter are counted at their shortest, so the answer stays under the
-// point limit.
-var chartBucketSpans = []struct {
-	unit string
-	span time.Duration
-}{
-	{records.BucketMinute, time.Minute}, {records.BucketHour, time.Hour}, {records.BucketDay, 24 * time.Hour},
-	{records.BucketWeek, 7 * 24 * time.Hour}, {records.BucketMonth, 28 * 24 * time.Hour},
-	{records.BucketQuarter, 90 * 24 * time.Hour}, {records.BucketYear, 365 * 24 * time.Hour},
-}
-
-// autoBucket picks the finest bucket that keeps a range under the point limit.
-func autoBucket(span time.Duration) string {
-	for _, b := range chartBucketSpans {
-		if span/b.span < autoBucketPoints {
-			return b.unit
-		}
-	}
-	return records.BucketYear
-}
-
 // chartWindow returns the range of a date axis as instants; ok is false for
 // "all" and for no range, which need the data's own extent.
 func chartWindow(r *chartRange, now time.Time) (from, to time.Time, ok bool) {
@@ -314,7 +290,7 @@ func (s *Service) runChart(ctx context.Context, tx pgx.Tx, full, visible tables.
 			}
 		}
 		if unit == chartBucketAuto || unit == "" {
-			unit = autoBucket(to.Sub(from))
+			unit = records.AutoBucket(to.Sub(from))
 		}
 		if x.Type == fieldtypes.Date || formulaResult(x) == "date" {
 			if unit == records.BucketMinute || unit == records.BucketHour {
