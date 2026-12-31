@@ -197,7 +197,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/4, 2/4, 3/4, 4/4]
+        shard: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
     services:
       postgres:
         image: postgres:19-alpine
@@ -243,7 +243,7 @@ jobs:
         env:
           DESKDB_TEST_DATABASE_URL: postgres://deskdb:deskdb@127.0.0.1:5432/deskdb_test?sslmode=disable
           DESKDB_TEST_SHARD: ${{ matrix.shard }}
-        run: go test -race -count=1 -timeout 30m ./internal/integration
+        run: go test -race -count=1 -timeout 40m ./internal/integration
 
   # M7-D06: the one job on a PostgreSQL that has pgvector (the image of the pgvector project, on
   # PostgreSQL 19). The default jobs above run on the official image without it, which keeps the
