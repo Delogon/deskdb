@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@tanstack/react-table": "^9.3.7",
+    "@tanstack/react-table": "^9.3.8",
     "@tanstack/react-virtual": "^3.15.4"
   },
   "peerDependencies": {
